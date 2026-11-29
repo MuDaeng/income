@@ -236,3 +236,46 @@ describe('KisClient.getDailyPrices', () => {
     );
   });
 });
+
+describe('KisClient.getOverseasDailyPrices', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const findOneBy = vi.fn();
+  let client: KisClient;
+
+  const bar = { xymd: '20261127', clos: '358.5400', open: '358.2100', high: '359.5000', low: '355.6400' };
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    findOneBy.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    findOneBy.mockResolvedValue({ clientType: ClientType.KIS, token: 'stored' });
+    client = new KisClient(
+      { appKey: 'app-key', appSecret: 'app-secret', baseUrl: 'https://openapi.koreainvestment.com:9443' },
+      { findOneBy } as unknown as Repository<ClientToken>,
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('거래소·티커·기준일로 일봉(원주가)을 조회하고 날짜·종가가 있는 행만 돌려준다', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ rt_cd: '0', msg_cd: 'MCA00000', msg1: '정상', output2: [bar, {}] }),
+    );
+
+    await expect(client.getOverseasDailyPrices('NAS', 'AAPL', '20261127')).resolves.toEqual([bar]);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect((url as URL).href).toBe(
+      'https://openapi.koreainvestment.com:9443/uapi/overseas-price/v1/quotations/dailyprice?AUTH=&EXCD=NAS&SYMB=AAPL&GUBN=0&BYMD=20261127&MODP=0',
+    );
+    expect(init?.headers).toMatchObject({ authorization: 'Bearer stored', tr_id: 'HHDFS76240000' });
+  });
+
+  it('거래소가 맞지 않아 output2가 비면 빈 배열', async () => {
+    fetchMock.mockResolvedValueOnce(json({ rt_cd: '0', msg_cd: 'MCA00000', msg1: '정상', output2: [] }));
+
+    await expect(client.getOverseasDailyPrices('NAS', 'KO', '20261127')).resolves.toEqual([]);
+  });
+});

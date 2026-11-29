@@ -219,11 +219,28 @@ describe('SecurityRefresher.refresh', () => {
     expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
   });
 
-  it('USD 종목은 시세·배당 모두 batch(us-daily-prices)가 받으므로 아무것도 하지 않는다', async () => {
+  it('USD 종목은 배당은 batch가 받으므로 건너뛰고, 마지막으로 끝난 미국 거래일 시세만 없으면 KIS로 받는다', async () => {
+    // 2026-11-09 00:30 KST = 미국 동부 11-08(일) 10:30 → 16:30 전이라 그쪽 어제 11-07
     await service.refresh(APPLE);
 
-    expect(findBy).not.toHaveBeenCalled();
     expect(fetchDividends).not.toHaveBeenCalled();
+    expect(findOn).toHaveBeenCalledWith(APPLE.id, '2026-11-07');
+    expect(fetchPrices).toHaveBeenCalledWith(APPLE, '2026-11-07');
+    expect(searchUpsert.mock.calls).toEqual([
+      [{ id: APPLE.id, type: SearchType.PRICE, lastSearchDate: '2026-11-07' }, ['id', 'type']],
+    ]);
+  });
+
+  it('USD 시세를 그 날짜로 이미 조회했으면(예전 USD 배당 조회 기록은 무시) 아무것도 부르지 않는다', async () => {
+    findBy.mockResolvedValue([
+      { id: APPLE.id, type: SearchType.INCOME, lastSearchDate: '2026-11-01', fromDate: '2024-11-01' },
+      { id: APPLE.id, type: SearchType.PRICE, lastSearchDate: '2026-11-07', fromDate: null },
+    ]);
+
+    await service.refresh(APPLE);
+
+    expect(fetchDividends).not.toHaveBeenCalled();
+    expect(findOn).not.toHaveBeenCalled();
     expect(fetchPrices).not.toHaveBeenCalled();
     expect(searchUpsert).not.toHaveBeenCalled();
   });
@@ -269,7 +286,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
   });
 
-  it('KRW 외 통화는 아무것도 하지 않는다', async () => {
+  it('KRW·USD 외 통화는 아무것도 하지 않는다', async () => {
     await service.refresh({
       id: 'JP3633400001',
       symbol: '7203',

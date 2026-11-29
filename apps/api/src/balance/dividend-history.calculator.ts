@@ -113,7 +113,7 @@ export class DividendHistoryCalculator {
         .filter((s) => isSupportedCurrency(s.currency))
         .map((s) => [s.id, s]),
     );
-    // 외부 API 한도(KIS 호출 수 등) 때문에 종목마다 순서대로 (USD는 batch가 받아 갱신할 것이 없음).
+    // 외부 API 한도(KIS 호출 수 등) 때문에 종목마다 순서대로.
     // 전량 매도 후 오래된 종목은 새 배당·시세가 필요 없으니 저장분만 쓴다
     const today = todayInSeoul();
     for (const security of securityById.values()) {

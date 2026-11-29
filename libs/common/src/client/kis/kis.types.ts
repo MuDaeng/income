@@ -65,6 +65,31 @@ export interface KisDailyPriceItem {
   stck_clpr: string;
 }
 
+/** KIS 해외주식 거래소 코드 (해외주식 기간별시세 EXCD) */
+export type KisOverseasExchange = 'NAS' | 'NYS' | 'AMS';
+
+/** 해외주식 기간별시세 output2 한 행 (가격은 달러 문자열, 예: '358.5400') */
+export interface KisOverseasDailyPriceItem {
+  /** 거래일(현지) 'YYYYMMDD' */
+  xymd: string;
+  /** 종가 */
+  clos: string;
+  /** 시가 */
+  open: string;
+  /** 고가 */
+  high: string;
+  /** 저가 */
+  low: string;
+}
+
+/** GET /uapi/overseas-price/v1/quotations/dailyprice 응답. 종목·거래소가 맞지 않으면 output2가 빈 배열 */
+export interface KisOverseasDailyPriceResponse {
+  rt_cd: string;
+  msg_cd: string;
+  msg1: string;
+  output2?: Partial<KisOverseasDailyPriceItem>[];
+}
+
 /** GET /uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice 응답 */
 export interface KisDailyPriceResponse {
   /** '0'이면 성공 */

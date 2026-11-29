@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Currency } from './currency.enum.js';
 import { Security } from './security.entity.js';
+import { SecurityMarket } from './security-market.enum.js';
 import { SecurityType } from './security-type.enum.js';
 import { sleep } from '../base/sleep.js';
 import { upsertInChunks } from '../base/upsert-in-chunks.js';
@@ -67,7 +68,7 @@ export class SecurityFetcher {
 
   /**
    * Toss Open API로 주어진 시장(기본: 코스피·코스닥·NYSE·NASDAQ·AMEX 전체)의 상장 종목을 받아 security에 넣는다.
-   * id = ISIN, name·shortenedName = 한글 종목명, 통화는 시장으로 정함.
+   * id = ISIN, name·shortenedName = 한글 종목명, 통화는 시장으로 정하고 market에 시장을 남김.
    * 이미 있는 종목은 이름·유형·통화를 갱신하므로(upsert) 다시 실행해도 되고, 새로 상장된 종목은 추가된다.
    */
   async importFromToss(
@@ -91,6 +92,7 @@ export class SecurityFetcher {
           shortenedName: stock.name,
           symbol: stock.symbol,
           currency,
+          market: market as SecurityMarket,
         });
       }
     }

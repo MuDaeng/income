@@ -10,6 +10,9 @@ import type {
   KisDailyPriceResponse,
   KisDividendItem,
   KisDividendResponse,
+  KisOverseasDailyPriceItem,
+  KisOverseasDailyPriceResponse,
+  KisOverseasExchange,
   KisTokenResponse,
 } from './kis.types.js';
 
@@ -21,6 +24,9 @@ const DAILY_PRICE_PATH =
   '/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice';
 /** 국내주식기간별시세(일/주/월/년) 거래 ID */
 const DAILY_PRICE_TR_ID = 'FHKST03010100';
+const OVERSEAS_DAILY_PRICE_PATH = '/uapi/overseas-price/v1/quotations/dailyprice';
+/** 해외주식 기간별시세(일/주/월) 거래 ID */
+const OVERSEAS_DAILY_PRICE_TR_ID = 'HHDFS76240000';
 /** 연속조회는 이만큼만 따라간다 (한 종목 범위라 보통 한 번에 끝남) */
 const MAX_PAGES = 20;
 /** KIS가 토큰 만료·무효를 HTTP 500 본문으로 알려줄 때의 msg_cd */
@@ -73,6 +79,20 @@ export class KisClient {
   ): Promise<KisDailyPriceItem[]> {
     return this.withToken('일별 시세', (token) =>
       this.fetchDailyPrices(token, symbol, fromDt, toDt),
+    );
+  }
+
+  /**
+   * 미국 종목의 일봉, 수정주가 아님. 기준일 baseYmd('YYYYMMDD', 현지 거래일)부터 과거로 최대 100행, 최신순.
+   * symbol은 KIS 표기(클래스주는 'BRK/B'). 거래소가 맞지 않거나 없는 종목이면 빈 배열
+   */
+  getOverseasDailyPrices(
+    exchange: KisOverseasExchange,
+    symbol: string,
+    baseYmd: string,
+  ): Promise<KisOverseasDailyPriceItem[]> {
+    return this.withToken('해외 일별 시세', (token) =>
+      this.fetchOverseasDailyPrices(token, exchange, symbol, baseYmd),
     );
   }
 
@@ -229,6 +249,32 @@ export class KisClient {
     // 시세가 없으면 빈 객체 한 행이 오므로 영업일이 있는 행만
     return (body.output2 ?? []).filter(
       (item): item is KisDailyPriceItem => !!item.stck_bsop_date,
+    );
+  }
+
+  private async fetchOverseasDailyPrices(
+    token: string,
+    exchange: KisOverseasExchange,
+    symbol: string,
+    baseYmd: string,
+  ): Promise<KisOverseasDailyPriceItem[]> {
+    const url = new URL(OVERSEAS_DAILY_PRICE_PATH, this.kis.baseUrl);
+    url.search = new URLSearchParams({
+      AUTH: '',
+      EXCD: exchange,
+      SYMB: symbol,
+      GUBN: '0', // 일봉
+      BYMD: baseYmd,
+      MODP: '0', // 원주가 (Massive 일봉과 같은 기준)
+    }).toString();
+    const { body } = await this.get<KisOverseasDailyPriceResponse>(
+      '해외 일별 시세',
+      token,
+      url,
+      OVERSEAS_DAILY_PRICE_TR_ID,
+    );
+    return (body.output2 ?? []).filter(
+      (item): item is KisOverseasDailyPriceItem => !!item.xymd && !!item.clos,
     );
   }
 }

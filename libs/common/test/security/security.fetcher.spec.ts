@@ -1,4 +1,4 @@
-import { Currency, Security, SecurityType } from '@app/common';
+import { Currency, Security, SecurityMarket, SecurityType } from '@app/common';
 import type { Repository } from 'typeorm';
 import type { TossClient } from '../../src/client/toss/toss.client.js';
 import type {
@@ -91,13 +91,14 @@ describe('SecurityFetcher.importFromToss', () => {
           shortenedName: '삼성전자',
           symbol: '930003',
           currency: Currency.KRW,
+          market: SecurityMarket.KOSPI,
         },
         expect.objectContaining({
           id: 'KR7069500007',
           type: SecurityType.ETF,
           currency: Currency.KRW,
         }),
-        expect.objectContaining({ id: 'US0378331005', currency: Currency.USD }),
+        expect.objectContaining({ id: 'US0378331005', currency: Currency.USD, market: SecurityMarket.NASDAQ }),
         expect.objectContaining({
           id: 'US78462F1030',
           type: SecurityType.FOREIGN_ETF,

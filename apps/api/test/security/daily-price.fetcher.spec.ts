@@ -4,6 +4,7 @@ import {
   type KisClient,
   type KisDailyPriceItem,
   type Security,
+  SecurityMarket,
   SecurityType,
 } from '@app/common';
 import type { Repository } from 'typeorm';
@@ -15,11 +16,20 @@ const SAMSUNG = {
   type: SecurityType.STOCK,
   currency: Currency.KRW,
 } as Security;
-const APPLE = {
+const APPLE_FIELDS = {
   id: 'US0378331005',
   symbol: 'AAPL',
   type: SecurityType.FOREIGN_STOCK,
   currency: Currency.USD,
+  market: SecurityMarket.NASDAQ,
+};
+const APPLE = APPLE_FIELDS as Security;
+const BRK_B = {
+  id: 'US0846707026',
+  symbol: 'BRK.B',
+  type: SecurityType.FOREIGN_STOCK,
+  currency: Currency.USD,
+  market: SecurityMarket.NYSE,
 } as Security;
 
 const bar = (stck_bsop_date: string): KisDailyPriceItem => ({
@@ -33,13 +43,14 @@ const bar = (stck_bsop_date: string): KisDailyPriceItem => ({
 describe('DailyPriceFetcher.fetchAndSave', () => {
   const upsert = vi.fn();
   const getDailyPrices = vi.fn<KisClient['getDailyPrices']>();
+  const getOverseasDailyPrices = vi.fn<KisClient['getOverseasDailyPrices']>();
   let fetcher: DailyPriceFetcher;
 
   beforeEach(() => {
     vi.resetAllMocks();
     fetcher = new DailyPriceFetcher(
       { upsert } as unknown as Repository<DailySecurity>,
-      { getDailyPrices } as unknown as KisClient,
+      { getDailyPrices, getOverseasDailyPrices } as unknown as KisClient,
     );
   });
 
@@ -78,8 +89,46 @@ describe('DailyPriceFetcher.fetchAndSave', () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it('KRW 외 통화는 호출하지 않고 0', async () => {
-    await expect(fetcher.fetchAndSave(APPLE, '2026-11-16')).resolves.toBe(0);
+  it('USD는 KIS 해외 시세를 market의 거래소 코드로 받아 그날 행만 6자리 버림으로 upsert한다', async () => {
+    getOverseasDailyPrices.mockResolvedValue([
+      { xymd: '20261127', clos: '358.5400001', open: '358.21', high: '359.5', low: '355.64' },
+      { xymd: '20261125', clos: '355.58', open: '353.475', high: '356.75', low: '345.13' },
+    ]);
+
+    await expect(fetcher.fetchAndSave(APPLE, '2026-11-27')).resolves.toBe(1);
+
+    expect(getOverseasDailyPrices).toHaveBeenCalledWith('NAS', 'AAPL', '20261127');
+    expect(getDailyPrices).not.toHaveBeenCalled();
+    expect(upsert).toHaveBeenCalledWith(
+      [
+        {
+          id: APPLE.id,
+          date: '2026-11-27',
+          openingPrice: '358.210000',
+          closingPrice: '358.540000',
+          highestPrice: '359.500000',
+          lowestPrice: '355.640000',
+        },
+      ],
+      ['id', 'date'],
+    );
+  });
+
+  it('USD 클래스주는 점을 슬래시로 바꿔(BRK.B → BRK/B) NYSE(NYS)로 조회한다', async () => {
+    getOverseasDailyPrices.mockResolvedValue([]);
+
+    await expect(fetcher.fetchAndSave(BRK_B, '2026-11-26')).resolves.toBe(0);
+    expect(getOverseasDailyPrices).toHaveBeenCalledWith('NYS', 'BRK/B', '20261126');
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['market 없음(컬럼 추가 전 행)', { ...APPLE_FIELDS, market: null }],
+    ['미국 기타 시장', { ...APPLE_FIELDS, market: SecurityMarket.US_ETC }],
+    ['KRW·USD 외 통화', { ...APPLE_FIELDS, currency: 'JPY' }],
+  ])('%s이면 호출하지 않고 0', async (_, security) => {
+    await expect(fetcher.fetchAndSave(security as Security, '2026-11-27')).resolves.toBe(0);
+    expect(getOverseasDailyPrices).not.toHaveBeenCalled();
     expect(getDailyPrices).not.toHaveBeenCalled();
   });
 });
