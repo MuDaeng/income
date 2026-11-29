@@ -16,19 +16,18 @@ import { DividendFetcher } from './dividend.fetcher.js';
 
 /** 국내(KRW) 배당을 받는 시작일 (KIS 예탁원 배당일정은 2000년부터) */
 export const KRW_DIVIDEND_START = '2000-01-01';
-/** USD 배당은 이만큼 거슬러 받는다 (Massive Basic은 2년치까지) */
-const USD_DIVIDEND_PAST_YEARS = 2;
 /** 공시된 앞으로의 배당까지 받으려고 오늘 이후로도 조회 */
 const DIVIDEND_FUTURE_YEARS = 1;
 /** 이미 받아 둔 종목은 마지막 조회일에서 이만큼 앞부터만 다시 받는다 (지급일이 나중에 정해지거나 바뀐 기준일을 다시 받으려고) */
 const DIVIDEND_LOOKBACK_YEARS = 1;
 
 /**
- * 조회 API에서 종목 데이터를 온라인으로 갱신한다.
+ * 조회 API에서 국내(KRW) 종목 데이터를 온라인으로 갱신한다.
+ * USD 종목은 아무것도 하지 않는다: 시세·배당 모두 batch us-daily-prices 잡(Massive)이 매일 받는다.
  * 조회일과 받아 둔 구간의 시작일은 security_search에 (종목, 종류)마다 따로 남긴다.
- * - INCOME(배당): 하루에 한 번. KRW는 2000-01-01, USD는 오늘-2년부터 오늘+1년까지.
+ * - INCOME(배당): 하루에 한 번. 2000-01-01부터 오늘+1년까지 (KIS 예탁원 배당일정).
  *   받아 둔 구간(fromDate)이 이미 시작일을 덮으면 마지막 조회일 − 1년부터만 받는다.
- * - PRICE(일별 시세): KRW 종목만, 하루치. 한국 시간 15:30 전이면 어제, 이후면 오늘(krwPriceDate) 시세가
+ * - PRICE(일별 시세): 하루치. 한국 시간 15:30 전이면 어제, 이후면 오늘(krwPriceDate) 시세가
  *   daily_security에 없을 때만 KIS로 받는다. 그 날짜로 이미 조회했으면(lastSearchDate) 휴장일이라도 다시 부르지 않는다.
  *   전 종목 시세는 batch의 domestic-daily-prices 잡(data.go.kr)이, USD 시세는 us-daily-prices 잡이 받는다.
  * - 종류마다 성공했을 때만 그 종류의 lastSearchDate를 남긴다. 실패는 로그만 남기고 예외를 던지지 않아
@@ -54,10 +53,7 @@ export class SecurityRefresher {
   ) {}
 
   async refresh(security: Security): Promise<void> {
-    if (
-      security.currency !== Currency.KRW &&
-      security.currency !== Currency.USD
-    ) {
+    if (security.currency !== Currency.KRW) {
       return;
     }
     const running = this.inFlight.get(security.id);
@@ -82,11 +78,7 @@ export class SecurityRefresher {
     const label = `${security.symbol}(${security.id})`;
     const income = searchOf(SearchType.INCOME);
     if (income?.lastSearchDate !== today) {
-      const start =
-        security.currency === Currency.KRW
-          ? KRW_DIVIDEND_START
-          : addYears(today, -USD_DIVIDEND_PAST_YEARS);
-      const range = rangeOf(income, start, (last) =>
+      const range = rangeOf(income, KRW_DIVIDEND_START, (last) =>
         addYears(last, -DIVIDEND_LOOKBACK_YEARS),
       );
       await this.refreshType(
@@ -105,10 +97,7 @@ export class SecurityRefresher {
     }
 
     const priceDate = krwPriceDate();
-    if (
-      security.currency === Currency.KRW &&
-      searchOf(SearchType.PRICE)?.lastSearchDate !== priceDate
-    ) {
+    if (searchOf(SearchType.PRICE)?.lastSearchDate !== priceDate) {
       await this.refreshType(
         security,
         SearchType.PRICE,

@@ -4,8 +4,6 @@ import {
   DividendType,
   type KisClient,
   type KisDividendItem,
-  type MassiveClient,
-  type MassiveDividend,
   type Security,
 } from '@app/common';
 import type { Repository } from 'typeorm';
@@ -31,19 +29,16 @@ const item = (overrides: Partial<KisDividendItem>): KisDividendItem => ({
 describe('DividendFetcher', () => {
   const dividendUpsert = vi.fn();
   const getDividends = vi.fn<KisClient['getDividends']>();
-  const getMassiveDividends = vi.fn<MassiveClient['getDividends']>();
   const findKrwTradingDays = vi.fn<DailyPriceReader['findKrwTradingDays']>();
   let service: DividendFetcher;
 
   beforeEach(() => {
     vi.resetAllMocks();
     getDividends.mockResolvedValue([]);
-    getMassiveDividends.mockResolvedValue([]);
     findKrwTradingDays.mockResolvedValue([]);
     service = new DividendFetcher(
       { upsert: dividendUpsert } as unknown as Repository<Dividend>,
       { getDividends } as unknown as KisClient,
-      { getDividends: getMassiveDividends } as unknown as MassiveClient,
       { findKrwTradingDays } as unknown as DailyPriceReader,
     );
   });
@@ -76,7 +71,6 @@ describe('DividendFetcher', () => {
     // 기간 앞 2주부터 거래일을 한 번만 읽는다
     expect(findKrwTradingDays).toHaveBeenCalledTimes(1);
     expect(findKrwTradingDays).toHaveBeenCalledWith('2024-10-26', '2027-11-09');
-    expect(getMassiveDividends).not.toHaveBeenCalled();
     expect(dividendUpsert).toHaveBeenCalledWith(
       [
         {
@@ -109,84 +103,15 @@ describe('DividendFetcher', () => {
     expect(findKrwTradingDays).not.toHaveBeenCalled();
   });
 
-  it('USD 종목은 symbol을 Massive 티커로 바꿔 배당락일 기간으로 조회하고 6자리 버림으로 저장한다', async () => {
-    const preferred = {
-      id: 'US0605056821',
-      symbol: 'BAC-P',
-      currency: Currency.USD,
-    } as Security;
-    const dividend = (
-      overrides: Partial<MassiveDividend>,
-    ): MassiveDividend => ({
-      id: 'E1',
-      ticker: 'BACpP',
-      cash_amount: 0.2578125,
-      currency: 'USD',
-      record_date: '2026-10-15',
-      ex_dividend_date: '2026-10-15',
-      pay_date: '2026-11-02',
-      ...overrides,
-    });
-    getMassiveDividends.mockResolvedValue([
-      dividend({}),
-      // 기준일이 없으면 배당락일을 noticeDate로
-      dividend({
-        record_date: undefined,
-        ex_dividend_date: '2026-07-15',
-        pay_date: '2026-08-01',
-      }),
-      // 배당락일이 없으면 기준일을 배당락일로
-      dividend({
-        ex_dividend_date: undefined,
-        record_date: '2026-04-15',
-        pay_date: '2026-05-01',
-      }),
-      // 지급일 미정 → 건너뜀
-      dividend({ pay_date: undefined }),
-    ]);
-
-    await service.fetchAndSave(preferred, '2024-11-09', '2027-11-09');
-
-    expect(getDividends).not.toHaveBeenCalled();
-    expect(getMassiveDividends).toHaveBeenCalledWith(
-      'BACpP',
-      '2024-11-09',
-      '2027-11-09',
-    );
-    expect(dividendUpsert).toHaveBeenCalledWith(
-      [
-        {
-          id: preferred.id,
-          paymentDate: '2026-11-02',
-          noticeDate: '2026-10-15',
-          exDividendDate: '2026-10-15',
-          amount: '0.257812',
-          type: DividendType.MONEY,
-        },
-        expect.objectContaining({
-          paymentDate: '2026-08-01',
-          noticeDate: '2026-07-15',
-          exDividendDate: '2026-07-15',
-        }),
-        expect.objectContaining({
-          paymentDate: '2026-05-01',
-          noticeDate: '2026-04-15',
-          exDividendDate: '2026-04-15',
-        }),
-      ],
-      ['id', 'paymentDate'],
-    );
-  });
-
-  it('KRW·USD 외 통화는 조회하지 않는다', async () => {
+  it.each([
+    // USD 배당은 batch us-daily-prices 잡(UsDividendFetcher)이 받는다
+    ['USD', { id: 'US0378331005', symbol: 'AAPL', currency: Currency.USD }],
+    ['JPY', { id: 'JP3633400001', symbol: '7203', currency: 'JPY' }],
+  ])('KRW 외 통화(%s)는 조회하지 않는다', async (_, security) => {
     await expect(
-      service.fetchAndSave(
-        { id: 'JP3633400001', symbol: '7203', currency: 'JPY' } as unknown as Security,
-        '2024-11-09',
-        '2027-11-09',
-      ),
+      service.fetchAndSave(security as unknown as Security, '2024-11-09', '2027-11-09'),
     ).resolves.toEqual({ fetched: 0, saved: 0 });
     expect(getDividends).not.toHaveBeenCalled();
-    expect(getMassiveDividends).not.toHaveBeenCalled();
+    expect(dividendUpsert).not.toHaveBeenCalled();
   });
 });

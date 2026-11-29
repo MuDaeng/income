@@ -5,6 +5,7 @@ import { Currency } from './currency.enum.js';
 import { truncateByCurrency } from './currency-decimal.js';
 import { DailySecurity } from './daily-security.entity.js';
 import { Security } from './security.entity.js';
+import { usdIdByMassiveTicker } from './usd-ticker-map.js';
 import {
   addDays,
   addYears,
@@ -12,7 +13,6 @@ import {
   isWeekend,
 } from '../base/iso-date.js';
 import { upsertInChunks } from '../base/upsert-in-chunks.js';
-import { toMassiveTicker } from '../client/massive/massive-ticker.js';
 import {
   MassiveClient,
   MassiveDataNotReadyException,
@@ -77,13 +77,7 @@ export class UsDailyPriceFetcher {
     const to = input.to ?? formatIsoDate(new Date());
     const from = input.from ?? addYears(to, -DEFAULT_YEARS);
 
-    const usdSecurities = await this.securityRepository.find({
-      select: { id: true, symbol: true },
-      where: { currency: Currency.USD },
-    });
-    const idByTicker = new Map(
-      usdSecurities.map(({ id, symbol }) => [toMassiveTicker(symbol), id]),
-    );
+    const idByTicker = await usdIdByMassiveTicker(this.securityRepository);
 
     const result: ImportDailySecuritiesResult = {
       from,

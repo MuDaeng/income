@@ -18,6 +18,11 @@ const SAMSUNG = {
   symbol: '005930',
   currency: Currency.KRW,
 } as Security;
+const SK_HYNIX = {
+  id: 'KR7000660001',
+  symbol: '000660',
+  currency: Currency.KRW,
+} as Security;
 const APPLE = {
   id: 'US0378331005',
   symbol: 'AAPL',
@@ -134,7 +139,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('다른 종목은 동시에 따로 갱신하고, 끝난 뒤의 호출은 다시 조회 기록을 확인한다', async () => {
-    await Promise.all([service.refresh(SAMSUNG), service.refresh(APPLE)]);
+    await Promise.all([service.refresh(SAMSUNG), service.refresh(SK_HYNIX)]);
     expect(fetchDividends).toHaveBeenCalledTimes(2);
 
     await service.refresh(SAMSUNG);
@@ -214,19 +219,13 @@ describe('SecurityRefresher.refresh', () => {
     expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
   });
 
-  it('USD 종목은 시세를 batch가 받으므로 배당만 받고 배당 조회일만 남긴다', async () => {
+  it('USD 종목은 시세·배당 모두 batch(us-daily-prices)가 받으므로 아무것도 하지 않는다', async () => {
     await service.refresh(APPLE);
 
-    expect(fetchDividends).toHaveBeenCalledWith(
-      APPLE,
-      '2024-11-09',
-      '2027-11-09',
-    );
-    expect(findOn).not.toHaveBeenCalled();
+    expect(findBy).not.toHaveBeenCalled();
+    expect(fetchDividends).not.toHaveBeenCalled();
     expect(fetchPrices).not.toHaveBeenCalled();
-    expect(searchUpsert.mock.calls).toEqual([
-      savedIncome(APPLE, '2024-11-09'),
-    ]);
+    expect(searchUpsert).not.toHaveBeenCalled();
   });
 
   it('받아 둔 배당 구간이 시작일을 덮으면 마지막 조회일−1년부터만 받고 시작일은 유지한다', async () => {
@@ -270,29 +269,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
   });
 
-  it('USD 배당은 오늘−2년을 덮고 있으면 마지막 조회일−1년부터만 받는다', async () => {
-    findBy.mockResolvedValue([
-      {
-        id: APPLE.id,
-        type: SearchType.INCOME,
-        lastSearchDate: '2026-11-08',
-        fromDate: '2024-11-08',
-      },
-    ]);
-
-    await service.refresh(APPLE);
-
-    expect(fetchDividends).toHaveBeenCalledWith(
-      APPLE,
-      '2025-11-08',
-      '2027-11-09',
-    );
-    expect(searchUpsert.mock.calls).toEqual([
-      savedIncome(APPLE, '2024-11-08'),
-    ]);
-  });
-
-  it('KRW·USD 외 통화는 아무것도 하지 않는다', async () => {
+  it('KRW 외 통화는 아무것도 하지 않는다', async () => {
     await service.refresh({
       id: 'JP3633400001',
       symbol: '7203',

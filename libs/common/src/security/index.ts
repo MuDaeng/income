@@ -12,4 +12,6 @@ export * from './exchange-rate.fetcher.js';
 export * from './security-import.module.js';
 export * from './security.fetcher.js';
 export * from './us-daily-price.fetcher.js';
+export * from './us-dividend.fetcher.js';
+export * from './usd-ticker-map.js';
 export * from './domestic-daily-price.fetcher.js';

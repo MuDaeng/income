@@ -9,6 +9,7 @@ import {
   type SecurityFetcher,
   type TokenProvider,
   type UsDailyPriceFetcher,
+  type UsDividendFetcher,
 } from '@app/common';
 import { BATCH_TIME_ZONE, BatchJobs } from '../../src/scheduler/batch.jobs.js';
 
@@ -29,6 +30,7 @@ describe('BatchJobs', () => {
   const importFromMassive = vi.fn();
   const importFromToss = vi.fn();
   const importUsFromMassive = vi.fn();
+  const importUsDividends = vi.fn();
   const importFromDataGoKr = vi.fn();
   const deleteExpiredRefreshTokens = vi.fn();
   const start = vi.fn();
@@ -49,6 +51,9 @@ describe('BatchJobs', () => {
       {
         importFromMassive: importUsFromMassive,
       } as unknown as UsDailyPriceFetcher,
+      {
+        importFromMassive: importUsDividends,
+      } as unknown as UsDividendFetcher,
       { importFromDataGoKr } as unknown as DomesticDailyPriceFetcher,
       { deleteExpiredRefreshTokens } as unknown as TokenProvider,
       { start, finish } as unknown as BatchHistoryWriter,
@@ -117,14 +122,37 @@ describe('BatchJobs', () => {
     ['서머타임 아님', '2026-11-13T05:30:00Z', '2026-11-05', '2026-11-12'],
     // 한국 07-14 14:30 = 미국 동부 07-14 01:30
     ['서머타임', '2026-07-14T05:30:00Z', '2026-07-06', '2026-07-13'],
-  ])('미국 시세는 미국 동부 기준 어제(방금 끝난 거래일)까지 최근 7일을 가져온다 (%s)', async (_, now, from, to) => {
+  ])('미국 시세는 미국 동부 기준 어제(방금 끝난 거래일)까지 최근 7일을, 배당은 같은 시작일부터 1년 뒤까지 가져온다 (%s)', async (_, now, from, to) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(now));
     importUsFromMassive.mockResolvedValue({ saved: 52_000 });
+    importUsDividends.mockResolvedValue({ saved: 300 });
 
     await expect(jobs.importUsDailyPrices()).resolves.toBe(true);
     expect(importUsFromMassive).toHaveBeenCalledWith({ from, to });
+    expect(importUsDividends).toHaveBeenCalledWith({
+      from,
+      to: `${Number(to.slice(0, 4)) + 1}${to.slice(4)}`,
+    });
+    expect(importUsFromMassive.mock.invocationCallOrder[0]).toBeLessThan(
+      importUsDividends.mock.invocationCallOrder[0],
+    );
     expect(importFromMassive).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledWith(
+      HISTORY,
+      BatchStatus.SUCCESS,
+      '{"prices":{"saved":52000},"dividends":{"saved":300}}',
+    );
+  });
+
+  it('us-dividends-backfill은 스케줄 없이 --run으로만, 기본 범위(2년 전 ~ 1년 후)로 미국 배당을 적재한다', async () => {
+    importUsDividends.mockResolvedValue({ saved: 9_000 });
+
+    await expect(jobs.runByName('us-dividends-backfill')).resolves.toBe(true);
+    expect(importUsDividends).toHaveBeenCalledWith();
+    expect(importUsFromMassive).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledWith('us-dividends-backfill');
+    expect(cronOf('backfillUsDividends')).toBeUndefined();
   });
 
   it('국내 시세는 한국 시간 오늘부터 4일 전까지 가져온다 (--run=domestic-daily-prices로도 실행)', async () => {

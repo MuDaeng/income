@@ -149,4 +149,14 @@ describe('MassiveClient', () => {
       'https://api.massive.com/stocks/v1/dividends?cursor=abc',
     );
   });
+
+  it('티커가 null이면 ticker 없이 전 종목 배당을 조회한다', async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: 'OK', results: [] }));
+
+    await expect(client.getDividends(null, '2026-11-20', '2027-11-28')).resolves.toEqual([]);
+
+    expect((fetchMock.mock.calls[0][0] as URL).href).toBe(
+      'https://api.massive.com/stocks/v1/dividends?ex_dividend_date.gte=2026-11-20&ex_dividend_date.lte=2027-11-28&limit=5000&sort=ex_dividend_date.asc',
+    );
+  });
 });
