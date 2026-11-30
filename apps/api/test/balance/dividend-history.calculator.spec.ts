@@ -290,6 +290,88 @@ describe('DividendHistoryCalculator.calculate', () => {
     });
   });
 
+  it('USD 배당 한 건이 0.01달러 미만이면 지급되지 않은 것으로 빼고, 정확히 0.01달러는 지급한다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-04-20T12:00:00+09:00'));
+    try {
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(USD_SECURITY.id, '2026-01-02', '0.100000'),
+      ]);
+      dividendRepository.find.mockResolvedValue([
+        // 0.099999 × 0.1 = 0.0099999 → 0.009999 (< 0.01) → 제외
+        { id: USD_SECURITY.id, noticeDate: '2026-02-09', paymentDate: '2026-02-12', amount: '0.099999', type: DividendType.MONEY },
+        // 0.1 × 0.1 = 0.01 → 지급
+        { id: USD_SECURITY.id, noticeDate: '2026-03-09', paymentDate: '2026-03-12', amount: '0.100000', type: DividendType.MONEY },
+        // 지급 예정도 0.01 미만이면 제외
+        { id: USD_SECURITY.id, noticeDate: '2026-05-09', paymentDate: '2026-05-12', amount: '0.050000', type: DividendType.MONEY },
+      ]);
+      dailyExchangeRateRepository.findOne.mockResolvedValue({
+        date: '2026-03-12',
+        currency: Currency.USD,
+        closingRate: '1400.000000',
+      });
+
+      const result = await service.calculate({ id: 1, rules: [] }, {});
+
+      expect(result.months.flatMap((m) => m.items).map((i) => [i.paymentDate, i.amount])).toEqual([
+        ['2026-03-12', '0.010000'],
+      ]);
+      expect(result.total).toMatchObject({ usdAmount: '0.010000' });
+      expect(result.scheduled.items).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('USD 1센트 기준은 계좌별로 따져, 미만인 계좌의 수량만 뺀다', async () => {
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      // 계좌 1: 0.1주 → 0.01달러 지급
+      purchase(USD_SECURITY.id, '2026-01-02', '0.100000', null, 1),
+      // 계좌 2: 0.03 + 0.02 = 0.05주 → 0.005달러 → 미지급 (합치면 0.015달러지만 계좌별로 판정)
+      purchase(USD_SECURITY.id, '2026-01-02', '0.030000', null, 2),
+      purchase(USD_SECURITY.id, '2026-01-05', '0.020000', null, 2),
+    ]);
+    dividendRepository.find.mockResolvedValue([
+      { id: USD_SECURITY.id, noticeDate: '2026-03-09', paymentDate: '2026-03-12', amount: '0.100000', type: DividendType.MONEY },
+    ]);
+    dailyExchangeRateRepository.findOne.mockResolvedValue({
+      date: '2026-03-12',
+      currency: Currency.USD,
+      closingRate: '1400.000000',
+    });
+
+    const result = await service.calculate({ id: 1, rules: [] }, {});
+
+    expect(result.months[0].items[0]).toMatchObject({ quantity: '0.100000', amount: '0.010000' });
+  });
+
+  it('계좌마다 1센트 미만이면 합계가 1센트 이상이어도 제외한다', async () => {
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      purchase(USD_SECURITY.id, '2026-01-02', '0.050000', null, 1),
+      purchase(USD_SECURITY.id, '2026-01-02', '0.050000', null, 2),
+    ]);
+    dividendRepository.find.mockResolvedValue([
+      { id: USD_SECURITY.id, noticeDate: '2026-03-09', paymentDate: '2026-03-12', amount: '0.100000', type: DividendType.MONEY },
+    ]);
+
+    const result = await service.calculate({ id: 1, rules: [] }, {});
+
+    expect(result.months).toEqual([]);
+  });
+
+  it('KRW 배당은 금액이 작아도 그대로 지급한다', async () => {
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      purchase(KRW_SECURITY.id, '2026-01-02', '1.000000', null, 2),
+    ]);
+    dividendRepository.find.mockResolvedValue([
+      { id: KRW_SECURITY.id, noticeDate: '2026-03-31', paymentDate: '2026-04-20', amount: '1.000000', type: DividendType.MONEY },
+    ]);
+
+    const result = await service.calculate({ id: 1, rules: [] }, {});
+
+    expect(result.months[0].items[0]).toMatchObject({ amount: '1' });
+  });
+
   it('기간이 없으면 지급일 조건 없이 전체를 조회한다', async () => {
     purchaseDateBalanceRepository.find.mockResolvedValue([
       purchase(KRW_SECURITY.id, '2026-01-02', '1.000000'),

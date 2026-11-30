@@ -62,7 +62,9 @@ export class DividendHistoryCalculator {
    * 3. 배당마다 받을 권리가 있는 수량 = 배당락일 전날까지 매수하고 배당락일 이후(당일 포함) 매도했거나 보유 중인
    *    매수분 수량 합 (purchaseDate < 배당락일 <= saleDate). 배당락일이 없는 예전 행은 기준일 보유
    *    (purchaseDate <= 기준일 < saleDate)로 판정. 0이면 받지 않은 배당이라 제외
-   * 4. 배당금 = 주당 배당금 × 보유 수량 (종목 통화로 버림). USD는 지급일(없으면 직전) USD 종가 환율로 원화 환산.
+   * 4. 배당금 = 주당 배당금 × 보유 수량 (종목 통화로 버림). USD는 계좌별 금액이 0.01달러(MIN_USD_DIVIDEND) 미만인
+   *    계좌의 수량은 지급되지 않은 것으로 빼고(paidPurchases), 남은 수량이 0이면 제외.
+   *    USD는 지급일(없으면 직전) USD 종가 환율로 원화 환산.
    *    세후 = 세전 − 세금. 세금은 일반 계좌 매수분 수량에만 매긴다 (KRW 15.4%, USD 15%, dividend-tax.ts)
    * 5. 지급일이 오늘(한국 시간) 이전인 지급분만 지급월별로 묶어 months·total에 넣고, 오늘 이후 지급 예정분은
    *    scheduled(합계 + 지급일 순 목록)로 따로 돌려준다. 합계는 응답에 보이는 값(버림 후)을 더한다
@@ -141,14 +143,18 @@ export class DividendHistoryCalculator {
       if (!security) {
         continue;
       }
-      const entitled = (purchasesBySecurity.get(dividend.id) ?? []).filter(
-        (purchase) => isEntitled(purchase, dividend),
+      const currency = security.currency as Currency.KRW | Currency.USD;
+      const entitled = paidPurchases(
+        (purchasesBySecurity.get(dividend.id) ?? []).filter((purchase) =>
+          isEntitled(purchase, dividend),
+        ),
+        dividend.amount,
+        currency,
       );
       const quantity = sumAmount(entitled);
       if (quantity.lte(0)) {
         continue;
       }
-      const currency = security.currency as Currency.KRW | Currency.USD;
       const amount = truncateByCurrency(
         new Decimal(dividend.amount).times(quantity),
         currency,
@@ -232,6 +238,35 @@ export class DividendHistoryCalculator {
     };
   }
 }
+
+/** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
+const MIN_USD_DIVIDEND = '0.01';
+
+/**
+ * 배당을 실제로 받는 매수분만 남긴다. 증권사는 계좌별로 지급하고 1센트 미만 USD 배당은 지급하지 않으므로,
+ * USD는 계좌별 금액(주당 배당 × 그 계좌 수량, 버림)이 MIN_USD_DIVIDEND 미만인 계좌의 매수분을 뺀다. KRW는 그대로
+ */
+const paidPurchases = <T extends Pick<PurchaseDateBalance, 'amount' | 'accountId'>>(
+  entitled: T[],
+  perShare: Decimal.Value,
+  currency: Currency.KRW | Currency.USD,
+): T[] => {
+  if (currency !== Currency.USD) {
+    return entitled;
+  }
+  const quantityByAccount = new Map<number, Decimal>();
+  for (const purchase of entitled) {
+    quantityByAccount.set(
+      purchase.accountId,
+      (quantityByAccount.get(purchase.accountId) ?? new Decimal(0)).plus(purchase.amount),
+    );
+  }
+  return entitled.filter((purchase) =>
+    new Decimal(
+      toUsd(new Decimal(perShare).times(quantityByAccount.get(purchase.accountId) ?? 0)),
+    ).gte(MIN_USD_DIVIDEND),
+  );
+};
 
 /** 전량 매도 후에도 온라인 갱신을 계속하는 기간 (락일 뒤 매도분의 미지급 배당 공시·지급을 놓치지 않도록) */
 export const REFRESH_AFTER_SALE_YEARS = 1;
