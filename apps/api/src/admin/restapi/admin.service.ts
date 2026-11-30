@@ -89,7 +89,7 @@ export class AdminService {
     }));
   }
 
-  /** 비과세 배당(감액배당) 지정 목록: 종목 id, 시작 지급일 순 */
+  /** 비과세 배당(감액배당) 지정 목록: 종목 id, 시작 기준일 순 */
   async getTaxFreeDividends(): Promise<TaxFreeDividendItemDto[]> {
     const ranges = await this.taxFreeDividendRepository.find({
       order: { id: 'ASC', fromDate: 'ASC' },
@@ -109,7 +109,7 @@ export class AdminService {
 
   /**
    * 비과세 배당 기간 등록. KRW 종목만 (USD는 미국 원천징수라 해당 없음).
-   * 같은 종목·시작 지급일이 있으면 마지막 지급일·메모를 덮어쓴다 (생략하면 null로)
+   * 같은 종목·시작 기준일이 있으면 마지막 기준일·메모를 덮어쓴다 (생략하면 null로)
    */
   async registerTaxFreeDividend(
     input: RegisterTaxFreeDividendRequest,

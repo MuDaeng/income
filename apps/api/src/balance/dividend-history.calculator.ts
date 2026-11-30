@@ -69,7 +69,7 @@ export class DividendHistoryCalculator {
    *    계좌의 수량은 지급되지 않은 것으로 빼고(paidPurchases), 남은 수량이 0이면 제외.
    *    USD는 지급일(없으면 직전) USD 종가 환율로 원화 환산.
    *    세후 = 세전 − 세금. 세금은 일반 계좌 매수분 수량에만 매긴다 (KRW 15.4%, USD 15%, dividend-tax.ts).
-   *    관리자가 비과세(감액배당)로 지정한 기간(TaxFreeDividend)에 지급되는 배당은 세금 0 (taxFree)
+   *    관리자가 비과세(감액배당)로 지정한 기간(TaxFreeDividend)에 배당 기준일이 들어가는 배당은 세금 0 (taxFree)
    * 5. 지급일이 오늘(한국 시간) 이전인 지급분만 지급월별로 묶어 months·total에 넣고, 오늘 이후 지급 예정분은
    *    scheduled(합계 + 지급일 순 목록)로 따로 돌려준다. 합계는 응답에 보이는 값(버림 후)을 더한다
    *    (기간 수익률·월별 잔고는 months만 쓰므로 지급 예정 배당은 들어가지 않는다)
@@ -171,7 +171,7 @@ export class DividendHistoryCalculator {
       );
       const taxFree = isTaxFree(
         taxFreeRanges.get(dividend.id) ?? [],
-        dividend.paymentDate,
+        dividend.noticeDate,
       );
       const taxableQuantity = taxFree
         ? new Decimal(0)
@@ -269,14 +269,14 @@ const groupBySecurity = (
   return bySecurity;
 };
 
-/** 지급일이 비과세 지정 기간(fromDate~toDate, 포함, toDate null = 끝 없음) 중 하나에 들어가는지 */
+/** 배당 기준일(record date)이 비과세 지정 기간(fromDate~toDate, 포함, toDate null = 끝 없음) 중 하나에 들어가는지 */
 const isTaxFree = (
   ranges: Pick<TaxFreeDividend, 'fromDate' | 'toDate'>[],
-  paymentDate: string,
+  noticeDate: string,
 ): boolean =>
   ranges.some(
     ({ fromDate, toDate }) =>
-      fromDate <= paymentDate && (toDate === null || paymentDate <= toDate),
+      fromDate <= noticeDate && (toDate === null || noticeDate <= toDate),
   );
 
 /** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */

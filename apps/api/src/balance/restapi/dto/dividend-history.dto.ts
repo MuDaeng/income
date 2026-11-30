@@ -48,7 +48,7 @@ export class DividendItemDto {
 
   @ApiProperty({
     description:
-      '관리자가 비과세(자본준비금 감액배당)로 지정한 기간에 지급되는 배당이면 true. 이때 세금은 0',
+      '배당 기준일이 관리자가 비과세(자본준비금 감액배당)로 지정한 기간에 들어가면 true. 이때 세금은 0',
   })
   taxFree: boolean;
 

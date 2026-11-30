@@ -436,7 +436,7 @@ describe('DividendHistoryCalculator.calculate', () => {
     });
   });
 
-  it('비과세(감액배당) 지정 기간에 지급되는 배당은 일반 계좌여도 세금 0, 기간 밖은 과세', async () => {
+  it('배당 기준일이 비과세(감액배당) 지정 기간이면 일반 계좌여도 세금 0, 지급일과 상관없이 기준일 밖은 과세', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-31T12:00:00+09:00'));
     try {
@@ -446,15 +446,17 @@ describe('DividendHistoryCalculator.calculate', () => {
       dividendRepository.find.mockResolvedValue([
         // 기간 전 → 과세
         { id: KRW_SECURITY.id, noticeDate: '2025-11-10', paymentDate: '2025-11-28', amount: '100.000000', type: DividendType.MONEY },
-        // 시작일 당일 → 비과세
-        { id: KRW_SECURITY.id, noticeDate: '2026-02-27', paymentDate: '2026-04-08', amount: '100.000000', type: DividendType.MONEY },
-        // 마지막 날 당일 → 비과세
+        // 시작일 당일 기준일 → 지급은 다음 해여도 비과세
+        { id: KRW_SECURITY.id, noticeDate: '2025-12-31', paymentDate: '2026-04-08', amount: '100.000000', type: DividendType.MONEY },
+        // 기준일이 시작일 전날 → 지급일이 기간 안이어도 과세
+        { id: KRW_SECURITY.id, noticeDate: '2025-12-30', paymentDate: '2026-04-10', amount: '100.000000', type: DividendType.MONEY },
+        // 마지막 날 당일 기준일 → 지급일이 마지막 날 뒤여도 비과세
         { id: KRW_SECURITY.id, noticeDate: '2026-05-11', paymentDate: '2026-05-29', amount: '100.000000', type: DividendType.MONEY },
         // 기간 뒤 → 과세
         { id: KRW_SECURITY.id, noticeDate: '2026-08-10', paymentDate: '2026-08-31', amount: '100.000000', type: DividendType.MONEY },
       ]);
       taxFreeDividendRepository.find.mockResolvedValue([
-        { id: KRW_SECURITY.id, fromDate: '2026-04-08', toDate: '2026-05-29', memo: null },
+        { id: KRW_SECURITY.id, fromDate: '2025-12-31', toDate: '2026-05-11', memo: null },
         // 다른 종목의 지정은 영향 없음
         { id: 'KR7316140003', fromDate: '2020-01-01', toDate: null, memo: null },
       ]);
@@ -466,12 +468,13 @@ describe('DividendHistoryCalculator.calculate', () => {
       ).toEqual([
         ['2025-11-28', false, '154', '846'],
         ['2026-04-08', true, '0', '1000'],
+        ['2026-04-10', false, '154', '846'],
         ['2026-05-29', true, '0', '1000'],
         ['2026-08-31', false, '154', '846'],
       ]);
       expect(result.total).toMatchObject({
-        totalKrwAmount: '4000',
-        afterTaxTotalKrwAmount: '3692',
+        totalKrwAmount: '5000',
+        afterTaxTotalKrwAmount: '4538',
       });
       expect(taxFreeDividendRepository.find).toHaveBeenCalledWith({
         where: { id: In([KRW_SECURITY.id]) },
@@ -481,7 +484,7 @@ describe('DividendHistoryCalculator.calculate', () => {
     }
   });
 
-  it('비과세 지정의 마지막 지급일이 없으면 시작일 이후 지급 예정분까지 모두 비과세', async () => {
+  it('비과세 지정의 마지막 기준일이 없으면 시작일 이후 기준일인 지급 예정분까지 모두 비과세', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-04-20T12:00:00+09:00'));
     try {

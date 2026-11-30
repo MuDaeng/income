@@ -6,9 +6,9 @@ export const registerTaxFreeDividendSchema = z
   .object({
     /** 종목 ISIN 코드 (Security.id), KRW 종목만 */
     securityId: z.string().trim().min(1, 'ISIN 코드를 입력하세요.'),
-    /** 비과세 시작 지급일 'YYYY-MM-DD' (포함) */
+    /** 비과세 시작 배당 기준일 'YYYY-MM-DD' (포함) */
     from: z.iso.date(),
-    /** 비과세 마지막 지급일 'YYYY-MM-DD' (포함). 생략하면 끝 없음 */
+    /** 비과세 마지막 배당 기준일 'YYYY-MM-DD' (포함). 생략하면 끝 없음 */
     to: z.iso.date().optional(),
     /** 메모 (예: 자본준비금 감액배당 2026~2030) */
     memo: z.string().trim().max(255, '255자 이하여야 합니다.').optional(),
@@ -23,7 +23,7 @@ export type RegisterTaxFreeDividendRequest = z.infer<
 export const taxFreeDividendKeySchema = z.object({
   /** 종목 ISIN 코드 (Security.id) */
   securityId: z.string().trim().min(1, 'ISIN 코드를 입력하세요.'),
-  /** 삭제할 기간의 시작 지급일 'YYYY-MM-DD' */
+  /** 삭제할 기간의 시작 기준일 'YYYY-MM-DD' */
   from: z.iso.date(),
 });
 

@@ -74,7 +74,7 @@ export class AdminController {
   @Get('tax-free-dividends')
   @ApiOperation({
     summary:
-      '비과세 배당(감액배당) 지정 목록 (관리자): 종목 + 지급일 기간, 종목·시작일순',
+      '비과세 배당(감액배당) 지정 목록 (관리자): 종목 + 배당 기준일 기간, 종목·시작일순',
   })
   @ApiOkResponse({ type: [TaxFreeDividendItemDto] })
   getTaxFreeDividends(): Promise<TaxFreeDividendItemDto[]> {
@@ -84,7 +84,7 @@ export class AdminController {
   @Post('tax-free-dividends')
   @ApiOperation({
     summary:
-      '비과세 배당(감액배당) 기간 등록 (관리자): 그 기간에 지급되는 배당은 세금 0. KRW 종목만, 같은 종목·시작일이면 덮어씀',
+      '비과세 배당(감액배당) 기간 등록 (관리자): 배당 기준일이 그 기간인 배당은 세금 0. KRW 종목만, 같은 종목·시작일이면 덮어씀',
   })
   @ApiCreatedResponse({ type: TaxFreeDividendItemDto })
   registerTaxFreeDividend(
@@ -97,7 +97,7 @@ export class AdminController {
   @Delete('tax-free-dividends')
   @HttpCode(204)
   @ApiOperation({
-    summary: '비과세 배당(감액배당) 기간 삭제 (관리자): 종목 + 시작 지급일',
+    summary: '비과세 배당(감액배당) 기간 삭제 (관리자): 종목 + 시작 기준일',
   })
   deleteTaxFreeDividend(
     @Query({ schema: taxFreeDividendKeySchema })

@@ -11,13 +11,13 @@ export class TaxFreeDividendItemDto {
   })
   name: string | null;
 
-  @ApiProperty({ description: '비과세 시작 지급일 (YYYY-MM-DD, 포함)' })
+  @ApiProperty({ description: '비과세 시작 배당 기준일 (YYYY-MM-DD, 포함)' })
   from: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    description: '비과세 마지막 지급일 (YYYY-MM-DD, 포함). null이면 끝 없음',
+    description: '비과세 마지막 배당 기준일 (YYYY-MM-DD, 포함). null이면 끝 없음',
   })
   to: string | null;
 

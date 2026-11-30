@@ -11,7 +11,7 @@ export class TaxFreeDividendReader {
     private readonly taxFreeDividendRepository: Repository<TaxFreeDividend>,
   ) {}
 
-  /** 종목들의 비과세 지급일 기간 (없으면 빈 배열) */
+  /** 종목들의 비과세 배당 기준일 기간 (없으면 빈 배열) */
   findBySecurityIds(securityIds: string[]): Promise<TaxFreeDividend[]> {
     if (securityIds.length === 0) {
       return Promise.resolve([]);
