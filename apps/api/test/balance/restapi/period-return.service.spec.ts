@@ -250,7 +250,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     expect(dailyExchangeRateRepository.findOne).toHaveBeenCalledTimes(3);
   });
 
-  describe('기준금액 (시작일 전 매수분은 시작일 종가, 기간 중 매수분은 원금)', () => {
+  describe('기준금액 (시작일 전 매수분은 시작일 전날 종가, 시작일 당일·기간 중 매수분은 원금)', () => {
     const user = { id: 1, rules: [] };
 
     beforeEach(() => {
@@ -280,13 +280,13 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       });
     });
 
-    it('시작일 전 매수분은 시작일 종가 기준: 19만 → 14만 = −5만', async () => {
+    it('시작일 전 매수분은 시작일 전날 종가 기준: 11-23 하루만 보면 19만 → 14만 = −5만', async () => {
       purchaseDateBalanceRepository.find.mockResolvedValue([
         purchase(SOLD.id, '2025-04-01', '1.000000', '40000.000000'),
       ]);
 
       const result = await service.getPeriodReturn(user, {
-        from: '2026-11-22',
+        from: '2026-11-23',
         to: '2026-11-23',
       });
 
@@ -306,18 +306,18 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       });
     });
 
-    it('기간 중 매수분은 원금 기준: 17만에 사서 종가 14만 = −3만 (시작일 전 매수분과 섞여도)', async () => {
+    it('시작일 당일 매수분은 원금 기준이고, 기존 보유분은 전날 종가 기준이라 시작일 하루 변동도 들어간다', async () => {
       purchaseDateBalanceRepository.find.mockResolvedValue([
         purchase(SOLD.id, '2025-04-01', '1.000000', '40000.000000'),
         purchase(SOLD.id, '2026-11-23', '1.000000', '170000.000000'),
       ]);
 
-      // 기존 1주: 1123 종가 14만 → 14만 = 0, 오늘 산 1주: 17만 → 14만 = −3만
+      // 기존 1주: 전날(11-22) 종가 19만 → 14만 = −5만, 시작일에 산 1주: 17만 → 14만 = −3만
       expect(await samsung('2026-11-23')).toMatchObject({
         purchaseAmount: '210000',
-        baseAmount: '310000',
+        baseAmount: '360000',
         evaluationAmount: '280000',
-        profit: '-30000',
+        profit: '-80000',
       });
     });
 
@@ -359,15 +359,15 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       });
     });
 
-    it('USD 시작일 전 매수분은 시작일 종가 × 시작일 환율', async () => {
+    it('USD 시작일 전 매수분은 시작일 전날 종가 × 시작일 전날 환율', async () => {
       securityRepository.findBy.mockResolvedValue([USD]);
       purchaseDateBalanceRepository.find.mockResolvedValue([
         purchase(USD.id, '2026-01-02', '10.000000', '100.000000'),
       ]);
 
-      // USD 종가는 하루 전(미국 거래일)까지 → 시작 02-03이면 02-02 종가
+      // 시작 04일 → 전날 03일 기준: USD 종가는 하루 전(미국 거래일)까지라 02-02 종가, 환율은 02-03 이전 최근 = 02-02
       const result = await service.getPeriodReturn(user, {
-        from: '2026-02-03',
+        from: '2026-02-04',
         to: '2026-11-23',
       });
 
@@ -400,7 +400,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
         });
 
         // 시작 11-22 이전 최근 = 11-20(금), 종료 11-23 이전 최근 = 11-23(월)
-        // 기준 1200 × 1350, 평가 1250 × 1350
+        // 시작 전날 11-22 → 미국 11-21 이전 최근 = 11-20(금), 종료 11-23 이전 최근 = 11-23(월)
         expect(result.evaluation.items[0]).toMatchObject({
           startClosingPrice: '120.000000',
           startPriceDate: '2026-11-20',
@@ -518,14 +518,14 @@ describe('PeriodReturnService.getPeriodReturn', () => {
 
       const result = await service.getPeriodReturn(
         { id: 1, rules: [] },
-        { from: '2026-11-22' },
+        { from: '2026-11-23' },
       );
 
       expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
         { id: 1, rules: [] },
-        { from: '2026-11-22', to: '2026-11-23' },
+        { from: '2026-11-23', to: '2026-11-23' },
       );
-      expect(result.from).toBe('2026-11-22');
+      expect(result.from).toBe('2026-11-23');
       expect(result.to).toBe('2026-11-23');
       expect(result.evaluation.items[0]).toMatchObject({
         krwBaseAmount: '190000',

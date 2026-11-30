@@ -18,7 +18,7 @@ export class EvaluationItemDto {
   @ApiProperty({ description: '종료일 보유 수량 (기간 중 전량 매도면 0)' })
   quantity: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '기준금액에 쓴 시작일(이전 최근) 종가, 종목 통화 (시작일 전 매수분이 없거나 시세가 없어 원금으로 대신했으면 null)' })
+  @ApiProperty({ type: String, nullable: true, description: '기준금액에 쓴 시작일 전날(이전 최근) 종가, 종목 통화 (시작일 전 매수분이 없거나 시세가 없어 원금으로 대신했으면 null)' })
   startClosingPrice: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: '시작 종가 기준일 YYYY-MM-DD' })
@@ -42,7 +42,7 @@ export class EvaluationItemDto {
   @ApiProperty({ description: '원화 원금 (USD는 매수분마다 저장된 구매 환율, 없으면 매수일 환율로 환산)' })
   krwPurchaseAmount: string;
 
-  @ApiProperty({ description: '원화 기준금액: 시작일 전 매수분은 시작일(이전 최근) 종가 × 수량(USD는 시작일 환율), 기간 중 매수분은 원금' })
+  @ApiProperty({ description: '원화 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율), 기간 중(시작일 당일 포함) 매수분은 원금' })
   krwBaseAmount: string;
 
   @ApiProperty({ description: '원화 평가금액 (USD는 종료일 환율로 환산)' })
@@ -135,7 +135,7 @@ export class TotalReturnItemDto {
   @ApiProperty({ description: '원금 (원화)' })
   purchaseAmount: string;
 
-  @ApiProperty({ description: '기준금액 (원화): 시작일 전 매수분은 시작일 평가금액, 기간 중 매수분은 원금' })
+  @ApiProperty({ description: '기준금액 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금' })
   baseAmount: string;
 
   @ApiProperty({ description: '평가금액 (원화)' })
@@ -222,7 +222,7 @@ export class PeriodReturnResponse {
   @ApiProperty({ type: String, nullable: true, description: '환율 기준일 YYYY-MM-DD' })
   exchangeRateDate: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: '시작일 전 매수한 USD 보유분의 기준금액에 쓴 USD 환율 (시작일 이전 최근, 해당 보유분 없으면 null)' })
+  @ApiProperty({ type: String, nullable: true, description: '시작일 전 매수한 USD 보유분의 기준금액에 쓴 USD 환율 (시작일 전날 이전 최근, 해당 보유분 없으면 null)' })
   startExchangeRate: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: '시작 환율 기준일 YYYY-MM-DD' })

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { In, Repository } from 'typeorm';
 import {
+  addDays,
   Currency,
   type DailyExchangeRate,
   isSupportedCurrency,
@@ -47,7 +48,8 @@ export class PeriodReturnService {
    * 1. 종료일 보유분(매수일 <= to, 미매도 또는 매도일 > to)으로 종목별 수량·원금
    *    - USD 원화 원금은 매수분마다 저장된 구매 환율, 없으면 매수일(이전 최근) USD 환율로 환산
    * 2. 평가금액 = 종료일(이전 최근) 종가 × 수량, USD는 종료일(이전 최근) 환율로 원화 환산
-   *    - 기준금액: 시작일 전 매수분은 시작일(이전 최근) 종가 × 수량(USD는 시작일 환율), 기간 중 매수분은 원금
+   *    - 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율), 기간 중
+   *      (시작일 당일 포함) 매수분은 원금. 시작일 하루의 시세 변동과 그날 매수분이 모두 기간에 들어간다
    *    - KRW 종가는 krwPriceDate()까지만 본다(15:30 전이면 오늘 시세 대신 전날 종가)
    *    - USD 종가는 하루 전 날짜까지 본다(시세는 미국 거래일 날짜로 저장되고 한국 다음 날 새벽에 마감)
    * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산
@@ -134,7 +136,7 @@ export class PeriodReturnService {
       throw new NotFoundException('종료일 이전의 USD 환율 정보가 없습니다.');
     }
 
-    // 시작일 전 매수한 USD 보유분이 있으면 시작일(이전 최근) 환율. 없으면 그 매수분은 원금 기준
+    // 시작일 전 매수한 USD 보유분이 있으면 시작일 전날(이전 최근) 환율. 없으면 그 매수분은 원금 기준
     const hasUsdBeforeFrom = targets.some(
       (s) =>
         s.currency === Currency.USD &&
@@ -142,8 +144,11 @@ export class PeriodReturnService {
     );
     const startRate =
       hasUsdBeforeFrom && from !== null
-        ? await this.exchangeRateReader.findUsdOnOrBefore(from, rateCache)
-      : null;
+        ? await this.exchangeRateReader.findUsdOnOrBefore(
+            startValuationDate(from),
+            rateCache,
+          )
+        : null;
 
     // 1~2. 평가
     const evaluationItems: EvaluationItemDto[] = [];
@@ -264,8 +269,8 @@ export class PeriodReturnService {
 
   /**
    * 종목 하나의 종료일 보유 수량·원금·기준금액·평가금액. 보유 수량이 0이면 모두 0.
-   * 기준금액: 시작일 전 매수분은 시작일(이전 최근) 종가 × 수량(USD는 시작일 환율),
-   * 그 종가·환율이 없거나 종가가 매수일보다 앞서면(시세 누락) 원금. 기간 중 매수분은 원금.
+   * 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율),
+   * 그 종가·환율이 없거나 종가가 매수일보다 앞서면(시세 누락) 원금. 기간 중(시작일 당일 포함) 매수분은 원금.
    * from이 null(처음부터)이면 모든 매수분이 원금 기준.
    */
   private async evaluate(
@@ -286,7 +291,7 @@ export class PeriodReturnService {
       startFrom !== null && held.some((p) => boughtBefore(p, startFrom))
         ? await this.dailyPriceReader.findLatestOnOrBefore(
             security.id,
-            priceDateOf(startFrom),
+            priceDateOf(startValuationDate(startFrom)),
           )
         : null;
 
@@ -386,6 +391,12 @@ export class PeriodReturnService {
     };
   }
 }
+
+/**
+ * 시작일 전 매수분의 기준금액을 잡는 날짜 = 시작일 전날. 그날(이전 최근) 종가·환율로 평가해
+ * 시작일 하루의 시세 변동도 기간 수익에 넣는다 (시작일 당일 매수분은 원금 기준이라 함께 들어감)
+ */
+const startValuationDate = (from: string): string => addDays(from, -1);
 
 /** 시작일 전에 산 매수분인지. from이 null(처음부터)이면 항상 false */
 const boughtBefore = (
