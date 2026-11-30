@@ -1,17 +1,28 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
   BatchHistory,
   ClientToken,
+  Currency,
   SearchType,
   Security,
   SecuritySearch,
+  TaxFreeDividend,
 } from '@app/common';
 import type { BatchHistoryItemDto } from './dto/batch-history.dto.js';
 import type { BatchHistoryRequest } from './dto/batch-history.schema.js';
 import type { ClientTokenItemDto } from './dto/client-token.dto.js';
 import type { PriceSearchItemDto } from './dto/price-search.dto.js';
+import type { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
+import type {
+  RegisterTaxFreeDividendRequest,
+  TaxFreeDividendKeyRequest,
+} from './dto/tax-free-dividend.schema.js';
 
 @Injectable()
 export class AdminService {
@@ -24,6 +35,8 @@ export class AdminService {
     private readonly securityRepository: Repository<Security>,
     @InjectRepository(ClientToken)
     private readonly clientTokenRepository: Repository<ClientToken>,
+    @InjectRepository(TaxFreeDividend)
+    private readonly taxFreeDividendRepository: Repository<TaxFreeDividend>,
   ) {}
 
   /** 배치 실행 이력, 시작 시각 최신순 limit건. name·status를 주면 그 조건으로 거른다 */
@@ -75,4 +88,81 @@ export class AdminService {
       updatedAt,
     }));
   }
+
+  /** 비과세 배당(감액배당) 지정 목록: 종목 id, 시작 지급일 순 */
+  async getTaxFreeDividends(): Promise<TaxFreeDividendItemDto[]> {
+    const ranges = await this.taxFreeDividendRepository.find({
+      order: { id: 'ASC', fromDate: 'ASC' },
+    });
+    if (ranges.length === 0) {
+      return [];
+    }
+    const securities = await this.securityRepository.find({
+      select: { id: true, name: true },
+      where: { id: In([...new Set(ranges.map((range) => range.id))]) },
+    });
+    const names = new Map(securities.map(({ id, name }) => [id, name]));
+    return ranges.map((range) =>
+      toTaxFreeDividendItem(range, names.get(range.id) ?? null),
+    );
+  }
+
+  /**
+   * 비과세 배당 기간 등록. KRW 종목만 (USD는 미국 원천징수라 해당 없음).
+   * 같은 종목·시작 지급일이 있으면 마지막 지급일·메모를 덮어쓴다 (생략하면 null로)
+   */
+  async registerTaxFreeDividend(
+    input: RegisterTaxFreeDividendRequest,
+  ): Promise<TaxFreeDividendItemDto> {
+    const { securityId, from, to, memo } = input;
+    const security = await this.securityRepository.findOne({
+      select: { id: true, name: true, currency: true },
+      where: { id: securityId },
+    });
+    if (!security) {
+      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
+    }
+    if (security.currency !== Currency.KRW) {
+      throw new BadRequestException(
+        '비과세 배당은 원화(KRW) 종목만 지정할 수 있습니다.',
+      );
+    }
+    await this.taxFreeDividendRepository.upsert(
+      {
+        id: securityId,
+        fromDate: from,
+        toDate: to ?? null,
+        memo: memo ?? null,
+      },
+      ['id', 'fromDate'],
+    );
+    const saved = await this.taxFreeDividendRepository.findOneOrFail({
+      where: { id: securityId, fromDate: from },
+    });
+    return toTaxFreeDividendItem(saved, security.name);
+  }
+
+  /** 비과세 배당 기간 하나 삭제. 없으면 404 */
+  async deleteTaxFreeDividend(input: TaxFreeDividendKeyRequest): Promise<void> {
+    const { affected } = await this.taxFreeDividendRepository.delete({
+      id: input.securityId,
+      fromDate: input.from,
+    });
+    if (!affected) {
+      throw new NotFoundException('비과세 배당 지정을 찾을 수 없습니다.');
+    }
+  }
 }
+
+const toTaxFreeDividendItem = (
+  range: TaxFreeDividend,
+  name: string | null,
+): TaxFreeDividendItemDto => ({
+  securityId: range.id,
+  name,
+  from: range.fromDate,
+  to: range.toDate,
+  memo: range.memo,
+  createdAt: range.createdAt,
+  updatedAt: range.updatedAt,
+});

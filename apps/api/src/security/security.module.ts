@@ -7,6 +7,7 @@ import {
   KisModule,
   Security,
   SecuritySearch,
+  TaxFreeDividend,
 } from '@app/common';
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
 import { DailyPriceReader } from './daily-price.reader.js';
@@ -19,6 +20,7 @@ import { ExchangeRateReader } from './exchange-rate.reader.js';
 import { SecurityRefresher } from './security.refresher.js';
 import { SecurityController } from './restapi/security.controller.js';
 import { SecurityService } from './restapi/security.service.js';
+import { TaxFreeDividendReader } from './tax-free-dividend.reader.js';
 
 /**
  * libs/common `security/` 엔티티(종목·일별 시세·환율·배당·조회 기록)를 다루는 업무 모듈.
@@ -34,6 +36,7 @@ import { SecurityService } from './restapi/security.service.js';
       DailyExchangeRate,
       Dividend,
       SecuritySearch,
+      TaxFreeDividend,
     ]),
     KisModule,
   ],
@@ -51,7 +54,13 @@ import { SecurityService } from './restapi/security.service.js';
     SecurityRefresher,
     DailyPriceReader,
     ExchangeRateReader,
+    TaxFreeDividendReader,
   ],
-  exports: [SecurityRefresher, DailyPriceReader, ExchangeRateReader],
+  exports: [
+    SecurityRefresher,
+    DailyPriceReader,
+    ExchangeRateReader,
+    TaxFreeDividendReader,
+  ],
 })
 export class SecurityModule {}

@@ -9,6 +9,7 @@ import {
   DividendType,
   PurchaseDateBalance,
   Security,
+  TaxFreeDividend,
 } from '@app/common';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../../src/balance/dividend-history.calculator.js';
 import { PurchaseReader } from '../../src/balance/purchase.reader.js';
 import { ExchangeRateReader } from '../../src/security/exchange-rate.reader.js';
+import { TaxFreeDividendReader } from '../../src/security/tax-free-dividend.reader.js';
 import { ACCOUNT, accountProviders } from './account-providers.js';
 
 // 1: 일반(과세), 2: ISA(비과세)
@@ -38,6 +40,7 @@ describe('DividendHistoryCalculator.calculate', () => {
   const securityRepository = { findBy: vi.fn() };
   const dividendRepository = { find: vi.fn() };
   const dailyExchangeRateRepository = { findOne: vi.fn() };
+  const taxFreeDividendRepository = { find: vi.fn() };
   const securityRefresher = { refresh: vi.fn() };
   let service: DividendHistoryCalculator;
 
@@ -48,6 +51,11 @@ describe('DividendHistoryCalculator.calculate', () => {
         DividendHistoryCalculator,
         PurchaseReader,
         ExchangeRateReader,
+        TaxFreeDividendReader,
+        {
+          provide: getRepositoryToken(TaxFreeDividend),
+          useValue: taxFreeDividendRepository,
+        },
         {
           provide: getRepositoryToken(PurchaseDateBalance),
           useValue: purchaseDateBalanceRepository,
@@ -64,6 +72,7 @@ describe('DividendHistoryCalculator.calculate', () => {
     }).compile();
     service = moduleRef.get(DividendHistoryCalculator);
     securityRepository.findBy.mockResolvedValue([KRW_SECURITY, USD_SECURITY]);
+    taxFreeDividendRepository.find.mockResolvedValue([]);
   });
 
   it('보유했던 종목이 없으면 빈 내역을 돌려준다', async () => {
@@ -174,6 +183,7 @@ describe('DividendHistoryCalculator.calculate', () => {
             quantity: '13',
             amount: '4693',
             taxAmount: '722',
+            taxFree: false,
             afterTaxAmount: '3971',
             afterTaxUsdAmount: null,
             afterTaxKrwAmount: '3971',
@@ -201,6 +211,7 @@ describe('DividendHistoryCalculator.calculate', () => {
             quantity: '2.500000',
             amount: '0.650000',
             taxAmount: '0.097500',
+            taxFree: false,
             afterTaxAmount: '0.552500',
             afterTaxUsdAmount: '0.552500',
             afterTaxKrwAmount: '773',
@@ -423,6 +434,73 @@ describe('DividendHistoryCalculator.calculate', () => {
       taxAmount: '0',
       afterTaxAmount: '3610',
     });
+  });
+
+  it('비과세(감액배당) 지정 기간에 지급되는 배당은 일반 계좌여도 세금 0, 기간 밖은 과세', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-31T12:00:00+09:00'));
+    try {
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW_SECURITY.id, '2025-01-02', '10.000000', null, 1),
+      ]);
+      dividendRepository.find.mockResolvedValue([
+        // 기간 전 → 과세
+        { id: KRW_SECURITY.id, noticeDate: '2025-11-10', paymentDate: '2025-11-28', amount: '100.000000', type: DividendType.MONEY },
+        // 시작일 당일 → 비과세
+        { id: KRW_SECURITY.id, noticeDate: '2026-02-27', paymentDate: '2026-04-08', amount: '100.000000', type: DividendType.MONEY },
+        // 마지막 날 당일 → 비과세
+        { id: KRW_SECURITY.id, noticeDate: '2026-05-11', paymentDate: '2026-05-29', amount: '100.000000', type: DividendType.MONEY },
+        // 기간 뒤 → 과세
+        { id: KRW_SECURITY.id, noticeDate: '2026-08-10', paymentDate: '2026-08-31', amount: '100.000000', type: DividendType.MONEY },
+      ]);
+      taxFreeDividendRepository.find.mockResolvedValue([
+        { id: KRW_SECURITY.id, fromDate: '2026-04-08', toDate: '2026-05-29', memo: null },
+        // 다른 종목의 지정은 영향 없음
+        { id: 'KR7316140003', fromDate: '2020-01-01', toDate: null, memo: null },
+      ]);
+
+      const result = await service.calculate({ id: 1, rules: [] }, {});
+
+      expect(
+        result.months.flatMap((m) => m.items).map((i) => [i.paymentDate, i.taxFree, i.taxAmount, i.afterTaxAmount]),
+      ).toEqual([
+        ['2025-11-28', false, '154', '846'],
+        ['2026-04-08', true, '0', '1000'],
+        ['2026-05-29', true, '0', '1000'],
+        ['2026-08-31', false, '154', '846'],
+      ]);
+      expect(result.total).toMatchObject({
+        totalKrwAmount: '4000',
+        afterTaxTotalKrwAmount: '3692',
+      });
+      expect(taxFreeDividendRepository.find).toHaveBeenCalledWith({
+        where: { id: In([KRW_SECURITY.id]) },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('비과세 지정의 마지막 지급일이 없으면 시작일 이후 지급 예정분까지 모두 비과세', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-04-20T12:00:00+09:00'));
+    try {
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW_SECURITY.id, '2025-01-02', '10.000000', null, 1),
+      ]);
+      dividendRepository.find.mockResolvedValue([
+        { id: KRW_SECURITY.id, noticeDate: '2031-02-27', paymentDate: '2031-04-08', amount: '100.000000', type: DividendType.MONEY },
+      ]);
+      taxFreeDividendRepository.find.mockResolvedValue([
+        { id: KRW_SECURITY.id, fromDate: '2026-01-01', toDate: null, memo: null },
+      ]);
+
+      const result = await service.calculate({ id: 1, rules: [] }, {});
+
+      expect(result.scheduled.items[0]).toMatchObject({ taxFree: true, taxAmount: '0', afterTaxAmount: '1000' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('지급일이 오늘 이후인 배당은 months·total에서 빼고 scheduled로 따로 돌려준다', async () => {

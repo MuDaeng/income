@@ -1,12 +1,17 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -20,6 +25,13 @@ import {
 } from './dto/batch-history.schema.js';
 import { ClientTokenItemDto } from './dto/client-token.dto.js';
 import { PriceSearchItemDto } from './dto/price-search.dto.js';
+import { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
+import {
+  type RegisterTaxFreeDividendRequest,
+  registerTaxFreeDividendSchema,
+  type TaxFreeDividendKeyRequest,
+  taxFreeDividendKeySchema,
+} from './dto/tax-free-dividend.schema.js';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -57,5 +69,40 @@ export class AdminController {
   @ApiOkResponse({ type: [ClientTokenItemDto] })
   getClientTokens(): Promise<ClientTokenItemDto[]> {
     return this.adminService.getClientTokens();
+  }
+
+  @Get('tax-free-dividends')
+  @ApiOperation({
+    summary:
+      '비과세 배당(감액배당) 지정 목록 (관리자): 종목 + 지급일 기간, 종목·시작일순',
+  })
+  @ApiOkResponse({ type: [TaxFreeDividendItemDto] })
+  getTaxFreeDividends(): Promise<TaxFreeDividendItemDto[]> {
+    return this.adminService.getTaxFreeDividends();
+  }
+
+  @Post('tax-free-dividends')
+  @ApiOperation({
+    summary:
+      '비과세 배당(감액배당) 기간 등록 (관리자): 그 기간에 지급되는 배당은 세금 0. KRW 종목만, 같은 종목·시작일이면 덮어씀',
+  })
+  @ApiCreatedResponse({ type: TaxFreeDividendItemDto })
+  registerTaxFreeDividend(
+    @Body({ schema: registerTaxFreeDividendSchema })
+    body: RegisterTaxFreeDividendRequest,
+  ): Promise<TaxFreeDividendItemDto> {
+    return this.adminService.registerTaxFreeDividend(body);
+  }
+
+  @Delete('tax-free-dividends')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: '비과세 배당(감액배당) 기간 삭제 (관리자): 종목 + 시작 지급일',
+  })
+  deleteTaxFreeDividend(
+    @Query({ schema: taxFreeDividendKeySchema })
+    query: TaxFreeDividendKeyRequest,
+  ): Promise<void> {
+    return this.adminService.deleteTaxFreeDividend(query);
   }
 }

@@ -1,12 +1,15 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { In, type Repository } from 'typeorm';
 import {
   type BatchHistory,
   BatchStatus,
   type ClientToken,
   ClientType,
+  Currency,
   SearchType,
   type Security,
   type SecuritySearch,
+  type TaxFreeDividend,
 } from '@app/common';
 import { AdminService } from '../../../src/admin/restapi/admin.service.js';
 
@@ -137,5 +140,101 @@ describe('AdminService.getClientTokens', () => {
     find.mockResolvedValue([]);
 
     await expect(service.getClientTokens()).resolves.toEqual([]);
+  });
+});
+
+describe('AdminService 비과세 배당 지정', () => {
+  const taxFreeDividendRepository = {
+    find: vi.fn(),
+    upsert: vi.fn(),
+    findOneOrFail: vi.fn(),
+    delete: vi.fn(),
+  };
+  const securityRepository = { find: vi.fn(), findOne: vi.fn() };
+  const service = new AdminService(
+    {} as Repository<BatchHistory>,
+    {} as Repository<SecuritySearch>,
+    securityRepository as unknown as Repository<Security>,
+    {} as Repository<ClientToken>,
+    taxFreeDividendRepository as unknown as Repository<TaxFreeDividend>,
+  );
+  const createdAt = new Date('2026-11-30T10:00:00+09:00');
+  const updatedAt = new Date('2026-11-30T11:00:00+09:00');
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('목록은 종목·시작일순으로 읽고 종목명을 붙인다 (없는 종목은 null)', async () => {
+    taxFreeDividendRepository.find.mockResolvedValue([
+      { id: 'KR7316140003', fromDate: '2026-01-01', toDate: null, memo: '감액배당', createdAt, updatedAt },
+      { id: 'KR7316140003', fromDate: '2031-01-01', toDate: '2031-12-31', memo: null, createdAt, updatedAt },
+      { id: 'KR7000000009', fromDate: '2026-01-01', toDate: null, memo: null, createdAt, updatedAt },
+    ]);
+    securityRepository.find.mockResolvedValue([{ id: 'KR7316140003', name: '우리금융지주' }]);
+
+    const result = await service.getTaxFreeDividends();
+
+    expect(taxFreeDividendRepository.find).toHaveBeenCalledWith({
+      order: { id: 'ASC', fromDate: 'ASC' },
+    });
+    expect(securityRepository.find).toHaveBeenCalledWith({
+      select: { id: true, name: true },
+      where: { id: In(['KR7316140003', 'KR7000000009']) },
+    });
+    expect(result).toEqual([
+      { securityId: 'KR7316140003', name: '우리금융지주', from: '2026-01-01', to: null, memo: '감액배당', createdAt, updatedAt },
+      { securityId: 'KR7316140003', name: '우리금융지주', from: '2031-01-01', to: '2031-12-31', memo: null, createdAt, updatedAt },
+      { securityId: 'KR7000000009', name: null, from: '2026-01-01', to: null, memo: null, createdAt, updatedAt },
+    ]);
+  });
+
+  it('지정이 없으면 종목을 조회하지 않고 빈 배열', async () => {
+    taxFreeDividendRepository.find.mockResolvedValue([]);
+
+    expect(await service.getTaxFreeDividends()).toEqual([]);
+    expect(securityRepository.find).not.toHaveBeenCalled();
+  });
+
+  it('등록은 (종목, 시작일)로 upsert하고, 생략한 to·memo는 null로 덮어쓴다', async () => {
+    securityRepository.findOne.mockResolvedValue({ id: 'KR7316140003', name: '우리금융지주', currency: Currency.KRW });
+    taxFreeDividendRepository.findOneOrFail.mockResolvedValue({
+      id: 'KR7316140003', fromDate: '2026-01-01', toDate: null, memo: null, createdAt, updatedAt,
+    });
+
+    const result = await service.registerTaxFreeDividend({ securityId: 'KR7316140003', from: '2026-01-01' });
+
+    expect(taxFreeDividendRepository.upsert).toHaveBeenCalledWith(
+      { id: 'KR7316140003', fromDate: '2026-01-01', toDate: null, memo: null },
+      ['id', 'fromDate'],
+    );
+    expect(result).toEqual({
+      securityId: 'KR7316140003', name: '우리금융지주', from: '2026-01-01', to: null, memo: null, createdAt, updatedAt,
+    });
+  });
+
+  it('없는 종목은 404, KRW가 아닌 종목은 400이고 저장하지 않는다', async () => {
+    securityRepository.findOne.mockResolvedValueOnce(null);
+    await expect(
+      service.registerTaxFreeDividend({ securityId: 'KR7000000009', from: '2026-01-01' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    securityRepository.findOne.mockResolvedValueOnce({ id: 'US0378331005', name: 'Apple', currency: Currency.USD });
+    await expect(
+      service.registerTaxFreeDividend({ securityId: 'US0378331005', from: '2026-01-01' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(taxFreeDividendRepository.upsert).not.toHaveBeenCalled();
+  });
+
+  it('삭제는 (종목, 시작일)로 지우고, 없으면 404', async () => {
+    taxFreeDividendRepository.delete.mockResolvedValueOnce({ affected: 1 });
+    await service.deleteTaxFreeDividend({ securityId: 'KR7316140003', from: '2026-01-01' });
+    expect(taxFreeDividendRepository.delete).toHaveBeenCalledWith({ id: 'KR7316140003', fromDate: '2026-01-01' });
+
+    taxFreeDividendRepository.delete.mockResolvedValueOnce({ affected: 0 });
+    await expect(
+      service.deleteTaxFreeDividend({ securityId: 'KR7316140003', from: '2027-01-01' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

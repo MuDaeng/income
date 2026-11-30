@@ -42,9 +42,15 @@ export class DividendItemDto {
 
   @ApiProperty({
     description:
-      '세금 (종목 통화). 일반 계좌 매수분에만 KRW 15.4%·USD 15%, ISA·IRP·연금저축은 0',
+      '세금 (종목 통화). 일반 계좌 매수분에만 KRW 15.4%·USD 15%, ISA·IRP·연금저축은 0. 비과세 배당(taxFree)은 0',
   })
   taxAmount: string;
+
+  @ApiProperty({
+    description:
+      '관리자가 비과세(자본준비금 감액배당)로 지정한 기간에 지급되는 배당이면 true. 이때 세금은 0',
+  })
+  taxFree: boolean;
 
   @ApiProperty({ description: '세후 배당금 (종목 통화) = 배당금 − 세금' })
   afterTaxAmount: string;
