@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { errorMessage } from '../base/error-message.js';
 import { BatchHistory } from './batch-history.entity.js';
 import { BatchStatus } from './batch-status.enum.js';
 
@@ -33,7 +34,7 @@ export class BatchHistoryWriter {
         }),
       );
     } catch (error) {
-      this.logger.error(`[${name}] 실행 이력 저장 실패: ${messageOf(error)}`);
+      this.logger.error(`[${name}] 실행 이력 저장 실패: ${errorMessage(error)}`);
       return null;
     }
   }
@@ -55,11 +56,9 @@ export class BatchHistoryWriter {
       await this.batchHistoryRepository.save(history);
     } catch (error) {
       this.logger.error(
-        `[${history.name}] 실행 이력 저장 실패: ${messageOf(error)}`,
+        `[${history.name}] 실행 이력 저장 실패: ${errorMessage(error)}`,
       );
     }
   }
 }
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);

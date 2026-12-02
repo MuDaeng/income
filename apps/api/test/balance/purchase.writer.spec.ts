@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { PurchaseDateBalance, User, UserBalance } from '@app/common';
+import { PurchaseDateBalance, UserBalance } from '@app/common';
 import { PurchaseWriter } from '../../src/balance/purchase.writer.js';
 
 describe('PurchaseWriter', () => {
@@ -31,7 +31,6 @@ describe('PurchaseWriter', () => {
           provide: getRepositoryToken(UserBalance),
           useValue: userBalanceRepository,
         },
-        { provide: getRepositoryToken(User), useValue: {} },
       ],
     }).compile();
     writer = moduleRef.get(PurchaseWriter);

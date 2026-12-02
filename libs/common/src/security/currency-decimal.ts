@@ -39,6 +39,15 @@ export function parseKrwPrice(value: string | undefined): string {
     return toKrw(value?.trim() || '0');
 }
 
+/**
+ * 원천(KIS 등) 응답의 숫자 문자열 → Decimal. 비었거나 숫자가 아니면 0 (new Decimal('')·new Decimal('abc')는 예외).
+ * 예) ' 361 ' → 361, '-1.5' → -1.5, '' → 0
+ */
+export function parseDecimalOrZero(value: string | undefined): Decimal {
+    const trimmed = value?.trim() ?? '';
+    return new Decimal(/^-?\d+(\.\d+)?$/.test(trimmed) ? trimmed : 0);
+}
+
 /** 원화 금액: 정수로 버림 (= truncateByCurrency(value, KRW)) */
 export function toKrw(value: Decimal.Value): string {
     return truncateByCurrency(value, Currency.KRW);

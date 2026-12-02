@@ -1,4 +1,35 @@
+import {
+  Between,
+  type FindOperator,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+} from 'typeorm';
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 'YYYY-MM-DD' 형식인지 (형식만 본다. 달력상 있는 날짜인지는 z.iso.date()가 검사) */
+export const isIsoDate = (value: unknown): value is string =>
+  typeof value === 'string' && ISO_DATE.test(value);
+
+/**
+ * 날짜 구간(from/to 'YYYY-MM-DD', 둘 다 포함)의 TypeORM where 조건.
+ * 한쪽만 있으면 그쪽만 제한하고, 둘 다 없으면 null(조건 없음)
+ */
+export const dateRangeFilter = (
+  from: string | null | undefined,
+  to: string | null | undefined,
+): FindOperator<string> | null => {
+  if (from && to) {
+    return Between(from, to);
+  }
+  if (from) {
+    return MoreThanOrEqual(from);
+  }
+  if (to) {
+    return LessThanOrEqual(to);
+  }
+  return null;
+};
 
 /**
  * 날짜 구간 쿼리(from/to 'YYYY-MM-DD', 둘 다 선택)의 순서 검사.
@@ -12,11 +43,7 @@ export const isOrderedDateRange = ({
   from?: unknown;
   to?: unknown;
 }): boolean =>
-  typeof from !== 'string' ||
-  typeof to !== 'string' ||
-  !ISO_DATE.test(from) ||
-  !ISO_DATE.test(to) ||
-  from <= to;
+  !isIsoDate(from) || !isIsoDate(to) || from <= to;
 
 /** isOrderedDateRange가 false일 때의 오류 (Zod refine 옵션) */
 export const DATE_RANGE_ERROR = {

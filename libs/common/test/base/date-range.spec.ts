@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DATE_RANGE_ERROR, isOrderedDateRange } from '../../src/base/date-range.js';
+import {
+  DATE_RANGE_ERROR,
+  dateRangeFilter,
+  isIsoDate,
+  isOrderedDateRange,
+} from '../../src/base/date-range.js';
 
 describe('isOrderedDateRange', () => {
   it('둘 다 있으면 from <= to일 때만 true', () => {
@@ -20,5 +25,35 @@ describe('isOrderedDateRange', () => {
 
   it('오류는 from 필드에 붙는다', () => {
     expect(DATE_RANGE_ERROR.path).toEqual(['from']);
+  });
+});
+
+describe('isIsoDate', () => {
+  it.each([
+    ['2024-12-31', true],
+    ['20241231', false],
+    ['2024-1-1', false],
+    ['', false],
+    [null, false],
+    [20241231, false],
+  ])('%s → %s', (value, expected) => {
+    expect(isIsoDate(value)).toBe(expected);
+  });
+});
+
+describe('dateRangeFilter', () => {
+  it('둘 다 있으면 Between', () => {
+    const filter = dateRangeFilter('2024-01-01', '2024-12-31');
+    expect(filter?.type).toBe('between');
+    expect(filter?.value).toEqual(['2024-01-01', '2024-12-31']);
+  });
+
+  it('from만 있으면 이상, to만 있으면 이하', () => {
+    expect(dateRangeFilter('2024-01-01', null)?.type).toBe('moreThanOrEqual');
+    expect(dateRangeFilter(undefined, '2024-12-31')?.type).toBe('lessThanOrEqual');
+  });
+
+  it('둘 다 없으면 null', () => {
+    expect(dateRangeFilter(null, undefined)).toBeNull();
   });
 });

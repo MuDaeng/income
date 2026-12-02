@@ -2,12 +2,12 @@ import { Logger } from '@nestjs/common';
 import {
   Currency,
   type DailySecurity,
-  krwPriceDate,
   SearchType,
   type Security,
   type SecuritySearch,
 } from '@app/common';
 import type { Repository } from 'typeorm';
+import { krwPriceDate } from '../../src/security/price-date.js';
 import type { DailyPriceFetcher } from '../../src/security/daily-price.fetcher.js';
 import type { DailyPriceReader } from '../../src/security/daily-price.reader.js';
 import type { DividendFetcher } from '../../src/security/dividend.fetcher.js';

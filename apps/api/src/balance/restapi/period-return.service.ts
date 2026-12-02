@@ -14,6 +14,7 @@ import {
   toUsd,
   truncateByCurrency,
 } from '@app/common';
+import { isHeldOn } from '../holding.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
@@ -74,10 +75,7 @@ export class PeriodReturnService {
     );
     const heldBySecurity = new Map<string, PurchaseDateBalance[]>();
     for (const purchase of purchases) {
-      if (
-        purchase.purchaseDate > to ||
-        (purchase.saleDate !== null && purchase.saleDate <= to)
-      ) {
+      if (!isHeldOn(purchase, to)) {
         continue;
       }
       const list = heldBySecurity.get(purchase.securityId) ?? [];

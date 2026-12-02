@@ -2,13 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Between,
-  type FindOperator,
   In,
   LessThanOrEqual,
-  MoreThanOrEqual,
   Repository,
 } from 'typeorm';
-import { DailySecurity } from '@app/common';
+import { DailySecurity, dateRangeFilter } from '@app/common';
 
 /** KRX 거래일 판단에 쓰는 기준 종목 (삼성전자, 거래정지 가능성이 사실상 없음) */
 export const KRW_CALENDAR_SECURITY_ID = 'KR7005930003';
@@ -69,7 +67,7 @@ export class DailyPriceReader {
     from: string | null,
     to: string | null,
   ): Promise<DailySecurity[]> {
-    const date = dateFilter(from, to);
+    const date = dateRangeFilter(from, to);
     return this.dailySecurityRepository.find({
       where: { id, ...(date ? { date } : {}) },
       order: { date: 'ASC' },
@@ -77,19 +75,3 @@ export class DailyPriceReader {
   }
 }
 
-/** 날짜 기간 조건. 둘 다 없으면 null(조건 없음) */
-const dateFilter = (
-  from: string | null,
-  to: string | null,
-): FindOperator<string> | null => {
-  if (from && to) {
-    return Between(from, to);
-  }
-  if (from) {
-    return MoreThanOrEqual(from);
-  }
-  if (to) {
-    return LessThanOrEqual(to);
-  }
-  return null;
-};

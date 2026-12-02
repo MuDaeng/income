@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
@@ -116,11 +120,19 @@ describe('AccountWriter.resolve', () => {
   });
 
   it('lockOwner는 User 행을 비관적 쓰기 잠금으로 읽는다', async () => {
+    userRepository.findOne.mockResolvedValue({ id: 7 });
+
     await writer.lockOwner(7);
 
     expect(userRepository.findOne).toHaveBeenCalledWith({
       where: { id: 7 },
       lock: { mode: 'pessimistic_write' },
     });
+  });
+
+  it('lockOwner는 사용자가 없으면 401', async () => {
+    userRepository.findOne.mockResolvedValue(null);
+
+    await expect(writer.lockOwner(7)).rejects.toThrow(UnauthorizedException);
   });
 });

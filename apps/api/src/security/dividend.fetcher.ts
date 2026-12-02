@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Decimal } from 'decimal.js';
 import { Repository } from 'typeorm';
 import {
   addDays,
@@ -8,6 +7,7 @@ import {
   Dividend,
   DividendType,
   normalizeIsoDate,
+  parseDecimalOrZero,
   Security,
   KisClient,
   toYmd,
@@ -85,7 +85,7 @@ const fromKisItem = (
     return rows;
   }
   const exDividendDate = krwExDividendDate(noticeDate, tradingDays);
-  const cash = toDecimal(item.per_sto_divi_amt);
+  const cash = parseDecimalOrZero(item.per_sto_divi_amt);
   const cashPayDate = normalizeIsoDate(item.divi_pay_dt);
   if (cashPayDate && cash.gt(0)) {
     rows.push({
@@ -97,7 +97,7 @@ const fromKisItem = (
       type: DividendType.MONEY,
     });
   }
-  const stockRate = toDecimal(item.stk_divi_rate);
+  const stockRate = parseDecimalOrZero(item.stk_divi_rate);
   const stockPayDate = normalizeIsoDate(item.stk_div_pay_dt);
   if (stockPayDate && stockRate.gt(0)) {
     rows.push({
@@ -112,10 +112,3 @@ const fromKisItem = (
   }
   return rows;
 };
-
-/** 숫자가 아니거나 비었으면 0 (new Decimal('')는 예외) */
-const toDecimal = (value: string | undefined) => {
-  const trimmed = value?.trim() ?? '';
-  return new Decimal(/^-?\d+(\.\d+)?$/.test(trimmed) ? trimmed : 0);
-};
-

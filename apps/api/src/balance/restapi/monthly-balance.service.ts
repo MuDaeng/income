@@ -16,6 +16,7 @@ import {
   toKrw,
   truncateByCurrency,
 } from '@app/common';
+import { isHeldOn } from '../holding.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
@@ -138,10 +139,7 @@ export class MonthlyBalanceService {
       const items: MonthlyBalanceItemDto[] = [];
       for (const security of securities) {
         const held = purchases.filter(
-          (p) =>
-            p.securityId === security.id &&
-            p.purchaseDate <= date &&
-            (p.saleDate === null || p.saleDate > date),
+          (p) => p.securityId === security.id && isHeldOn(p, date),
         );
         const paid = dividends.filter(
           (d) => d.securityId === security.id && d.paymentDate <= date,

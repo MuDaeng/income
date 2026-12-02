@@ -1,5 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { DailyExchangeRate, PurchaseDateBalance } from '@app/common';
+import {
+  Currency,
+  type DailyExchangeRate,
+  type PurchaseDateBalance,
+  truncateRate,
+} from '@app/common';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 
 /** USD 매수분의 구매 환율(KRW per USD) */
@@ -28,5 +33,22 @@ export class PurchaseRateReader {
       );
     }
     return rate.closingRate;
+  }
+
+  /**
+   * 매수 행에 저장할 구매 환율: KRW 종목은 null, 그 외는 입력값 → 없으면 date(포함) 이전 최근 USD 환율
+   * → 그것도 없으면 null (등록은 그대로 진행). 소수 6자리 버림
+   */
+  async resolveForSave(
+    currency: Currency,
+    input: string | null | undefined,
+    date: string,
+  ): Promise<string | null> {
+    if (currency === Currency.KRW) {
+      return null;
+    }
+    const rate =
+      input ?? (await this.exchangeRateReader.findUsdOnOrBefore(date))?.closingRate;
+    return rate ? truncateRate(rate) : null;
   }
 }

@@ -3,6 +3,7 @@ import {
   DIVIDEND_TAX_RATES,
   dividendTax,
   isTaxedAccount,
+  isTaxFree,
 } from '../../src/balance/dividend-tax.js';
 
 describe('dividend-tax', () => {
@@ -24,5 +25,26 @@ describe('dividend-tax', () => {
     expect(isTaxedAccount(AccountType.ISA)).toBe(false);
     expect(isTaxedAccount(AccountType.IRP)).toBe(false);
     expect(isTaxedAccount(AccountType.PS)).toBe(false);
+  });
+});
+
+describe('isTaxFree', () => {
+  const ranges = [
+    { fromDate: '2025-12-31', toDate: '2026-06-30' },
+    { fromDate: '2027-12-31', toDate: null },
+  ];
+
+  it.each([
+    ['기간 시작일(포함)', '2025-12-31', true],
+    ['기간 종료일(포함)', '2026-06-30', true],
+    ['기간 밖', '2026-07-01', false],
+    ['끝이 없는 기간', '2030-12-31', true],
+    ['모든 기간 전', '2025-06-30', false],
+  ])('%s', (_, noticeDate, expected) => {
+    expect(isTaxFree(ranges, noticeDate)).toBe(expected);
+  });
+
+  it('지정 기간이 없으면 과세', () => {
+    expect(isTaxFree([], '2026-01-01')).toBe(false);
   });
 });

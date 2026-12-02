@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js';
 import { Currency } from '../../src/security/currency.enum.js';
 import {
+  parseDecimalOrZero,
   parseKrwPrice,
   toKrw,
   toUsd,
@@ -53,5 +54,19 @@ describe('toKrw / toUsd', () => {
 
   it('toKrw는 빈 문자열이면 예외 (원천 문자열은 parseKrwPrice)', () => {
     expect(() => toKrw('')).toThrow();
+  });
+});
+
+describe('parseDecimalOrZero', () => {
+  it.each([
+    [' 361 ', '361'],
+    ['0.5', '0.5'],
+    ['-1.5', '-1.5'],
+    ['', '0'],
+    [undefined, '0'],
+    ['abc', '0'],
+    ['1,000', '0'],
+  ])('%s → %s', (value, expected) => {
+    expect(parseDecimalOrZero(value).toString()).toBe(expected);
   });
 });

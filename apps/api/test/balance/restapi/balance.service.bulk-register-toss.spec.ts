@@ -9,6 +9,7 @@ import {
   DailySecurity,
   PurchaseDateBalance,
   Security,
+  User,
   UserBalance,
 } from '@app/common';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
@@ -68,8 +69,8 @@ describe('BalanceService.bulkRegisterToss', () => {
   const securityRepository = { findBy: vi.fn() };
   const exchangeRateRepository = { findOne: vi.fn() };
   const dailySecurityRepository = { findOne: vi.fn(), find: vi.fn() };
+  const userRepository = { findOne: vi.fn() };
   const purchaseWriter = {
-    lockOwner: vi.fn(),
     removeByAccount: vi.fn(),
     append: vi.fn(),
     sellLifo: vi.fn(),
@@ -78,6 +79,7 @@ describe('BalanceService.bulkRegisterToss', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    userRepository.findOne.mockResolvedValue({ id: 1 });
     purchaseWriter.removeByAccount.mockResolvedValue(5);
     securityRepository.findBy.mockResolvedValue([
       { id: KR_ISIN, currency: Currency.KRW },
@@ -97,6 +99,7 @@ describe('BalanceService.bulkRegisterToss', () => {
         ...accountProviders(),
         { provide: getRepositoryToken(PurchaseDateBalance), useValue: {} },
         { provide: getRepositoryToken(UserBalance), useValue: {} },
+        { provide: getRepositoryToken(User), useValue: userRepository },
         { provide: getRepositoryToken(Security), useValue: securityRepository },
         { provide: SecurityRefresher, useValue: {} },
         {
@@ -115,7 +118,10 @@ describe('BalanceService.bulkRegisterToss', () => {
   it('사용자를 잠근 뒤 Toss 계좌(입력이 없으면 첫 Toss 계좌)의 매수분을 모두 지운다', async () => {
     const result = await service.bulkRegisterToss(user, { confirmedTransfersOut: [], transactionList: [] });
 
-    expect(purchaseWriter.lockOwner).toHaveBeenCalledWith(1);
+    expect(userRepository.findOne).toHaveBeenCalledWith({
+      where: { id: 1 },
+      lock: { mode: 'pessimistic_write' },
+    });
     expect(purchaseWriter.removeByAccount).toHaveBeenCalledWith(1, 1);
     expect(securityRepository.findBy).not.toHaveBeenCalled();
     expect(dailySecurityRepository.find).not.toHaveBeenCalled();

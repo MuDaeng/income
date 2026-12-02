@@ -1,5 +1,10 @@
 import { Decimal } from 'decimal.js';
-import { AccountType, Currency, truncateByCurrency } from '@app/common';
+import {
+  AccountType,
+  Currency,
+  type TaxFreeDividend,
+  truncateByCurrency,
+} from '@app/common';
 
 /**
  * 배당 원천징수 세율 (일반 계좌).
@@ -17,6 +22,16 @@ export const DIVIDEND_TAX_RATES: Record<Currency.KRW | Currency.USD, string> = {
  */
 export const isTaxedAccount = (accountType: AccountType): boolean =>
   accountType === AccountType.NORMAL;
+
+/** 배당 기준일(record date)이 비과세 지정 기간(fromDate~toDate, 포함, toDate null = 끝 없음) 중 하나에 들어가는지 */
+export const isTaxFree = (
+  ranges: Pick<TaxFreeDividend, 'fromDate' | 'toDate'>[],
+  noticeDate: string,
+): boolean =>
+  ranges.some(
+    ({ fromDate, toDate }) =>
+      fromDate <= noticeDate && (toDate === null || noticeDate <= toDate),
+  );
 
 /** 과세 대상 배당금의 세금 (종목 통화로 버림. 원천징수의 10원 미만 절사는 따르지 않음) */
 export const dividendTax = (

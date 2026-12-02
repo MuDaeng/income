@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import { SecurityCompany } from '@app/common';
+import { isIsoDate, SecurityCompany } from '@app/common';
 
 const DECIMAL_STRING = /^\d+(\.\d+)?$/;
 
@@ -13,8 +13,6 @@ export const positiveDecimalString = z
     (value) => !DECIMAL_STRING.test(value) || new Decimal(value).gt(0),
     '0보다 커야 합니다.',
   );
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * 매도일이 매수일과 같거나 이후인지. 'YYYY-MM-DD'는 문자열 비교가 날짜 순서와 같음.
@@ -29,8 +27,8 @@ export function isSaleDateNotBeforePurchaseDate({
 }): boolean {
   return (
     !saleDate ||
-    !ISO_DATE.test(saleDate) ||
-    !ISO_DATE.test(purchaseDate) ||
+    !isIsoDate(saleDate) ||
+    !isIsoDate(purchaseDate) ||
     saleDate >= purchaseDate
   );
 }

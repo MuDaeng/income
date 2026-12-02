@@ -5,14 +5,12 @@ import {
   formatIsoDate,
   fromYmd,
   isWeekend,
-  krwPriceDate,
   lastDayOfMonth,
   lastIndexOnOrBefore,
   monthCount,
   monthsBetween,
   normalizeIsoDate,
   todayUtc,
-  usdPriceDate,
   nextMonthFirst,
   todayIn,
   todayInSeoul,
@@ -42,29 +40,12 @@ describe('iso-date', () => {
     expect(fromYmd('20261128')).toBe('2026-11-28');
   });
 
-  it('시간대별 오늘, 국내 시세 날짜(15:30 기준)', () => {
+  it('시간대별 오늘', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // 한국 2026-11-29 00:30 = 미국 동부 2026-11-28 10:30
     vi.setSystemTime(new Date('2026-11-28T15:30:00Z'));
     expect(todayInSeoul()).toBe('2026-11-29');
     expect(todayIn('America/New_York')).toBe('2026-11-28');
-
-    expect(krwPriceDate(new Date('2026-11-27T06:29:00Z'))).toBe('2026-11-26');
-    expect(krwPriceDate(new Date('2026-11-27T06:30:00Z'))).toBe('2026-11-27');
-  });
-});
-
-describe('usdPriceDate', () => {
-  it.each([
-    // 서머타임 아님: 미국 동부 = UTC − 5
-    ['미국 동부 16:29(한국 06:29)는 그쪽 어제', '2026-11-27T21:29:00Z', '2026-11-26'],
-    ['미국 동부 16:30(한국 06:30)은 그쪽 오늘', '2026-11-27T21:30:00Z', '2026-11-27'],
-    ['한국 11-28 10:00(미국 동부 11-27 20:00)', '2026-11-28T01:00:00Z', '2026-11-27'],
-    // 서머타임: 미국 동부 = UTC − 4
-    ['서머타임 미국 동부 16:30(한국 05:30)', '2026-07-14T20:30:00Z', '2026-07-14'],
-    ['서머타임 미국 동부 16:29', '2026-07-14T20:29:00Z', '2026-07-13'],
-  ])('%s', (_, now, expected) => {
-    expect(usdPriceDate(new Date(now))).toBe(expected);
   });
 });
 

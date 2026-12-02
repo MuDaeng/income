@@ -109,7 +109,7 @@ export class BalanceService {
    *    + UserBalance(계좌별, 없을 때만 생성) + PurchaseDateBalance(sequence = 같은 사용자·종목·매수일 안의 max + 1) 등록.
    *    매도일(saleDate)은 입력에 있으면 저장하고, 없으면 null(보유 중).
    *
-   * 동시 등록 시 같은 sequence나 중복 UserBalance가 생기지 않도록 먼저 User 행을 잠근다(PurchaseWriter.lockOwner).
+   * 동시 등록 시 같은 sequence나 중복 UserBalance가 생기지 않도록 먼저 User 행을 잠근다(AccountWriter.lockOwner).
    */
   @Transactional()
   private async saveBalance(
@@ -120,7 +120,7 @@ export class BalanceService {
     const { securityId, purchaseDate } = input;
 
     // 1. 사용자
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
 
     // 2. 종목
     const security = await this.securityRepository.findOneBy({
@@ -150,14 +150,11 @@ export class BalanceService {
     }
 
     // 구매 환율: KRW 종목은 null, 그 외는 입력값 → 없으면 매수일(이전 최근) USD 환율 → 그것도 없으면 null
-    let exchangeRate: string | null = null;
-    if (security.currency !== Currency.KRW) {
-      const rate =
-        input.exchangeRate ??
-        (await this.exchangeRateReader.findUsdOnOrBefore(purchaseDate))
-          ?.closingRate;
-      exchangeRate = rate ? truncateRate(rate) : null;
-    }
+    const exchangeRate = await this.purchaseRateReader.resolveForSave(
+      security.currency,
+      input.exchangeRate,
+      purchaseDate,
+    );
 
     // 5. 등록
     const account = await this.accountWriter.resolve(
@@ -197,7 +194,7 @@ export class BalanceService {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence, saleDate } = input;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
 
     const source = await this.purchaseDateBalanceRepository.findOne({
       where: { userId, securityId, purchaseDate, sequence, saleDate: IsNull() },
@@ -236,7 +233,7 @@ export class BalanceService {
     const userId = authUser.id;
     const { securityId, securityCompany, saleDate } = input;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
     const account = await this.accountWriter.resolve(
       userId,
       securityCompany,
@@ -283,7 +280,7 @@ export class BalanceService {
   ): Promise<BulkRegisterBalanceTossResponse> {
     const userId = authUser.id;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
     const account = await this.accountWriter.resolve(
       userId,
       SecurityCompany.TOSS,
@@ -415,13 +412,11 @@ export class BalanceService {
     sells.sort(byDate);
 
     for (const { transaction, security, date, quantity, price } of buys) {
-      let exchangeRate: string | null = null;
-      if (security.currency !== Currency.KRW) {
-        const rate =
-          transaction.exchangeRate ??
-          (await this.exchangeRateReader.findUsdOnOrBefore(date))?.closingRate;
-        exchangeRate = rate ? truncateRate(rate) : null;
-      }
+      const exchangeRate = await this.purchaseRateReader.resolveForSave(
+        security.currency,
+        transaction.exchangeRate,
+        date,
+      );
       await this.purchaseWriter.append({
         userId,
         accountId,
@@ -469,7 +464,7 @@ export class BalanceService {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence } = input;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
 
     const removed = await this.purchaseWriter.remove({
       userId,
@@ -496,7 +491,7 @@ export class BalanceService {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence } = input;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
 
     const purchase = await this.purchaseDateBalanceRepository.findOneBy({
       userId,
@@ -525,7 +520,7 @@ export class BalanceService {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence } = input;
 
-    await this.purchaseWriter.lockOwner(userId);
+    await this.accountWriter.lockOwner(userId);
 
     const purchase = await this.purchaseDateBalanceRepository.findOneBy({
       userId,

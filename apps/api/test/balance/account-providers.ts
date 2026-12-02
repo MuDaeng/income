@@ -1,4 +1,6 @@
-import { type Account, AccountType, SecurityCompany } from '@app/common';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import type { Repository } from 'typeorm';
+import { type Account, AccountType, SecurityCompany, User } from '@app/common';
 import { AccountReader } from '../../src/user/account.reader.js';
 import { AccountWriter } from '../../src/user/account.writer.js';
 
@@ -28,13 +30,24 @@ export function accountProviders(accounts: AccountRow[] = [ACCOUNT]) {
     },
     {
       provide: AccountWriter,
-      useValue: {
-        resolve: (
-          _userId: number,
-          securityCompany: SecurityCompany,
-          accountId?: number,
-        ) =>
-          Promise.resolve({ ...ACCOUNT, id: accountId ?? 1, securityCompany }),
+      // User 저장소 mock은 쓰기 테스트에만 있다 (조회만 하는 테스트는 lockOwner를 부르지 않음)
+      inject: [{ token: getRepositoryToken(User), optional: true }],
+      // lockOwner는 실제 구현(User 저장소 mock 사용)에 맡겨 잠금·401을 그대로 검증한다
+      useFactory: (userRepository: Repository<User>) => {
+        const real = new AccountWriter(
+          undefined as never,
+          userRepository,
+          undefined as never,
+        );
+        return {
+          lockOwner: (userId: number) => real.lockOwner(userId),
+          resolve: (
+            _userId: number,
+            securityCompany: SecurityCompany,
+            accountId?: number,
+          ) =>
+            Promise.resolve({ ...ACCOUNT, id: accountId ?? 1, securityCompany }),
+        };
       },
     },
   ];

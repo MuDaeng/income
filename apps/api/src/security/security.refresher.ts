@@ -4,16 +4,16 @@ import { Repository } from 'typeorm';
 import {
   addYears,
   Currency,
-  krwPriceDate,
+  errorMessage,
   SearchType,
   type Security,
   SecuritySearch,
   todayInSeoul,
-  usdPriceDate,
 } from '@app/common';
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
 import { DailyPriceReader } from './daily-price.reader.js';
 import { DividendFetcher } from './dividend.fetcher.js';
+import { krwPriceDate, usdPriceDate } from './price-date.js';
 
 /** 국내(KRW) 배당을 받는 시작일 (KIS 예탁원 배당일정은 2000년부터) */
 export const KRW_DIVIDEND_START = '2000-01-01';
@@ -139,7 +139,7 @@ export class SecurityRefresher {
       message = await run();
     } catch (error) {
       this.logger.error(
-        `${type} 갱신 실패 ${security.symbol}(${security.id}): ${error instanceof Error ? error.message : String(error)}`,
+        `${type} 갱신 실패 ${security.symbol}(${security.id}): ${errorMessage(error)}`,
       );
       return;
     }

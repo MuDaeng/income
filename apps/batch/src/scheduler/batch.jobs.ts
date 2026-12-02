@@ -7,6 +7,7 @@ import {
   BatchStatus,
   DomesticDailyPriceFetcher,
   DOMESTIC_MARKETS,
+  errorMessage,
   ExchangeRateFetcher,
   OVERSEAS_MARKETS,
   SecurityFetcher,
@@ -191,7 +192,7 @@ export class BatchJobs {
       await this.batchHistoryWriter.finish(history, BatchStatus.SUCCESS, result);
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.logger.error(
         `[${name}] 실패 ${Date.now() - startedAt}ms: ${message}`,
         error instanceof Error ? error.stack : undefined,

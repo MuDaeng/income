@@ -1,18 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
-import {
-  Between,
-  type FindOperator,
-  In,
-  LessThanOrEqual,
-  MoreThanOrEqual,
-  Repository,
-} from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   addYears,
   Currency,
   type DailyExchangeRate,
+  dateRangeFilter,
   Dividend,
   DividendType,
   isSupportedCurrency,
@@ -29,7 +23,8 @@ import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../security/security.refresher.js';
 import { TaxFreeDividendReader } from '../security/tax-free-dividend.reader.js';
 import { AccountReader } from '../user/account.reader.js';
-import { dividendTax, isTaxedAccount } from './dividend-tax.js';
+import { dividendTax, isTaxedAccount, isTaxFree } from './dividend-tax.js';
+import { sumDecimals } from './money.js';
 import type {
   DividendHistoryResponse,
   DividendItemDto,
@@ -129,7 +124,7 @@ export class DividendHistoryCalculator {
     }
 
     // 2. 기간 내 현금배당
-    const paymentDate = paymentDateFilter(from, to);
+    const paymentDate = dateRangeFilter(from, to);
     const dividends = await this.dividendRepository.find({
       where: {
         id: In([...securityById.keys()]),
@@ -269,16 +264,6 @@ const groupBySecurity = (
   return bySecurity;
 };
 
-/** 배당 기준일(record date)이 비과세 지정 기간(fromDate~toDate, 포함, toDate null = 끝 없음) 중 하나에 들어가는지 */
-const isTaxFree = (
-  ranges: Pick<TaxFreeDividend, 'fromDate' | 'toDate'>[],
-  noticeDate: string,
-): boolean =>
-  ranges.some(
-    ({ fromDate, toDate }) =>
-      fromDate <= noticeDate && (toDate === null || noticeDate <= toDate),
-  );
-
 /** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
 const MIN_USD_DIVIDEND = '0.01';
 
@@ -323,21 +308,6 @@ export const needsRefresh = (
   return purchases.some((p) => p.saleDate === null || p.saleDate >= since);
 };
 
-const paymentDateFilter = (
-  from: string | null,
-  to: string | null,
-): FindOperator<string> | null => {
-  if (from && to) {
-    return Between(from, to);
-  }
-  if (from) {
-    return MoreThanOrEqual(from);
-  }
-  if (to) {
-    return LessThanOrEqual(to);
-  }
-  return null;
-};
 
 /**
  * 배당을 받을 권리가 있는 수량.
@@ -362,7 +332,7 @@ export const isEntitled = (
 };
 
 const sumAmount = (purchases: Pick<PurchaseDateBalance, 'amount'>[]): Decimal =>
-  purchases.reduce((acc, p) => acc.plus(p.amount), new Decimal(0));
+  sumDecimals(purchases.map((p) => p.amount));
 
 type CurrencySum = { krw: Decimal; usd: Decimal; usdKrw: Decimal };
 

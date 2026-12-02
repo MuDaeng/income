@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Injectable,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
@@ -10,7 +9,6 @@ import {
   type Currency,
   PurchaseDateBalance,
   truncateByCurrency,
-  User,
   UserBalance,
 } from '@app/common';
 
@@ -29,7 +27,7 @@ export type NewPurchase = Pick<
 
 /**
  * 매수일별 잔고(PurchaseDateBalance)와 보유 종목(UserBalance, 계좌별) 쓰기.
- * 모든 메서드는 Service의 @Transactional() 메서드 안에서, lockOwner로 User 행을 잠근 뒤에 부른다.
+ * 모든 메서드는 Service의 @Transactional() 메서드 안에서, AccountWriter.lockOwner로 User 행을 잠근 뒤에 부른다.
  * 같은 사용자의 변경이 순서대로 실행되어야 sequence(max + 1)와 UserBalance가 중복되지 않는다.
  * PK로 찾는 단일 행 잠금이라 gap lock이 없어서 deadlock이 나지 않는다
  * (매수일별 잔고 행 자체를 잠그면 InnoDB gap lock 때문에 동시 저장끼리 deadlock이 난다).
@@ -44,20 +42,7 @@ export class PurchaseWriter {
     private readonly purchaseDateBalanceRepository: Repository<PurchaseDateBalance>,
     @InjectRepository(UserBalance)
     private readonly userBalanceRepository: Repository<UserBalance>,
-    @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
   ) {}
-
-  /** User 행을 잠근다(SELECT ... FOR UPDATE). 사용자가 없으면 401 */
-  async lockOwner(userId: number): Promise<void> {
-    const user = await this.userRepository.findOne({
-      where: { id: userId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!user) {
-      throw new UnauthorizedException('존재하지 않는 사용자입니다.');
-    }
-  }
 
   /** 매수분 등록: 그 계좌의 UserBalance가 없으면 만들고, sequence = 같은 사용자·종목·매수일 안의 max + 1로 저장 */
   async append(purchase: NewPurchase): Promise<PurchaseDateBalance> {

@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Account, AccountType, type SecurityCompany, User } from '@app/common';
@@ -6,7 +10,7 @@ import { AccountReader } from './account.reader.js';
 
 /**
  * 계좌(Account) 쓰기. resolve·create는 Service의 @Transactional() 메서드 안에서
- * User 행을 잠근 뒤(lockOwner 또는 PurchaseWriter.lockOwner)에 불러야 id(사용자별 max + 1)가 중복되지 않는다.
+ * User 행을 잠근 뒤(lockOwner)에 불러야 id(사용자별 max + 1)가 중복되지 않는다.
  */
 @Injectable()
 export class AccountWriter {
@@ -18,12 +22,19 @@ export class AccountWriter {
     private readonly accountReader: AccountReader,
   ) {}
 
-  /** 같은 사용자의 계좌 채번이 동시에 일어나지 않도록 User 행을 잠근다 */
+  /**
+   * User 행을 잠근다(SELECT ... FOR UPDATE, PK 단일 행이라 gap lock 없음). 사용자가 없으면 401.
+   * 같은 사용자의 쓰기(계좌 채번, 매수 내역 sequence·UserBalance)가 순서대로 실행되도록
+   * AccountService·BalanceService의 @Transactional() 메서드가 처음에 부른다
+   */
   async lockOwner(userId: number): Promise<void> {
-    await this.userRepository.findOne({
+    const user = await this.userRepository.findOne({
       where: { id: userId },
       lock: { mode: 'pessimistic_write' },
     });
+    if (!user) {
+      throw new UnauthorizedException('존재하지 않는 사용자입니다.');
+    }
   }
 
   /** 계좌 생성 (id = 사용자 계좌 중 max + 1) */

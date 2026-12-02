@@ -8,20 +8,13 @@ import {
   KisClient,
   type KisDailyPriceItem,
   type KisOverseasDailyPriceItem,
-  type KisOverseasExchange,
   parseKrwPrice,
   type Security,
-  SecurityMarket,
+  toKisOverseasExchange,
+  toKisOverseasSymbol,
   toYmd,
   truncateByCurrency,
 } from '@app/common';
-
-/** 미국 시장 → KIS 해외주식 거래소 코드. 그 밖의 시장(US_ETC·null)은 조회하지 않는다 */
-const KIS_EXCHANGE: Partial<Record<SecurityMarket, KisOverseasExchange>> = {
-  [SecurityMarket.NASDAQ]: 'NAS',
-  [SecurityMarket.NYSE]: 'NYS',
-  [SecurityMarket.AMEX]: 'AMS',
-};
 
 /**
  * 종목 하나의 하루치 일별 시세를 KIS(한국투자증권)에서 받아 daily_security에 upsert한다 (조회 API의 온라인 보충용).
@@ -49,7 +42,7 @@ export class DailyPriceFetcher {
         .filter((item) => item.stck_bsop_date === ymd)
         .map((item) => fromKrwItem(security.id, item));
     } else if (security.currency === Currency.USD) {
-      const exchange = security.market ? KIS_EXCHANGE[security.market] : undefined;
+      const exchange = toKisOverseasExchange(security.market);
       if (!exchange) {
         return 0;
       }
@@ -73,10 +66,6 @@ type DailySecurityRow = Pick<
   DailySecurity,
   'id' | 'date' | 'openingPrice' | 'closingPrice' | 'highestPrice' | 'lowestPrice'
 >;
-
-/** Toss 티커 → KIS 해외 티커. 클래스주의 점을 슬래시로 ('BRK.B' → 'BRK/B') */
-export const toKisOverseasSymbol = (symbol: string): string =>
-  symbol.replaceAll('.', '/');
 
 /** KIS 국내 일봉 한 행 → daily_security 행 (원화 정수) */
 const fromKrwItem = (id: string, item: KisDailyPriceItem): DailySecurityRow => ({
