@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { todayInSeoul } from '@app/common';
+import { monthCount, todayInSeoul } from '@app/common';
 
 const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** 한 번에 조회할 수 있는 최대 개월 수 */
@@ -8,13 +8,6 @@ export const MAX_MONTHS = 120;
 const yearMonth = z
   .string()
   .regex(YEAR_MONTH, '년월은 YYYY-MM 형식이어야 합니다.');
-
-/** 'YYYY-MM' 두 값 사이의 개월 수 (같은 달이면 1) */
-export const monthCount = (from: string, to: string): number => {
-  const [fy, fm] = from.split('-').map(Number);
-  const [ty, tm] = to.split('-').map(Number);
-  return (ty - fy) * 12 + (tm - fm) + 1;
-};
 
 const valid = (value: unknown): value is string =>
   typeof value === 'string' && YEAR_MONTH.test(value);

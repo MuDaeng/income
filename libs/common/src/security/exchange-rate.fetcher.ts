@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import { Currency } from './currency.enum.js';
 import { truncateRate } from './currency-decimal.js';
 import { DailyExchangeRate } from './daily-exchange-rate.entity.js';
-import { addYears, formatIsoDate } from '../base/iso-date.js';
+import { addYears, formatIsoDate, todayUtc } from '../base/iso-date.js';
 import { upsertInChunks } from '../base/upsert-in-chunks.js';
 import { MassiveClient } from '../client/massive/massive.client.js';
 
@@ -44,7 +44,7 @@ export class ExchangeRateFetcher {
   async importFromMassive(
     input: ImportExchangeRatesInput,
   ): Promise<ImportExchangeRatesResult> {
-    const to = input.to ?? formatIsoDate(new Date());
+    const to = input.to ?? todayUtc();
     const from = input.from ?? addYears(to, -DEFAULT_YEARS);
 
     const bars = await this.massiveClient.getDailyForexBars(

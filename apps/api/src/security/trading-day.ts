@@ -1,4 +1,4 @@
-import { addDays, isWeekend } from '@app/common';
+import { addDays, isWeekend, lastIndexOnOrBefore } from '@app/common';
 
 /** date(포함) 이전 가장 가까운 평일 */
 const weekdayOnOrBefore = (isoDate: string): string => {
@@ -7,23 +7,6 @@ const weekdayOnOrBefore = (isoDate: string): string => {
     date = addDays(date, -1);
   }
   return date;
-};
-
-/** 오름차순 목록에서 date(포함) 이전 마지막 값의 인덱스, 없으면 -1 (이진 탐색) */
-const lastIndexOnOrBefore = (sorted: string[], date: string): number => {
-  let lo = 0;
-  let hi = sorted.length - 1;
-  let found = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (sorted[mid] <= date) {
-      found = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return found;
 };
 
 /** 거래일 목록이 이만큼 기준 날짜 앞부터 있어야 그 목록으로 계산한다 (시세 수집 시작 직후의 빈 구간 방지) */

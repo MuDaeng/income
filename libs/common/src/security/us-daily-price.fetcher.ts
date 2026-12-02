@@ -9,8 +9,8 @@ import { usdIdByMassiveTicker } from './usd-ticker-map.js';
 import {
   addDays,
   addYears,
-  formatIsoDate,
   isWeekend,
+  todayUtc,
 } from '../base/iso-date.js';
 import { upsertInChunks } from '../base/upsert-in-chunks.js';
 import {
@@ -74,7 +74,7 @@ export class UsDailyPriceFetcher {
   async importFromMassive(
     input: ImportDailySecuritiesInput,
   ): Promise<ImportDailySecuritiesResult> {
-    const to = input.to ?? formatIsoDate(new Date());
+    const to = input.to ?? todayUtc();
     const from = input.from ?? addYears(to, -DEFAULT_YEARS);
 
     const idByTicker = await usdIdByMassiveTicker(this.securityRepository);

@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { Repository } from 'typeorm';
-import { addYears, formatIsoDate, fromYmd } from '../base/iso-date.js';
+import { addYears, normalizeIsoDate, todayUtc } from '../base/iso-date.js';
 import { upsertInChunks } from '../base/upsert-in-chunks.js';
 import { MassiveClient } from '../client/massive/massive.client.js';
 import type { MassiveDividend } from '../client/massive/massive.types.js';
@@ -59,7 +59,7 @@ export class UsDividendFetcher {
   async importFromMassive(
     input: ImportUsDividendsInput = {},
   ): Promise<ImportUsDividendsResult> {
-    const today = formatIsoDate(new Date());
+    const today = todayUtc();
     const from = input.from ?? addYears(today, -DEFAULT_PAST_YEARS);
     const to = input.to ?? addYears(today, DEFAULT_FUTURE_YEARS);
 
@@ -93,9 +93,9 @@ export const fromMassiveDividend = (
   id: string,
   dividend: MassiveDividend,
 ): UsDividendRow[] => {
-  const paymentDate = toIsoDate(dividend.pay_date);
-  const exDate = toIsoDate(dividend.ex_dividend_date);
-  const noticeDate = toIsoDate(dividend.record_date) ?? exDate;
+  const paymentDate = normalizeIsoDate(dividend.pay_date);
+  const exDate = normalizeIsoDate(dividend.ex_dividend_date);
+  const noticeDate = normalizeIsoDate(dividend.record_date) ?? exDate;
   const cash = new Decimal(
     Number.isFinite(dividend.cash_amount) ? dividend.cash_amount : 0,
   );
@@ -112,10 +112,4 @@ export const fromMassiveDividend = (
       type: DividendType.MONEY,
     },
   ];
-};
-
-/** 'YYYY-MM-DD'(또는 'YYYYMMDD') → 'YYYY-MM-DD', 비었거나 형식이 다르면 null */
-const toIsoDate = (date: string | undefined): string | null => {
-  const value = (date ?? '').trim().replace(/-/g, '');
-  return /^\d{8}$/.test(value) ? fromYmd(value) : null;
 };

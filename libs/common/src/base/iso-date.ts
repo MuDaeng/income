@@ -27,6 +27,33 @@ export const nextMonthFirst = (isoDate: string): string => {
   );
 };
 
+/** 그 달의 말일 'YYYY-MM-DD' */
+export const lastDayOfMonth = (isoDate: string): string =>
+  addDays(nextMonthFirst(isoDate), -1);
+
+/** 'YYYY-MM' 두 값 사이의 개월 수 (둘 다 포함, 같은 달이면 1) */
+export const monthCount = (from: string, to: string): number => {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm) + 1;
+};
+
+/** 'YYYY-MM' from~to (둘 다 포함) 목록 */
+export const monthsBetween = (from: string, to: string): string[] => {
+  const result: string[] = [];
+  let [year, month] = from.split('-').map(Number);
+  for (let ym = from; ym <= to; ) {
+    result.push(ym);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    ym = `${year}-${String(month).padStart(2, '0')}`;
+  }
+  return result;
+};
+
 /** 그 날짜가 토·일인지 (UTC 날짜 기준) */
 export const isWeekend = (isoDate: string): boolean => {
   const day = parseIsoDate(isoDate).getUTCDay();
@@ -39,6 +66,48 @@ export const toYmd = (isoDate: string): string => isoDate.replaceAll('-', '');
 /** 'YYYYMMDD' → 'YYYY-MM-DD' (형식 검사 없음) */
 export const fromYmd = (ymd: string): string =>
   `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
+
+/**
+ * 'YYYYMMDD'·'YYYY/MM/DD'·'YYYY-MM-DD' → 'YYYY-MM-DD', 비었거나 형식이 다르면 null.
+ * 외부 API 날짜 필드용 (KIS 기준일 'YYYYMMDD', 지급일 'YYYY/MM/DD', Massive 'YYYY-MM-DD')
+ */
+export const normalizeIsoDate = (date: string | undefined): string | null => {
+  const value = (date ?? '').trim().replace(/[/-]/g, '');
+  return /^\d{8}$/.test(value) ? fromYmd(value) : null;
+};
+
+/**
+ * 날짜 오름차순 목록에서 date(포함) 이전 마지막 항목의 인덱스, 없으면 -1 (이진 탐색).
+ * 항목이 문자열이 아니면 dateOf로 'YYYY-MM-DD'를 꺼낸다
+ */
+export function lastIndexOnOrBefore(sorted: readonly string[], date: string): number;
+export function lastIndexOnOrBefore<T>(
+  sorted: readonly T[],
+  date: string,
+  dateOf: (item: T) => string,
+): number;
+export function lastIndexOnOrBefore<T>(
+  sorted: readonly T[],
+  date: string,
+  dateOf: (item: T) => string = (item) => item as string,
+): number {
+  let lo = 0;
+  let hi = sorted.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (dateOf(sorted[mid]) <= date) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
+}
+
+/** UTC 기준 오늘 'YYYY-MM-DD' (Massive 등 UTC 날짜를 쓰는 배치용) */
+export const todayUtc = (): string => formatIsoDate(new Date());
 
 /** 그 시간대(IANA, 예: 'America/New_York') 기준 오늘 'YYYY-MM-DD' */
 export const todayIn = (timeZone: string): string =>

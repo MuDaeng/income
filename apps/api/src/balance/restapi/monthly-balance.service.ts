@@ -7,6 +7,9 @@ import {
   type DailyExchangeRate,
   type DailySecurity,
   isSupportedCurrency,
+  lastDayOfMonth,
+  lastIndexOnOrBefore,
+  monthsBetween,
   type PurchaseDateBalance,
   Security,
   todayInSeoul,
@@ -60,7 +63,7 @@ export class MonthlyBalanceService {
     const { from, to, accountId } = input;
     const today = todayInSeoul();
     const months = monthsBetween(from, to).map((month) => {
-      const end = endOfMonth(month);
+      const end = lastDayOfMonth(`${month}-01`);
       return { month, date: end < today ? end : today };
     });
     const lastDate = months[months.length - 1].date;
@@ -215,45 +218,9 @@ export class MonthlyBalanceService {
   }
 }
 
-/** 'YYYY-MM' from~to (포함) */
-const monthsBetween = (from: string, to: string): string[] => {
-  const result: string[] = [];
-  let [year, month] = from.split('-').map(Number);
-  for (let ym = from; ym <= to; ) {
-    result.push(ym);
-    month += 1;
-    if (month > 12) {
-      month = 1;
-      year += 1;
-    }
-    ym = `${year}-${String(month).padStart(2, '0')}`;
-  }
-  return result;
-};
-
-/** 'YYYY-MM'의 말일 'YYYY-MM-DD' */
-const endOfMonth = (yearMonth: string): string => {
-  const [year, month] = yearMonth.split('-').map(Number);
-  const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return `${yearMonth}-${String(day).padStart(2, '0')}`;
-};
-
 /** 날짜 오름차순 목록에서 date(포함) 이전 가장 최근 행 (이진 탐색) */
-const latestOnOrBefore = <T extends Dated>(list: T[], date: string): T | null => {
-  let lo = 0;
-  let hi = list.length - 1;
-  let found: T | null = null;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid].date <= date) {
-      found = list[mid];
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return found;
-};
+const latestOnOrBefore = <T extends Dated>(list: T[], date: string): T | null =>
+  list[lastIndexOnOrBefore(list, date, (row) => row.date)] ?? null;
 
 
 const sumItems = (items: MonthlyBalanceItemDto[]) => ({

@@ -7,7 +7,7 @@ import {
   Currency,
   Dividend,
   DividendType,
-  fromYmd,
+  normalizeIsoDate,
   Security,
   KisClient,
   toYmd,
@@ -80,13 +80,13 @@ const fromKisItem = (
   tradingDays: string[],
 ): DividendRow[] => {
   const rows: DividendRow[] = [];
-  const noticeDate = toIsoDate(item.record_date);
+  const noticeDate = normalizeIsoDate(item.record_date);
   if (!noticeDate) {
     return rows;
   }
   const exDividendDate = krwExDividendDate(noticeDate, tradingDays);
   const cash = toDecimal(item.per_sto_divi_amt);
-  const cashPayDate = toIsoDate(item.divi_pay_dt);
+  const cashPayDate = normalizeIsoDate(item.divi_pay_dt);
   if (cashPayDate && cash.gt(0)) {
     rows.push({
       id,
@@ -98,7 +98,7 @@ const fromKisItem = (
     });
   }
   const stockRate = toDecimal(item.stk_divi_rate);
-  const stockPayDate = toIsoDate(item.stk_div_pay_dt);
+  const stockPayDate = normalizeIsoDate(item.stk_div_pay_dt);
   if (stockPayDate && stockRate.gt(0)) {
     rows.push({
       id,
@@ -119,11 +119,3 @@ const toDecimal = (value: string | undefined) => {
   return new Decimal(/^-?\d+(\.\d+)?$/.test(trimmed) ? trimmed : 0);
 };
 
-/**
- * 'YYYYMMDD'·'YYYY/MM/DD'·'YYYY-MM-DD' → 'YYYY-MM-DD', 비었거나 형식이 다르면 null.
- * KIS는 기준일(record_date)은 'YYYYMMDD', 지급일(divi_pay_dt)은 'YYYY/MM/DD'로 준다
- */
-const toIsoDate = (date: string | undefined) => {
-  const value = (date ?? '').trim().replace(/[/-]/g, '');
-  return /^\d{8}$/.test(value) ? fromYmd(value) : null;
-};

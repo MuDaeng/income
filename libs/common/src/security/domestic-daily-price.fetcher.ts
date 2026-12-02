@@ -13,7 +13,7 @@ import type {
 import {
   addDays,
   fromYmd,
-  nextMonthFirst,
+  lastDayOfMonth,
   todayInSeoul,
   toYmd,
 } from '../base/iso-date.js';
@@ -138,7 +138,7 @@ export const monthlyWindows = (
 ): { from: string; to: string }[] => {
   const windows: { from: string; to: string }[] = [];
   for (let start = from; start <= to; ) {
-    const monthEnd = addDays(nextMonthFirst(start), -1);
+    const monthEnd = lastDayOfMonth(start);
     const end = monthEnd < to ? monthEnd : to;
     windows.push({ from: start, to: end });
     start = addDays(end, 1);

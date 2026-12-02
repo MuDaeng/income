@@ -8,10 +8,10 @@ import {
   DomesticDailyPriceFetcher,
   DOMESTIC_MARKETS,
   ExchangeRateFetcher,
-  formatIsoDate,
   OVERSEAS_MARKETS,
   SecurityFetcher,
   todayIn,
+  todayUtc,
   TokenProvider,
   UsDailyPriceFetcher,
   UsDividendFetcher,
@@ -75,7 +75,7 @@ export class BatchJobs {
     waitForCompletion: true,
   })
   importExchangeRates(): Promise<boolean> {
-    const to = formatIsoDate(new Date());
+    const to = todayUtc();
     const from = addDays(to, -EXCHANGE_RATE_LOOKBACK_DAYS);
     return this.run('exchange-rates', () =>
       this.exchangeRateFetcher.importFromMassive({ from, to }),
