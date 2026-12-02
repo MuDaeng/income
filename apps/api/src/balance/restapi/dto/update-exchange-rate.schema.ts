@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { positiveDecimalString } from './register-balance.schema.js';
+import { positiveDecimalString } from './balance-fields.schema.js';
 
 /** 매수분 하나의 구매 환율 수정 (PATCH /balance/purchases 본문) */
 export const updateExchangeRateSchema = z.object({

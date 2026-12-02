@@ -11,17 +11,17 @@ import {
   ExchangeRateFetcher,
   OVERSEAS_MARKETS,
   SecurityFetcher,
+  SEOUL_TIME_ZONE,
   todayIn,
   todayUtc,
+  US_EASTERN_TIME_ZONE,
   TokenProvider,
   UsDailyPriceFetcher,
   UsDividendFetcher,
 } from '@app/common';
 
 /** 모든 잡의 실행 시각 기준 */
-export const BATCH_TIME_ZONE = 'Asia/Seoul';
-/** 미국 거래일의 기준 시간대 */
-export const US_MARKET_TIME_ZONE = 'America/New_York';
+export const BATCH_TIME_ZONE = SEOUL_TIME_ZONE;
 /** 환율은 최근 이만큼을 매일 다시 받는다 (빠진 날·덜 닫힌 바를 다음 실행 때 보정) */
 export const EXCHANGE_RATE_LOOKBACK_DAYS = 7;
 /** 미국 시세도 최근 이만큼을 매일 다시 받는다 (휴장일·늦게 확정된 바 보정, Massive 호출은 평일 수만큼) */
@@ -117,7 +117,7 @@ export class BatchJobs {
     waitForCompletion: true,
   })
   importUsDailyPrices(): Promise<boolean> {
-    const to = addDays(todayIn(US_MARKET_TIME_ZONE), -1);
+    const to = addDays(todayIn(US_EASTERN_TIME_ZONE), -1);
     const from = addDays(to, -US_DAILY_PRICE_LOOKBACK_DAYS);
     return this.run('us-daily-prices', async () => ({
       prices: await this.usDailyPriceFetcher.importFromMassive({ from, to }),

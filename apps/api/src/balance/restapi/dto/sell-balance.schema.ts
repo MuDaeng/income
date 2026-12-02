@@ -3,7 +3,7 @@ import {
   isSaleDateNotBeforePurchaseDate,
   positiveDecimalString,
   SALE_DATE_BEFORE_PURCHASE_DATE_ERROR,
-} from './register-balance.schema.js';
+} from './balance-fields.schema.js';
 
 export const sellBalanceSchema = z
   .object({

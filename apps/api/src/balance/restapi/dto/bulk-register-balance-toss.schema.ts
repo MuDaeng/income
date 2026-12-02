@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DECIMAL_STRING, DECIMAL_STRING_MESSAGE } from './balance-fields.schema.js';
 
 /** 거래 유형 (Toss `transactionType`) */
 export const TOSS_TRANSACTION_TYPES = [
@@ -46,7 +47,7 @@ const lenientEnum = z.string().min(1);
 const unsignedDecimalString = z
   .string()
   .max(30)
-  .regex(/^\d+(\.\d+)?$/, '숫자 문자열이어야 합니다. (예: "10", "123.45")');
+  .regex(DECIMAL_STRING, DECIMAL_STRING_MESSAGE);
 
 /** Toss 거래내역 한 건. 모든 금액은 `currency` 통화 */
 export const tossTransactionSchema = z.object({

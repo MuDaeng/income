@@ -109,9 +109,15 @@ export function lastIndexOnOrBefore<T>(
 /** UTC 기준 오늘 'YYYY-MM-DD' (Massive 등 UTC 날짜를 쓰는 배치용) */
 export const todayUtc = (): string => formatIsoDate(new Date());
 
-/** 그 시간대(IANA, 예: 'America/New_York') 기준 오늘 'YYYY-MM-DD' */
+/** 한국 시간대 (IANA). 국내 시장·배치 스케줄·조회 API의 '오늘' 기준 */
+export const SEOUL_TIME_ZONE = 'Asia/Seoul';
+
+/** 미국 동부 시간대 (IANA). 미국 거래일의 기준 */
+export const US_EASTERN_TIME_ZONE = 'America/New_York';
+
+/** 그 시간대(IANA, 예: US_EASTERN_TIME_ZONE) 기준 오늘 'YYYY-MM-DD' */
 export const todayIn = (timeZone: string): string =>
   new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
 
 /** 한국 시간 기준 오늘 'YYYY-MM-DD' */
-export const todayInSeoul = (): string => todayIn('Asia/Seoul');
+export const todayInSeoul = (): string => todayIn(SEOUL_TIME_ZONE);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SecurityCompany } from '@app/common';
-import { positiveDecimalString } from './register-balance.schema.js';
+import { positiveDecimalString } from './balance-fields.schema.js';
 
 export const bulkSellBalanceSchema = z.object({
   securityId: z.string().min(1),
