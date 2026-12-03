@@ -31,6 +31,11 @@ import {
   type BulkRegisterBalanceKisRequest,
   bulkRegisterBalanceKisSchema,
 } from './dto/bulk-register-balance-kis.schema.js';
+import { BulkRegisterBalanceKiwoomResponse } from './dto/bulk-register-balance-kiwoom.dto.js';
+import {
+  type BulkRegisterBalanceKiwoomRequest,
+  bulkRegisterBalanceKiwoomSchema,
+} from './dto/bulk-register-balance-kiwoom.schema.js';
 import { BulkRegisterBalanceTossResponse } from './dto/bulk-register-balance-toss.dto.js';
 import {
   type BulkRegisterBalanceTossRequest,
@@ -174,6 +179,22 @@ export class BalanceController {
     body: BulkRegisterBalanceKisRequest,
   ): Promise<BulkRegisterBalanceKisResponse> {
     return this.balanceService.bulkRegisterKis(user, body);
+  }
+
+  @Post('kiwoom')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '키움증권 매매 거래내역으로 키움증권 계좌 하나의 잔고 일괄 재등록: 그 계좌 매수분 삭제 → 매수 등록(시세 검증 없음, USD는 거래일 환율) → 매도 LIFO. 계좌가 여럿이면 계좌마다 호출',
+  })
+  @ApiCreatedResponse({ type: BulkRegisterBalanceKiwoomResponse })
+  bulkRegisterKiwoom(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: bulkRegisterBalanceKiwoomSchema })
+    body: BulkRegisterBalanceKiwoomRequest,
+  ): Promise<BulkRegisterBalanceKiwoomResponse> {
+    return this.balanceService.bulkRegisterKiwoom(user, body);
   }
 
   @Get()

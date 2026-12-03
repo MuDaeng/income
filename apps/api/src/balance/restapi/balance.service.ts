@@ -52,6 +52,11 @@ import type {
   BulkRegisterBalanceKisRequest,
   KisOrderExecutionRequest,
 } from './dto/bulk-register-balance-kis.schema.js';
+import type {
+  BulkRegisterBalanceKiwoomResponse,
+  KiwoomSkippedTransactionDto,
+} from './dto/bulk-register-balance-kiwoom.dto.js';
+import type { BulkRegisterBalanceKiwoomRequest } from './dto/bulk-register-balance-kiwoom.schema.js';
 import { kisSecurityOf } from '../kis-security.js';
 import { tossTradeDate } from '../toss-trade-date.js';
 import { offsetTossLending, type TossTransfer } from '../toss-lending.js';
@@ -516,6 +521,103 @@ export class BalanceService {
       const trade = { security, date: execution.orderDate, quantity };
       if (execution.side === 'BUY') {
         // KIS 체결에는 환율이 없으므로 주문일 환율(resolveForSave의 폴백)을 쓴다
+        buys.push({ ...trade, price: price!, exchangeRate: null });
+      } else {
+        sells.push(trade);
+      }
+    }
+
+    await this.saveImportedTrades(userId, accountId, buys, sells);
+
+    return {
+      accountId,
+      deletedCount,
+      boughtCount: buys.length,
+      soldCount: sells.length,
+      skipped,
+    };
+  }
+
+  /**
+   * 키움증권 매매 거래내역(trgetter GET /tr/kiwoom의 계좌 하나)으로 그 계좌의 잔고를 일괄 재등록한다 (계좌 하나 = 트랜잭션 하나).
+   * bulkRegisterKis와 같은 흐름: User 행 잠금 → 계좌 결정(AccountWriter.resolve(KIWOOM): accountId → 첫 키움증권 계좌
+   * → 없으면 일반 계좌 생성) → 그 계좌 매수분 전체 삭제 → 매수 전부를 거래일 오름차순으로 등록(시세 검증 없음)
+   * → 매도 전부를 거래일 오름차순으로 LIFO 매도(보유 부족이면 400, 전체 롤백).
+   * - 종목은 isinCode(Security.id)로 찾는다 (Toss와 같음)
+   * - 거래일 = executionDate(국내 체결일), 없으면 tradeDate. 국내 tradeDate는 결제일이라 쓰지 않고, 미국은 tradeDate뿐이다
+   * - USD 구매 환율 = 거래일(포함) 이전 가장 최근 USD 환율, 없으면 null (KRW는 null) — 키움 거래내역에는 환율이 없다
+   * BUY·SELL이 아닌 거래, 종목을 못 찾는 거래, 수량(매수는 단가도)이 없는(0 포함) 거래는 건너뛰고 skipped에 담는다.
+   * 외부 갱신(SecurityRefresher)은 하지 않는다(조회 API가 갱신).
+   */
+  @Transactional()
+  async bulkRegisterKiwoom(
+    authUser: AuthUser,
+    input: BulkRegisterBalanceKiwoomRequest,
+  ): Promise<BulkRegisterBalanceKiwoomResponse> {
+    const userId = authUser.id;
+
+    await this.accountWriter.lockOwner(userId);
+    const account = await this.accountWriter.resolve(
+      userId,
+      SecurityCompany.KIWOOM,
+      input.accountId,
+    );
+    const accountId = account.id;
+    const deletedCount = await this.purchaseWriter.removeByAccount(
+      userId,
+      accountId,
+    );
+
+    const isins = [
+      ...new Set(
+        input.transactionList.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
+      ),
+    ];
+    const securities = new Map(
+      (isins.length > 0
+        ? await this.securityRepository.findBy({ id: In(isins) })
+        : []
+      ).map((security) => [security.id, security]),
+    );
+
+    const skipped: KiwoomSkippedTransactionDto[] = [];
+    const buys: ImportedBuy[] = [];
+    const sells: ImportedSell[] = [];
+    for (const transaction of input.transactionList) {
+      const date = transaction.executionDate ?? transaction.tradeDate;
+      const skip = (reason: string) =>
+        skipped.push({
+          side: transaction.side ?? null,
+          symbol: transaction.symbol ?? null,
+          isinCode: transaction.isinCode ?? null,
+          tradeDate: date,
+          tradeNo: transaction.tradeNo ?? null,
+          reason,
+        });
+
+      if (transaction.side !== 'BUY' && transaction.side !== 'SELL') {
+        skip('매매 구분 없음');
+        continue;
+      }
+      const security = transaction.isinCode
+        ? securities.get(transaction.isinCode)
+        : undefined;
+      if (!security) {
+        skip('종목을 찾을 수 없음');
+        continue;
+      }
+      const { quantity, price } = transaction;
+      if (
+        !quantity ||
+        new Decimal(quantity).lte(0) ||
+        (transaction.side === 'BUY' && (!price || new Decimal(price).lte(0)))
+      ) {
+        skip('수량 또는 단가 없음');
+        continue;
+      }
+      const trade = { security, date, quantity };
+      if (transaction.side === 'BUY') {
+        // 키움 거래내역에는 환율이 없으므로 거래일 환율(resolveForSave의 폴백)을 쓴다
         buys.push({ ...trade, price: price!, exchangeRate: null });
       } else {
         sells.push(trade);
