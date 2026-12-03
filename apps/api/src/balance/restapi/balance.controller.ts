@@ -26,6 +26,11 @@ import {
   type BulkSellBalanceRequest,
   bulkSellBalanceSchema,
 } from './dto/bulk-sell-balance.schema.js';
+import { BulkRegisterBalanceKisResponse } from './dto/bulk-register-balance-kis.dto.js';
+import {
+  type BulkRegisterBalanceKisRequest,
+  bulkRegisterBalanceKisSchema,
+} from './dto/bulk-register-balance-kis.schema.js';
 import { BulkRegisterBalanceTossResponse } from './dto/bulk-register-balance-toss.dto.js';
 import {
   type BulkRegisterBalanceTossRequest,
@@ -153,6 +158,22 @@ export class BalanceController {
     body: BulkRegisterBalanceTossRequest,
   ): Promise<BulkRegisterBalanceTossResponse> {
     return this.balanceService.bulkRegisterToss(user, body);
+  }
+
+  @Post('kis')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '한국투자증권 주문체결내역으로 한국투자증권 계좌 하나의 잔고 일괄 재등록: 그 계좌 매수분 삭제 → 매수 등록(시세 검증 없음, USD는 주문일 환율) → 매도 LIFO. 계좌가 여럿이면 계좌마다 호출',
+  })
+  @ApiCreatedResponse({ type: BulkRegisterBalanceKisResponse })
+  bulkRegisterKis(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: bulkRegisterBalanceKisSchema })
+    body: BulkRegisterBalanceKisRequest,
+  ): Promise<BulkRegisterBalanceKisResponse> {
+    return this.balanceService.bulkRegisterKis(user, body);
   }
 
   @Get()

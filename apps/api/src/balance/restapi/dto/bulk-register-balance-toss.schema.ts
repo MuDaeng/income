@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { DECIMAL_STRING, DECIMAL_STRING_MESSAGE } from './balance-fields.schema.js';
+import {
+  type LenientEnum,
+  lenientEnum,
+  unsignedDecimalString,
+} from './balance-fields.schema.js';
 
 /** 거래 유형 (Toss `transactionType`) */
 export const TOSS_TRANSACTION_TYPES = [
@@ -25,12 +29,6 @@ export const TOSS_CURRENCIES = ['KRW', 'USD'] as const;
 /** 거래 상품군. ETF·리츠·ETN은 STOCK */
 export const TOSS_ASSET_CLASSES = ['STOCK', 'BOND', 'OPTION'] as const;
 
-/**
- * 알려진 값 + 그 밖의 문자열. Toss는 enum에 값을 추가할 수 있어 클라이언트가 모르는 값도 받아야 하므로
- * 목록 밖의 값도 허용한다 (`string & {}`는 알려진 값의 자동완성을 남기기 위함)
- */
-export type LenientEnum<T extends string> = T | (string & {});
-
 export type TossTransactionType = LenientEnum<
   (typeof TOSS_TRANSACTION_TYPES)[number]
 >;
@@ -39,15 +37,6 @@ export type TossMarketCountry = LenientEnum<
 >;
 export type TossCurrency = LenientEnum<(typeof TOSS_CURRENCIES)[number]>;
 export type TossAssetClass = LenientEnum<(typeof TOSS_ASSET_CLASSES)[number]>;
-
-/** 느슨한 enum: 비어 있지 않은 문자열이면 위 TOSS_* 목록에 없는 값도 통과 */
-const lenientEnum = z.string().min(1);
-
-/** 0 이상 십진수 문자열 (Toss 금액·수량은 부호 없음, 최대 30자). decimal은 string으로 받음 */
-const unsignedDecimalString = z
-  .string()
-  .max(30)
-  .regex(DECIMAL_STRING, DECIMAL_STRING_MESSAGE);
 
 /** Toss 거래내역 한 건. 모든 금액은 `currency` 통화 */
 export const tossTransactionSchema = z.object({

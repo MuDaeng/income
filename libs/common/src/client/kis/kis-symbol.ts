@@ -16,3 +16,22 @@ export const toKisOverseasExchange = (
 /** Toss 티커 → KIS 해외 티커. 클래스주의 점을 슬래시로 ('BRK.B' → 'BRK/B') */
 export const toKisOverseasSymbol = (symbol: string): string =>
   symbol.replaceAll('.', '/');
+
+/** KIS 해외 티커 → Toss 티커 (toKisOverseasSymbol의 반대, 'BRK/B' → 'BRK.B') */
+export const fromKisOverseasSymbol = (symbol: string): string =>
+  symbol.replaceAll('/', '.');
+
+/**
+ * KIS 해외 주문체결내역의 거래소 코드(ovrs_excg_cd) → Security.market.
+ * 시세 API의 EXCD(NAS·NYS·AMS)와 표기가 다르다. 미국 외·모르는 코드는 undefined
+ */
+const ORDER_EXCHANGE_MARKET: Partial<Record<string, SecurityMarket>> = {
+  NASD: SecurityMarket.NASDAQ,
+  NYSE: SecurityMarket.NYSE,
+  AMEX: SecurityMarket.AMEX,
+};
+
+export const fromKisOrderExchange = (
+  exchange: string | null | undefined,
+): SecurityMarket | undefined =>
+  exchange ? ORDER_EXCHANGE_MARKET[exchange] : undefined;

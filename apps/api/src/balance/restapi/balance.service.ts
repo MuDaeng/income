@@ -13,6 +13,7 @@ import {
   Currency,
   type DailyExchangeRate,
   decimalPlacesOf,
+  fromKisOverseasSymbol,
   PurchaseDateBalance,
   Security,
   SecurityCompany,
@@ -43,6 +44,15 @@ import type {
   BulkRegisterBalanceTossRequest,
   TossTransactionRequest,
 } from './dto/bulk-register-balance-toss.schema.js';
+import type {
+  BulkRegisterBalanceKisResponse,
+  KisSkippedTransactionDto,
+} from './dto/bulk-register-balance-kis.dto.js';
+import type {
+  BulkRegisterBalanceKisRequest,
+  KisOrderExecutionRequest,
+} from './dto/bulk-register-balance-kis.schema.js';
+import { kisSecurityOf } from '../kis-security.js';
 import { tossTradeDate } from '../toss-trade-date.js';
 import { offsetTossLending, type TossTransfer } from '../toss-lending.js';
 import { accountAmountsOf } from '../account-amount.js';
@@ -68,6 +78,14 @@ const BUY_TYPES: readonly string[] = ['BUY', 'SECURITIES_TRANSFER_IN'];
 const SELL_TYPES: readonly string[] = ['SELL', 'SECURITIES_TRANSFER_OUT'];
 const TRANSFER_IN = 'SECURITIES_TRANSFER_IN';
 const TRANSFER_OUT = 'SECURITIES_TRANSFER_OUT';
+
+/** 증권사 거래내역 일괄 등록에서 LIFO 매도할 거래 한 건 (수량은 종목 통화로 버리기 전 값) */
+type ImportedSell = { security: Security; date: string; quantity: string };
+/** 증권사 거래내역 일괄 등록에서 등록할 매수 한 건. exchangeRate는 거래내역의 환율 (없으면 매수일 환율) */
+type ImportedBuy = ImportedSell & {
+  price: string;
+  exchangeRate: string | null | undefined;
+};
 
 @Injectable()
 export class BalanceService {
@@ -407,38 +425,12 @@ export class BalanceService {
       ({ key, quantity }) => ({ key, remainingQuantity: quantity }),
     );
 
-    const byDate = (a: Trade, b: Trade) => a.date.localeCompare(b.date);
-    buys.sort(byDate);
-    sells.sort(byDate);
-
-    for (const { transaction, security, date, quantity, price } of buys) {
-      const exchangeRate = await this.purchaseRateReader.resolveForSave(
-        security.currency,
-        transaction.exchangeRate,
-        date,
-      );
-      await this.purchaseWriter.append({
-        userId,
-        accountId,
-        securityId: security.id,
-        purchaseDate: date,
-        amount: truncateByCurrency(quantity, security.currency),
-        price: truncateByCurrency(price, security.currency),
-        saleDate: null,
-        exchangeRate,
-      });
-    }
-
-    for (const { security, date, quantity } of sells) {
-      await this.purchaseWriter.sellLifo(
-        userId,
-        accountId,
-        security.id,
-        new Decimal(truncateByCurrency(quantity, security.currency)),
-        date,
-        security.currency,
-      );
-    }
+    await this.saveImportedTrades(
+      userId,
+      accountId,
+      buys.map((buy) => ({ ...buy, exchangeRate: buy.transaction.exchangeRate })),
+      sells,
+    );
 
     return {
       accountId,
@@ -447,6 +439,97 @@ export class BalanceService {
       soldCount: sells.length,
       skipped,
       lentTransfers,
+    };
+  }
+
+  /**
+   * 한국투자증권 주문체결내역(trgetter GET /tr/kis의 계좌 하나)으로 그 계좌의 잔고를 일괄 재등록한다 (계좌 하나 = 트랜잭션 하나).
+   * bulkRegisterToss와 같은 흐름: User 행 잠금 → 계좌 결정(AccountWriter.resolve(KOREA_INVESTMENT): accountId → 첫 한국투자증권
+   * 계좌 → 없으면 일반 계좌 생성) → 그 계좌 매수분 전체 삭제 → 매수 체결 전부를 주문일 오름차순으로 등록(시세 검증 없음)
+   * → 매도 체결 전부를 주문일 오름차순으로 LIFO 매도(보유 부족이면 400, 전체 롤백).
+   * KIS 체결에는 ISIN·결제일·환율·입출고가 없으므로:
+   * - 종목은 symbol + currency로 찾는다 (해외 클래스주 'BRK/B' → 'BRK.B'). 같은 티커가 여럿이면 거래소(NASD·NYSE·AMEX)로 고른다
+   * - 매수일·매도일 = orderDate (해외는 현지 날짜 = 미국 거래일, 미국 시세 저장 날짜와 같음)
+   * - USD 구매 환율 = 주문일(포함) 이전 가장 최근 USD 환율, 없으면 null (KRW는 null)
+   * BUY·SELL이 아닌 체결, 종목을 못 찾는 체결, 체결 수량·단가가 없는(0 포함) 체결은 건너뛰고 skipped에 담는다.
+   * 외부 갱신(SecurityRefresher)은 하지 않는다(조회 API가 갱신).
+   */
+  @Transactional()
+  async bulkRegisterKis(
+    authUser: AuthUser,
+    input: BulkRegisterBalanceKisRequest,
+  ): Promise<BulkRegisterBalanceKisResponse> {
+    const userId = authUser.id;
+
+    await this.accountWriter.lockOwner(userId);
+    const account = await this.accountWriter.resolve(
+      userId,
+      SecurityCompany.KOREA_INVESTMENT,
+      input.accountId,
+    );
+    const accountId = account.id;
+    const deletedCount = await this.purchaseWriter.removeByAccount(
+      userId,
+      accountId,
+    );
+
+    const symbolOf = (execution: KisOrderExecutionRequest) =>
+      execution.market === 'OVERSEAS'
+        ? fromKisOverseasSymbol(execution.symbol)
+        : execution.symbol;
+    const symbols = [...new Set(input.transactionList.map(symbolOf))];
+    const candidates = await this.securityRepository.findBy({
+      symbol: In(symbols),
+    });
+
+    const skipped: KisSkippedTransactionDto[] = [];
+    const skip = (execution: KisOrderExecutionRequest, reason: string) =>
+      skipped.push({
+        side: execution.side,
+        symbol: execution.symbol,
+        orderDate: execution.orderDate,
+        orderNo: execution.orderNo ?? null,
+        reason,
+      });
+
+    const buys: ImportedBuy[] = [];
+    const sells: ImportedSell[] = [];
+    for (const execution of input.transactionList) {
+      if (execution.side !== 'BUY' && execution.side !== 'SELL') {
+        skip(execution, '매매 구분 없음');
+        continue;
+      }
+      const security = kisSecurityOf(execution, symbolOf(execution), candidates);
+      if (!security) {
+        skip(execution, '종목을 찾을 수 없음');
+        continue;
+      }
+      const { executedQuantity: quantity, executedPrice: price } = execution;
+      if (
+        quantity === null ||
+        new Decimal(quantity).lte(0) ||
+        (execution.side === 'BUY' && (price === null || new Decimal(price).lte(0)))
+      ) {
+        skip(execution, '수량 또는 단가 없음');
+        continue;
+      }
+      const trade = { security, date: execution.orderDate, quantity };
+      if (execution.side === 'BUY') {
+        // KIS 체결에는 환율이 없으므로 주문일 환율(resolveForSave의 폴백)을 쓴다
+        buys.push({ ...trade, price: price!, exchangeRate: null });
+      } else {
+        sells.push(trade);
+      }
+    }
+
+    await this.saveImportedTrades(userId, accountId, buys, sells);
+
+    return {
+      accountId,
+      deletedCount,
+      boughtCount: buys.length,
+      soldCount: sells.length,
+      skipped,
     };
   }
 
@@ -827,6 +910,52 @@ export class BalanceService {
       krwEvaluationAmount: toKrw(evaluation),
       usdEvaluationAmount: null,
     };
+  }
+
+  /**
+   * 증권사 거래내역 일괄 등록(Toss·KIS)의 저장 단계: 매수 전부를 날짜 오름차순으로 등록한 뒤 매도 전부를 날짜 오름차순으로
+   * 그 계좌에서 LIFO 매도한다 (보유 부족이면 400). 같은 날짜 안은 입력 순서(안정 정렬).
+   * 수량·단가는 종목 통화로 버리고, 구매 환율은 입력값 → 없으면 매수일 이전 최근 USD 환율 (KRW는 null)
+   */
+  private async saveImportedTrades(
+    userId: number,
+    accountId: number,
+    buys: ImportedBuy[],
+    sells: ImportedSell[],
+  ): Promise<void> {
+    const byDate = (a: ImportedSell, b: ImportedSell) =>
+      a.date.localeCompare(b.date);
+
+    for (const { security, date, quantity, price, exchangeRate: input } of [
+      ...buys,
+    ].sort(byDate)) {
+      const exchangeRate = await this.purchaseRateReader.resolveForSave(
+        security.currency,
+        input,
+        date,
+      );
+      await this.purchaseWriter.append({
+        userId,
+        accountId,
+        securityId: security.id,
+        purchaseDate: date,
+        amount: truncateByCurrency(quantity, security.currency),
+        price: truncateByCurrency(price, security.currency),
+        saleDate: null,
+        exchangeRate,
+      });
+    }
+
+    for (const { security, date, quantity } of [...sells].sort(byDate)) {
+      await this.purchaseWriter.sellLifo(
+        userId,
+        accountId,
+        security.id,
+        new Decimal(truncateByCurrency(quantity, security.currency)),
+        date,
+        security.currency,
+      );
+    }
   }
 
   /** 사용자의 계좌를 id로 찾는 Map */

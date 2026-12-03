@@ -8,6 +8,21 @@ export const DECIMAL_STRING = /^\d+(\.\d+)?$/;
 /** DECIMAL_STRING 형식이 아닐 때의 오류 메시지 */
 export const DECIMAL_STRING_MESSAGE = '숫자 문자열이어야 합니다. (예: "10", "123.45")';
 
+/** 0 이상 십진수 문자열 (증권사 거래내역의 금액·수량은 부호 없음, 최대 30자). decimal은 string으로 받음 */
+export const unsignedDecimalString = z
+  .string()
+  .max(30)
+  .regex(DECIMAL_STRING, DECIMAL_STRING_MESSAGE);
+
+/**
+ * 알려진 값 + 그 밖의 문자열. 증권사(Toss·KIS)는 enum에 값을 추가할 수 있어 클라이언트가 모르는 값도 받아야 하므로
+ * 목록 밖의 값도 허용한다 (`string & {}`는 알려진 값의 자동완성을 남기기 위함)
+ */
+export type LenientEnum<T extends string> = T | (string & {});
+
+/** 느슨한 enum: 비어 있지 않은 문자열이면 알려진 목록에 없는 값도 통과 */
+export const lenientEnum = z.string().min(1);
+
 /** 0보다 큰 십진수 문자열 (예: '10', '0.123456'). decimal은 string으로 받음 */
 export const positiveDecimalString = z
   .string()

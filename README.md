@@ -86,6 +86,7 @@ deploy/    Nginx 설정
 | POST | `/balance/sale` | 매도 등록 |
 | POST | `/balance/sale/bulk` | 계좌별 일괄매도 (매수일 최근 순) |
 | POST | `/balance/toss` | Toss 거래내역으로 Toss 계좌 잔고 일괄 재등록 (`accountId` 선택, 주식 빌려주기 출고·반환 자동 상쇄, 실제 출고는 `confirmedTransfersOut`로 지정) |
+| POST | `/balance/kis` | 한국투자증권 주문체결내역(trgetter `GET /tr/kis`의 계좌 하나)으로 한국투자증권 계좌 잔고 일괄 재등록 (`accountId` 선택, 계좌마다 호출, USD 구매 환율은 주문일 환율) |
 | GET | `/balance` | 통합잔고 (`accountId`를 주면 그 계좌만) |
 | GET | `/balance/purchases` | 종목 매수 내역 (`accountId`를 주면 그 계좌만) |
 | PATCH | `/balance/purchases` | 매수분 구매 환율 수정 |
