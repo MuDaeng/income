@@ -11,6 +11,7 @@ import {
   PurchaseDateBalance,
   Security,
 } from '@app/common';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DividendMetricsService } from '../../../src/balance/restapi/dividend-metrics.service.js';
@@ -60,6 +61,7 @@ describe('DividendMetricsService.getDividendMetrics', () => {
     vi.setSystemTime(new Date('2026-11-20T03:00:00Z'));
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         DividendMetricsService,
         PurchaseReader,
         PurchaseRateReader,

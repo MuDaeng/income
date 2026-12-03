@@ -12,6 +12,7 @@ import {
   User,
   UserBalance,
 } from '@app/common';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
 import { ACCOUNT, accountProviders } from '../account-providers.js';
 
@@ -48,6 +49,7 @@ describe('BalanceService.getPurchases', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         BalanceService,
         DailyPriceReader,
         ExchangeRateReader,

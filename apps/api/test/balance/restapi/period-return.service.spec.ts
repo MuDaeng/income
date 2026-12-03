@@ -8,6 +8,7 @@ import {
   PurchaseDateBalance,
   Security,
 } from '@app/common';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
@@ -56,6 +57,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         PeriodReturnService,
         PurchaseReader,
         PurchaseRateReader,

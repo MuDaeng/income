@@ -1,12 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
-import { In, Repository } from 'typeorm';
 import {
   Currency,
   type DailyExchangeRate,
   type DailySecurity,
-  isSupportedCurrency,
   lastDayOfMonth,
   lastIndexOnOrBefore,
   monthsBetween,
@@ -16,6 +13,7 @@ import {
   toKrw,
   truncateByCurrency,
 } from '@app/common';
+import { SecurityReader } from '../../security/security.reader.js';
 import { isHeldOn } from '../holding.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
@@ -39,8 +37,7 @@ interface Dated {
 @Injectable()
 export class MonthlyBalanceService {
   constructor(
-    @InjectRepository(Security)
-    private readonly securityRepository: Repository<Security>,
+    private readonly securityReader: SecurityReader,
     private readonly purchaseReader: PurchaseReader,
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
@@ -83,17 +80,10 @@ export class MonthlyBalanceService {
       .flatMap((month) => month.items)
       .filter((item) => item.krwAmount !== null);
 
-    const ids = [
-      ...new Set([
-        ...purchases.map((p) => p.securityId),
-        ...dividends.map((d) => d.securityId),
-      ]),
-    ];
-    const securities = ids.length
-      ? (await this.securityRepository.findBy({ id: In(ids) }))
-          .filter((s) => isSupportedCurrency(s.currency))
-          .sort((a, b) => a.id.localeCompare(b.id))
-      : [];
+    const securities = await this.securityReader.findSupportedByIds([
+      ...purchases.map((p) => p.securityId),
+      ...dividends.map((d) => d.securityId),
+    ]);
 
     const pricesById = new Map<string, DailySecurity[]>();
     if (securities.length) {

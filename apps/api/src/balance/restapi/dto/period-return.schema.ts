@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalAccountIdQuery } from './balance-fields.schema.js';
 import { DATE_RANGE_ERROR, isOrderedDateRange } from '@app/common';
 
 export const periodReturnSchema = z
@@ -8,7 +9,7 @@ export const periodReturnSchema = z
     /** 조회 종료일 'YYYY-MM-DD' (평가 기준일, 배당 지급일 기간의 끝). 생략하면 오늘(Asia/Seoul) */
     to: z.iso.date().optional(),
     /** 계좌 id (GET /accounts). 생략하면 전체 계좌 */
-    accountId: z.coerce.number().int().positive().optional(),
+    accountId: optionalAccountIdQuery,
   })
   .refine(isOrderedDateRange, DATE_RANGE_ERROR);
 

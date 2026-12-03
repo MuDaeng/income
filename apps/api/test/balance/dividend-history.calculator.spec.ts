@@ -11,6 +11,7 @@ import {
   Security,
   TaxFreeDividend,
 } from '@app/common';
+import { SecurityReader } from '../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
 import {
   DividendHistoryCalculator,
@@ -48,6 +49,7 @@ describe('DividendHistoryCalculator.calculate', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         DividendHistoryCalculator,
         PurchaseReader,
         ExchangeRateReader,

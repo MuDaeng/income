@@ -63,11 +63,7 @@ export class AdminService {
     if (searches.length === 0) {
       return [];
     }
-    const securities = await this.securityRepository.find({
-      select: { id: true, name: true },
-      where: { id: In(searches.map((search) => search.id)) },
-    });
-    const names = new Map(securities.map(({ id, name }) => [id, name]));
+    const names = await this.securityNamesOf(searches.map((search) => search.id));
     return searches.map((search) => ({
       securityId: search.id,
       name: names.get(search.id) ?? null,
@@ -97,11 +93,7 @@ export class AdminService {
     if (ranges.length === 0) {
       return [];
     }
-    const securities = await this.securityRepository.find({
-      select: { id: true, name: true },
-      where: { id: In([...new Set(ranges.map((range) => range.id))]) },
-    });
-    const names = new Map(securities.map(({ id, name }) => [id, name]));
+    const names = await this.securityNamesOf(ranges.map((range) => range.id));
     return ranges.map((range) =>
       toTaxFreeDividendItem(range, names.get(range.id) ?? null),
     );
@@ -151,6 +143,15 @@ export class AdminService {
     if (!affected) {
       throw new NotFoundException('비과세 배당 지정을 찾을 수 없습니다.');
     }
+  }
+
+  /** 종목 id → 이름 Map (SecuritySearch·TaxFreeDividend는 Security와 관계가 없어 따로 읽는다). 없는 종목은 빠진다 */
+  private async securityNamesOf(ids: string[]): Promise<Map<string, string>> {
+    const securities = await this.securityRepository.find({
+      select: { id: true, name: true },
+      where: { id: In([...new Set(ids)]) },
+    });
+    return new Map(securities.map(({ id, name }) => [id, name]));
   }
 }
 

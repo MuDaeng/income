@@ -56,3 +56,13 @@ export const SALE_DATE_BEFORE_PURCHASE_DATE_ERROR = {
   message: '매도일은 매수일과 같거나 이후여야 합니다.',
   path: ['saleDate'],
 };
+
+/** 요청 본문의 계좌 id (선택, 양의 정수). 생략하면 그 API가 정한 기본 계좌 */
+export const optionalAccountId = z.number().int().positive().optional();
+
+/** 쿼리 문자열의 계좌 id (선택, 양의 정수로 변환). 생략하면 모든 계좌 */
+export const optionalAccountIdQuery = z.coerce
+  .number()
+  .int()
+  .positive()
+  .optional();

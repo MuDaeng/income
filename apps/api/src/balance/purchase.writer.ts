@@ -143,10 +143,7 @@ export class PurchaseWriter {
       },
       order: { purchaseDate: 'DESC', sequence: 'DESC' },
     });
-    const held = sources.reduce(
-      (acc, source) => acc.plus(source.amount),
-      new Decimal(0),
-    );
+    const held = sumDecimals(sources.map((source) => source.amount));
     if (amount.gt(held)) {
       throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
     }
@@ -276,3 +273,4 @@ export class PurchaseWriter {
     );
   }
 }
+import { sumDecimals } from './money.js';

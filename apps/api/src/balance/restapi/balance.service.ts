@@ -23,6 +23,7 @@ import {
   truncateRate,
   UserBalance,
 } from '@app/common';
+import { SecurityReader } from '../../security/security.reader.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
@@ -117,6 +118,7 @@ export class BalanceService {
     private readonly userBalanceRepository: Repository<UserBalance>,
     @InjectRepository(Security)
     private readonly securityRepository: Repository<Security>,
+    private readonly securityReader: SecurityReader,
     private readonly securityRefresher: SecurityRefresher,
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
@@ -329,16 +331,8 @@ export class BalanceService {
         BUY_TYPES.includes(t.transactionType) ||
         SELL_TYPES.includes(t.transactionType),
     );
-    const isins = [
-      ...new Set(
-        trades.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
-      ),
-    ];
-    const securities = new Map(
-      (isins.length > 0
-        ? await this.securityRepository.findBy({ id: In(isins) })
-        : []
-      ).map((security) => [security.id, security]),
+    const securities = await this.securityMapOf(
+      trades.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
     );
     // 체결일 계산용 국내 거래일: 결제일 범위(+ 앞쪽 여유 14일)를 한 번만 읽는다
     const settlementDates = trades.map((t) => t.settlementDate).sort();
@@ -559,16 +553,8 @@ export class BalanceService {
       input.accountId,
     );
 
-    const isins = [
-      ...new Set(
-        input.transactionList.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
-      ),
-    ];
-    const securities = new Map(
-      (isins.length > 0
-        ? await this.securityRepository.findBy({ id: In(isins) })
-        : []
-      ).map((security) => [security.id, security]),
+    const securities = await this.securityMapOf(
+      input.transactionList.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
     );
 
     const skipped: KiwoomSkippedTransactionDto[] = [];
@@ -782,10 +768,7 @@ export class BalanceService {
     }
     // 보유 수량 요약: 매도하지 않은 매수분만 (계좌 필터가 있으면 그 계좌만)
     const unsold = purchases.filter((purchase) => purchase.saleDate === null);
-    const amount = unsold.reduce(
-      (acc, purchase) => acc.plus(purchase.amount),
-      new Decimal(0),
-    );
+    const amount = sumDecimals(unsold.map((purchase) => purchase.amount));
     return {
       security: { id, symbol, name, currency },
       amount: truncateByCurrency(amount, currency),
@@ -1067,6 +1050,12 @@ export class BalanceService {
         security.currency,
       );
     }
+  }
+
+  /** ISIN 목록의 종목을 id로 찾는 Map (증권사 거래내역 일괄 등록용) */
+  private async securityMapOf(isins: string[]): Promise<Map<string, Security>> {
+    const securities = await this.securityReader.findByIds(isins);
+    return new Map(securities.map((security) => [security.id, security]));
   }
 
   /** 사용자의 계좌를 id로 찾는 Map */

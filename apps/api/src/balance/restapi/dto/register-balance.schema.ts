@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SecurityCompany } from '@app/common';
 import {
   isSaleDateNotBeforePurchaseDate,
+  optionalAccountId,
   positiveDecimalString,
   SALE_DATE_BEFORE_PURCHASE_DATE_ERROR,
 } from './balance-fields.schema.js';
@@ -12,7 +13,7 @@ export const registerBalanceSchema = z
     /** 매수한 증권사 */
     securityCompany: z.enum(SecurityCompany),
     /** 매수한 내 계좌 id (GET /accounts). 생략하면 그 증권사의 첫 계좌, 없으면 일반 계좌를 새로 만든다 */
-    accountId: z.number().int().positive().optional(),
+    accountId: optionalAccountId,
     /** 'YYYY-MM-DD' */
     purchaseDate: z.iso.date(),
     /** 수량 */

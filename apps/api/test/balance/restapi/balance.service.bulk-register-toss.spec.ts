@@ -1,24 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { Between, In } from 'typeorm';
 import {
   Currency,
-  DailyExchangeRate,
-  DailySecurity,
-  PurchaseDateBalance,
-  Security,
-  User,
-  UserBalance,
 } from '@app/common';
-import { SecurityRefresher } from '../../../src/security/security.refresher.js';
-import { accountProviders } from '../account-providers.js';
+import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
-import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
-import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
-import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import type { TossTransactionRequest } from '../../../src/balance/restapi/dto/bulk-register-balance-toss.schema.js';
 
 // 단위 테스트에서는 트랜잭션 컨텍스트 없이 메서드만 실행
@@ -66,52 +53,18 @@ const usBuy = (
 const user = { id: 1, rules: [] };
 
 describe('BalanceService.bulkRegisterToss', () => {
-  const securityRepository = { findBy: vi.fn() };
-  const exchangeRateRepository = { findOne: vi.fn() };
-  const dailySecurityRepository = { findOne: vi.fn(), find: vi.fn() };
-  const userRepository = { findOne: vi.fn() };
-  const purchaseWriter = {
-    removeByAccount: vi.fn(),
-    append: vi.fn(),
-    sellLifo: vi.fn(),
-  };
+  const mocks = bulkRegisterMocks();
+  const { userRepository, securityRepository, exchangeRateRepository, dailySecurityRepository, purchaseWriter } = mocks;
   let service: BalanceService;
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    userRepository.findOne.mockResolvedValue({ id: 1 });
+    const moduleRef = await createBulkRegisterModule(mocks);
     purchaseWriter.removeByAccount.mockResolvedValue(5);
     securityRepository.findBy.mockResolvedValue([
       { id: KR_ISIN, currency: Currency.KRW },
       { id: US_ISIN, currency: Currency.USD },
     ]);
-    exchangeRateRepository.findOne.mockResolvedValue(null);
-    // 저장된 거래일 없음 → 평일 계산
-    dailySecurityRepository.find.mockResolvedValue([]);
-
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        BalanceService,
-        DailyPriceReader,
-        ExchangeRateReader,
-        PurchaseRateReader,
-        { provide: PurchaseWriter, useValue: purchaseWriter },
-        ...accountProviders(),
-        { provide: getRepositoryToken(PurchaseDateBalance), useValue: {} },
-        { provide: getRepositoryToken(UserBalance), useValue: {} },
-        { provide: getRepositoryToken(User), useValue: userRepository },
-        { provide: getRepositoryToken(Security), useValue: securityRepository },
-        { provide: SecurityRefresher, useValue: {} },
-        {
-          provide: getRepositoryToken(DailySecurity),
-          useValue: dailySecurityRepository,
-        },
-        {
-          provide: getRepositoryToken(DailyExchangeRate),
-          useValue: exchangeRateRepository,
-        },
-      ],
-    }).compile();
     service = moduleRef.get(BalanceService);
   });
 

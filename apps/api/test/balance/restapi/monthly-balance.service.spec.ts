@@ -8,6 +8,7 @@ import {
   PurchaseDateBalance,
   Security,
 } from '@app/common';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
@@ -83,6 +84,7 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     vi.useFakeTimers({ now: new Date('2026-11-14T03:00:00Z'), toFake: ['Date'] });
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         MonthlyBalanceService,
         PurchaseReader,
         DailyPriceReader,

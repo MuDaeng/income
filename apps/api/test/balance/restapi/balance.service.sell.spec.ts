@@ -11,6 +11,7 @@ import {
   User,
   UserBalance,
 } from '@app/common';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
 import { accountProviders } from '../account-providers.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
@@ -78,6 +79,7 @@ describe('BalanceService.sellBalance', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
+        SecurityReader,
         BalanceService,
         DailyPriceReader,
         ExchangeRateReader,

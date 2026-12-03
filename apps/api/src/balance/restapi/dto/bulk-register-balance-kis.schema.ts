@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
-  type LenientEnum,
   lenientEnum,
+  type LenientEnum,
+  optionalAccountId,
   unsignedDecimalString,
 } from './balance-fields.schema.js';
 
@@ -42,7 +43,7 @@ export const kisOrderExecutionSchema = z.object({
 
 export const bulkRegisterBalanceKisSchema = z.object({
   /** 등록할 내 한국투자증권 계좌 id (GET /accounts). 생략하면 첫 한국투자증권 계좌, 없으면 일반 계좌를 새로 만든다 */
-  accountId: z.number().int().positive().optional(),
+  accountId: optionalAccountId,
   /** trgetter 응답의 계좌번호. 저장하지 않으며 계좌는 accountId로 정한다 (응답 원소를 그대로 보낼 수 있게 받기만 함) */
   accountNo: z.string().optional(),
   /** 그 계좌의 주문체결내역 전체 */

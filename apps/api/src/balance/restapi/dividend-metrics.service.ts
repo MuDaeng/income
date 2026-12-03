@@ -9,13 +9,13 @@ import {
   type DailyExchangeRate,
   Dividend,
   DividendType,
-  isSupportedCurrency,
   type PurchaseDateBalance,
   Security,
   todayInSeoul,
   toKrw,
   truncateByCurrency,
 } from '@app/common';
+import { SecurityReader } from '../../security/security.reader.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
@@ -35,8 +35,7 @@ import type { DividendMetricsRequest } from './dto/dividend-metrics.schema.js';
 @Injectable()
 export class DividendMetricsService {
   constructor(
-    @InjectRepository(Security)
-    private readonly securityRepository: Repository<Security>,
+    private readonly securityReader: SecurityReader,
     @InjectRepository(Dividend)
     private readonly dividendRepository: Repository<Dividend>,
     private readonly purchaseReader: PurchaseReader,
@@ -75,12 +74,9 @@ export class DividendMetricsService {
       list.push(purchase);
       heldBySecurity.set(purchase.securityId, list);
     }
-    const ids = [...heldBySecurity.keys()];
-    const securities = ids.length
-      ? (await this.securityRepository.findBy({ id: In(ids) }))
-          .filter((s) => isSupportedCurrency(s.currency))
-          .sort((a, b) => a.id.localeCompare(b.id))
-      : [];
+    const securities = await this.securityReader.findSupportedByIds(
+      heldBySecurity.keys(),
+    );
 
     // 2. 온라인 갱신 (외부 API 한도 때문에 순서대로)
     for (const security of securities) {

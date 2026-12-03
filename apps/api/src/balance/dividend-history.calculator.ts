@@ -9,15 +9,14 @@ import {
   dateRangeFilter,
   Dividend,
   DividendType,
-  isSupportedCurrency,
   type PurchaseDateBalance,
-  Security,
   type TaxFreeDividend,
   todayInSeoul,
   toKrw,
   toUsd,
   truncateByCurrency,
 } from '@app/common';
+import { SecurityReader } from '../security/security.reader.js';
 import type { AuthUser } from '../auth/restapi/jwt.strategy.js';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../security/security.refresher.js';
@@ -40,8 +39,7 @@ import { PurchaseReader } from './purchase.reader.js';
 @Injectable()
 export class DividendHistoryCalculator {
   constructor(
-    @InjectRepository(Security)
-    private readonly securityRepository: Repository<Security>,
+    private readonly securityReader: SecurityReader,
     @InjectRepository(Dividend)
     private readonly dividendRepository: Repository<Dividend>,
     private readonly purchaseReader: PurchaseReader,
@@ -106,13 +104,11 @@ export class DividendHistoryCalculator {
         .map((account) => account.id),
     );
 
-    const securities = await this.securityRepository.findBy({
-      id: In(securityIds),
-    });
     const securityById = new Map(
-      securities
-        .filter((s) => isSupportedCurrency(s.currency))
-        .map((s) => [s.id, s]),
+      (await this.securityReader.findSupportedByIds(securityIds)).map((s) => [
+        s.id,
+        s,
+      ]),
     );
     // 외부 API 한도(KIS 호출 수 등) 때문에 종목마다 순서대로.
     // 전량 매도 후 오래된 종목은 새 배당·시세가 필요 없으니 저장분만 쓴다

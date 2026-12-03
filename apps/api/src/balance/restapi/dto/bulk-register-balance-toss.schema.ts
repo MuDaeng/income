@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
-  type LenientEnum,
   lenientEnum,
+  type LenientEnum,
+  optionalAccountId,
   unsignedDecimalString,
 } from './balance-fields.schema.js';
 
@@ -80,7 +81,7 @@ export const tossTransferKeySchema = z.object({
 
 export const bulkRegisterBalanceTossSchema = z.object({
   /** 등록할 내 Toss 계좌 id (GET /accounts). 생략하면 첫 Toss 계좌, 없으면 일반 계좌를 새로 만든다 */
-  accountId: z.number().int().positive().optional(),
+  accountId: optionalAccountId,
   /** Toss 거래내역 조회 응답의 `transactions` */
   transactionList: z.array(tossTransactionSchema).min(1),
   /**

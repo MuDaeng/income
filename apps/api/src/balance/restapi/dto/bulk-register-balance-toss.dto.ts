@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  BulkRegisterBalanceRequestDto,
+  BulkRegisterBalanceResultDto,
+} from './bulk-register-balance.dto.js';
+import {
   TOSS_ASSET_CLASSES,
   TOSS_CURRENCIES,
   TOSS_MARKET_COUNTRIES,
@@ -93,13 +97,7 @@ export class TossTransferKeyDto {
 }
 
 /** Toss 거래내역으로 잔고 일괄 등록 요청 */
-export class BulkRegisterBalanceTossDto {
-  @ApiProperty({
-    required: false,
-    description: '등록할 내 Toss 계좌 id (GET /accounts). 생략하면 첫 Toss 계좌, 없으면 일반 계좌를 새로 만든다',
-  })
-  accountId?: number;
-
+export class BulkRegisterBalanceTossDto extends BulkRegisterBalanceRequestDto {
   @ApiProperty({
     type: [TossTransferKeyDto],
     required: false,
@@ -136,19 +134,7 @@ export class TossLentTransferDto {
 }
 
 /** Toss 거래내역 일괄 등록 결과 */
-export class BulkRegisterBalanceTossResponse {
-  @ApiProperty({ description: '등록한 계좌 id' })
-  accountId: number;
-
-  @ApiProperty({ description: '삭제한 그 계좌의 기존 매수분(매도분 포함) 행 수' })
-  deletedCount: number;
-
-  @ApiProperty({ description: '등록한 BUY·SECURITIES_TRANSFER_IN 거래 수 (빌려주기 반환으로 전량 상쇄된 입고 제외)' })
-  boughtCount: number;
-
-  @ApiProperty({ description: '매도 처리한 SELL·실제 출고(confirmedTransfersOut) 거래 수' })
-  soldCount: number;
-
+export class BulkRegisterBalanceTossResponse extends BulkRegisterBalanceResultDto {
   @ApiProperty({ type: [TossSkippedTransactionDto], description: '건너뛴 매수·매도·입출고 거래' })
   skipped: TossSkippedTransactionDto[];
 

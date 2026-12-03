@@ -1,26 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { In, LessThanOrEqual } from 'typeorm';
 import {
   Currency,
-  DailyExchangeRate,
-  DailySecurity,
-  PurchaseDateBalance,
-  Security,
   SecurityCompany,
   SecurityMarket,
-  User,
-  UserBalance,
 } from '@app/common';
-import { SecurityRefresher } from '../../../src/security/security.refresher.js';
-import { accountProviders } from '../account-providers.js';
+import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
-import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
-import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
-import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { AccountWriter } from '../../../src/user/account.writer.js';
 import type { KiwoomTransactionRequest } from '../../../src/balance/restapi/dto/bulk-register-balance-kiwoom.schema.js';
 
@@ -76,44 +63,16 @@ const usBuy = (
 const user = { id: 1, rules: [] };
 
 describe('BalanceService.bulkRegisterKiwoom', () => {
-  const userRepository = { findOne: vi.fn() };
-  const securityRepository = { findBy: vi.fn() };
-  const exchangeRateRepository = { findOne: vi.fn() };
-  const purchaseWriter = {
-    removeByAccount: vi.fn(),
-    append: vi.fn(),
-    sellLifo: vi.fn(),
-  };
+  const mocks = bulkRegisterMocks();
+  const { userRepository, securityRepository, exchangeRateRepository, purchaseWriter } = mocks;
   let service: BalanceService;
   let accountWriter: AccountWriter;
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    userRepository.findOne.mockResolvedValue({ id: 1 });
+    const moduleRef = await createBulkRegisterModule(mocks);
     purchaseWriter.removeByAccount.mockResolvedValue(4);
     securityRepository.findBy.mockResolvedValue([SAMSUNG, BAC]);
-    exchangeRateRepository.findOne.mockResolvedValue(null);
-
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        BalanceService,
-        DailyPriceReader,
-        ExchangeRateReader,
-        PurchaseRateReader,
-        { provide: PurchaseWriter, useValue: purchaseWriter },
-        ...accountProviders(),
-        { provide: getRepositoryToken(PurchaseDateBalance), useValue: {} },
-        { provide: getRepositoryToken(UserBalance), useValue: {} },
-        { provide: getRepositoryToken(User), useValue: userRepository },
-        { provide: getRepositoryToken(Security), useValue: securityRepository },
-        { provide: getRepositoryToken(DailySecurity), useValue: {} },
-        {
-          provide: getRepositoryToken(DailyExchangeRate),
-          useValue: exchangeRateRepository,
-        },
-        { provide: SecurityRefresher, useValue: {} },
-      ],
-    }).compile();
     service = moduleRef.get(BalanceService);
     accountWriter = moduleRef.get(AccountWriter);
   });

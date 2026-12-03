@@ -1,12 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
-import { In, Repository } from 'typeorm';
 import {
   addDays,
   Currency,
   type DailyExchangeRate,
-  isSupportedCurrency,
   type PurchaseDateBalance,
   Security,
   todayInSeoul,
@@ -14,6 +11,7 @@ import {
   toUsd,
   truncateByCurrency,
 } from '@app/common';
+import { SecurityReader } from '../../security/security.reader.js';
 import { isHeldOn } from '../holding.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
@@ -35,8 +33,7 @@ import { returnRate } from '../return-rate.js';
 @Injectable()
 export class PeriodReturnService {
   constructor(
-    @InjectRepository(Security)
-    private readonly securityRepository: Repository<Security>,
+    private readonly securityReader: SecurityReader,
     private readonly purchaseReader: PurchaseReader,
     private readonly purchaseRateReader: PurchaseRateReader,
     private readonly dailyPriceReader: DailyPriceReader,
@@ -115,13 +112,10 @@ export class PeriodReturnService {
     }
 
     // 4. 대상 종목
-    const ids = [...new Set([...heldBySecurity.keys(), ...dividends.keys()])];
-    const securities = ids.length
-      ? await this.securityRepository.findBy({ id: In(ids) })
-      : [];
-    const targets = securities
-      .filter((s) => isSupportedCurrency(s.currency))
-      .sort((a, b) => a.id.localeCompare(b.id));
+    const targets = await this.securityReader.findSupportedByIds([
+      ...heldBySecurity.keys(),
+      ...dividends.keys(),
+    ]);
 
     const hasUsd = targets.some(
       (s) => s.currency === Currency.USD && heldBySecurity.has(s.id),

@@ -17,6 +17,7 @@ import { DividendFetcher } from './dividend.fetcher.js';
 import { DividendService } from './restapi/dividend.service.js';
 import { DividendController } from './restapi/dividend.controller.js';
 import { ExchangeRateReader } from './exchange-rate.reader.js';
+import { SecurityReader } from './security.reader.js';
 import { SecurityRefresher } from './security.refresher.js';
 import { SecurityController } from './restapi/security.controller.js';
 import { SecurityService } from './restapi/security.service.js';
@@ -55,12 +56,14 @@ import { TaxFreeDividendReader } from './tax-free-dividend.reader.js';
     DailyPriceReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
+    SecurityReader,
   ],
   exports: [
     SecurityRefresher,
     DailyPriceReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
+    SecurityReader,
   ],
 })
 export class SecurityModule {}
