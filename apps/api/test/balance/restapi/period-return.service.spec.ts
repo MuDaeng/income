@@ -205,65 +205,28 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       baseAmount: '7400000',
       evaluationAmount: '6000000',
       dividendAmount: '75000',
-      totalAmount: '6075000',
+      // 실제 원금 = 7,400,000 − 75,000 (재투자한 배당), 실제 수익금 = (6,000,000 − 7,400,000) + 75,000
+      principalAmount: '7325000',
       profit: '-1325000',
-      returnRate: '-17.90',
-      // 세후: 6,000,000 + 63,450 − 7,400,000
+      returnRate: '-18.08',
+      // 세후: 실제 원금 7,400,000 − 63,450, 실제 수익금 (6,000,000 − 7,400,000) + 63,450
       afterTaxDividendAmount: '63450',
-      afterTaxTotalAmount: '6063450',
+      afterTaxPrincipalAmount: '7336550',
       afterTaxProfit: '-1336550',
-      afterTaxReturnRate: '-18.06',
+      afterTaxReturnRate: '-18.21',
     });
     expect(result.total.total).toEqual({
       purchaseAmount: '9554000',
       baseAmount: '9554000',
       evaluationAmount: '8227500',
       dividendAmount: '82110',
-      totalAmount: '8309610',
+      principalAmount: '9471890',
       profit: '-1244390',
-      returnRate: '-13.02',
+      returnRate: '-13.13',
       afterTaxDividendAmount: '69479',
-      afterTaxTotalAmount: '8296979',
+      afterTaxPrincipalAmount: '9484521',
       afterTaxProfit: '-1257021',
-      afterTaxReturnRate: '-13.15',
-    });
-    // reinvested를 주지 않으면 재투자 기준 합계는 계산하지 않는다
-    expect(result.reinvested).toBeNull();
-  });
-
-  it('reinvested=true면 기간 세후 배당금을 재투자분으로 보고 순투입 원금 대비 수익률을 계산한다', async () => {
-    // 원금 100,000(25주) + 받은 세후 배당 8,000으로 2주 재투자 → 매입금액 108,000, 평가 27 × 4,000
-    purchaseDateBalanceRepository.find.mockResolvedValue([
-      purchase(KRW.id, '2026-01-02', '25.000000', '4000.000000'),
-      purchase(KRW.id, '2026-06-01', '2.000000', '4000.000000'),
-    ]);
-    dividendHistoryCalculator.calculate.mockResolvedValue({
-      months: [
-        {
-          items: [
-            { securityId: KRW.id, usdAmount: null, krwAmount: '9456', afterTaxUsdAmount: null, afterTaxKrwAmount: '8000' },
-          ],
-        },
-      ],
-    });
-
-    const result = await service.getPeriodReturn(
-      { id: 1, rules: [] },
-      { from: '2026-01-01', to: '2026-11-30', reinvested: true },
-    );
-
-    expect(result.reinvested).toEqual({
-      principalAmount: '100000',
-      reinvestedDividendAmount: '8000',
-      evaluationAmount: '108000',
-      profit: '8000',
-      returnRate: '8.00',
-    });
-    // 기존 세후 값: 수익금은 같고, 분모에 재투자분이 들어가 수익률만 낮다
-    expect(result.total.total).toMatchObject({
-      baseAmount: '108000',
-      afterTaxProfit: '8000',
-      afterTaxReturnRate: '7.40',
+      afterTaxReturnRate: '-13.25',
     });
   });
 
@@ -484,13 +447,14 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       baseAmount: '0',
       evaluationAmount: '0',
       dividendAmount: '0',
-      totalAmount: '0',
+      principalAmount: '0',
       profit: '0',
-      returnRate: '0.00',
+      // 실제 원금 0 → 수익률 없음
+      returnRate: null,
       afterTaxDividendAmount: '0',
-      afterTaxTotalAmount: '0',
+      afterTaxPrincipalAmount: '0',
       afterTaxProfit: '0',
-      afterTaxReturnRate: '0.00',
+      afterTaxReturnRate: null,
     });
     expect(result.exchangeRate).toBeNull();
   });

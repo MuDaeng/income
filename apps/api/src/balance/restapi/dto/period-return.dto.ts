@@ -1,6 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Currency } from '@app/common';
-import { ReinvestedReturnDto } from './reinvested-return.dto.js';
 
 /**
  * 기간 총수익률 응답 DTO. 금액·수량은 decimal 문자열.
@@ -136,42 +135,42 @@ export class TotalReturnItemDto {
   @ApiProperty({ description: '원금 (원화)' })
   purchaseAmount: string;
 
-  @ApiProperty({ description: '기준금액 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금' })
+  @ApiProperty({ description: '기준금액 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금. 배당을 재투자한 매수분도 들어 있음' })
   baseAmount: string;
 
   @ApiProperty({ description: '평가금액 (원화)' })
   evaluationAmount: string;
 
-  @ApiProperty({ description: '배당금 합계 (원화)' })
+  @ApiProperty({ description: '배당금 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 배당금 (원화)' })
-  totalAmount: string;
+  @ApiProperty({ description: '실제 원금 = 기준금액 − 배당금 (배당은 전액 재투자해 기준금액에 들어 있으므로 뺌)' })
+  principalAmount: string;
 
-  @ApiProperty({ description: '기간 수익금 = 평가금액 + 배당금 − 기준금액' })
+  @ApiProperty({ description: '실제 수익금 = (평가금액 − 기준금액) + 배당금' })
   profit: string;
 
-  @ApiProperty({ description: '기준금액 대비 수익률(%)' })
-  returnRate: string;
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  returnRate: string | null;
 
-  @ApiProperty({ description: '세후 배당금 합계 (원화)' })
+  @ApiProperty({ description: '세후 배당금 (원화)' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 세후 배당금 (원화)' })
-  afterTaxTotalAmount: string;
+  @ApiProperty({ description: '세후 실제 원금 = 기준금액 − 세후 배당금' })
+  afterTaxPrincipalAmount: string;
 
-  @ApiProperty({ description: '세후 수익금 = 평가금액 + 세후 배당금 − 기준금액' })
+  @ApiProperty({ description: '세후 실제 수익금 = (평가금액 − 기준금액) + 세후 배당금' })
   afterTaxProfit: string;
 
-  @ApiProperty({ description: '세후 수익률(%)' })
-  afterTaxReturnRate: string;
+  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
+  afterTaxReturnRate: string | null;
 }
 
 export class TotalReturnSummaryDto {
   @ApiProperty({ description: '원금 합계 (원화)' })
   purchaseAmount: string;
 
-  @ApiProperty({ description: '기준금액 합계 (원화)' })
+  @ApiProperty({ description: '기준금액 합계 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금. 배당을 재투자한 매수분도 들어 있음' })
   baseAmount: string;
 
   @ApiProperty({ description: '평가금액 합계 (원화)' })
@@ -180,26 +179,26 @@ export class TotalReturnSummaryDto {
   @ApiProperty({ description: '배당금 합계 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 배당금 합계 (원화)' })
-  totalAmount: string;
+  @ApiProperty({ description: '실제 원금 합계 = 기준금액 − 배당금 (배당은 전액 재투자해 기준금액에 들어 있으므로 뺌)' })
+  principalAmount: string;
 
-  @ApiProperty({ description: '기간 수익금 합계 = 평가금액 + 배당금 − 기준금액' })
+  @ApiProperty({ description: '실제 수익금 합계 = (평가금액 − 기준금액) + 배당금' })
   profit: string;
 
-  @ApiProperty({ description: '기준금액 대비 수익률(%)' })
-  returnRate: string;
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  returnRate: string | null;
 
   @ApiProperty({ description: '세후 배당금 합계 (원화)' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 세후 배당금 합계 (원화)' })
-  afterTaxTotalAmount: string;
+  @ApiProperty({ description: '세후 실제 원금 합계 = 기준금액 − 세후 배당금' })
+  afterTaxPrincipalAmount: string;
 
-  @ApiProperty({ description: '세후 수익금 합계' })
+  @ApiProperty({ description: '세후 실제 수익금 합계 = (평가금액 − 기준금액) + 세후 배당금' })
   afterTaxProfit: string;
 
-  @ApiProperty({ description: '세후 수익률(%)' })
-  afterTaxReturnRate: string;
+  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
+  afterTaxReturnRate: string | null;
 }
 
 export class TotalReturnSectionDto {
@@ -235,14 +234,6 @@ export class PeriodReturnResponse {
   @ApiProperty({ type: DividendSumSectionDto, description: '기간 배당금 정보' })
   dividend: DividendSumSectionDto;
 
-  @ApiProperty({ type: TotalReturnSectionDto, description: '평가금액 + 배당금 총합 정보' })
+  @ApiProperty({ type: TotalReturnSectionDto, description: '실제 수익 정보 (배당 전액 재투자 기준: 기준금액에서 배당금을 뺀 실제 원금 대비)' })
   total: TotalReturnSectionDto;
-
-  @ApiProperty({
-    type: ReinvestedReturnDto,
-    nullable: true,
-    description:
-      '배당 전액 재투자 기준 합계 (reinvested=true일 때, 아니면 null). 기간 세후 배당금을 기준금액 합계에서 빼 순투입 원금을 구한다. 종목별 값은 없음 (배당이 어느 종목에 재투자됐는지 모름)',
-  })
-  reinvested: ReinvestedReturnDto | null;
 }

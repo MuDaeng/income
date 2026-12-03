@@ -25,10 +25,11 @@ import type {
   MonthlyBalanceItemDto,
   MonthlyBalanceMonthDto,
   MonthlyBalanceResponse,
+  MonthlyBalanceTotalDto,
 } from './dto/monthly-balance.dto.js';
 import type { MonthlyBalanceRequest } from './dto/monthly-balance.schema.js';
 import { PurchaseReader } from '../purchase.reader.js';
-import { reinvestedReturn } from '../return-rate.js';
+import { realReturn } from '../return-rate.js';
 
 /** 날짜 오름차순 행 목록에서 date(포함) 이전 가장 최근 행을 찾기 위한 최소 형태 */
 interface Dated {
@@ -46,7 +47,8 @@ export class MonthlyBalanceService {
   ) {}
 
   /**
-   * 월말별 원금·평가금액·평가금액+누적배당금. 기준일 = 그 달 말일 (이번 달이면 오늘, Asia/Seoul).
+   * 월말별 원금·평가금액·누적배당금과 실제 수익(배당 전액 재투자 기준, realReturn:
+   * 실제 원금 = 원금 − 누적배당금, 실제 수익금 = (평가금액 − 원금) + 누적배당금, 실제 수익률 = 실제 수익금 / 실제 원금). 기준일 = 그 달 말일 (이번 달이면 오늘, Asia/Seoul).
    * accountId를 주면 그 계좌 매수분만으로 원금·평가·배당을 계산, 없으면 전체 계좌.
    * - 보유분: 매수일 <= 기준일, 미매도 또는 매도일 > 기준일. 원금은 USD면 저장된 구매 환율, 없으면 매수일(이전 최근) 환율로 환산
    * - 평가금액: 기준일(이전 최근) 종가 × 수량, USD는 기준일(이전 최근) 환율로 환산
@@ -54,13 +56,12 @@ export class MonthlyBalanceService {
    * - 누적배당금: 처음부터 기준일까지 지급된 배당금(DividendHistoryCalculator, 원화 환산 없는 건 제외)
    * - 종목: 기준일 보유 종목 ∪ 기준일까지 배당을 받은 종목. 합계는 종목별 값(버림 후)을 더한다
    * 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
-   * reinvested=true면 달마다 배당 전액 재투자 기준 합계도 계산한다: 순투입 원금 = 원금 합계 − 기준일까지 세후 배당금 누계.
    */
   async getMonthlyBalance(
     authUser: AuthUser,
     input: MonthlyBalanceRequest,
   ): Promise<MonthlyBalanceResponse> {
-    const { from, to, accountId, reinvested } = input;
+    const { from, to, accountId } = input;
     const today = todayInSeoul();
     const months = monthsBetween(from, to).map((month) => {
       const end = lastDayOfMonth(`${month}-01`);
@@ -147,27 +148,7 @@ export class MonthlyBalanceService {
           }),
         );
       }
-      const total = sumItems(items);
-      return {
-        month,
-        date,
-        total,
-        reinvested: reinvested
-          ? reinvestedReturn(
-              total.purchaseAmount,
-              total.evaluationAmount,
-              sumDecimals(
-                dividends
-                  .filter(
-                    (d) =>
-                      d.paymentDate <= date && securityById.has(d.securityId),
-                  )
-                  .map((d) => d.afterTaxKrwAmount),
-              ),
-            )
-          : null,
-        items,
-      };
+      return { month, date, total: sumItems(items), items };
     });
 
     return { from, to, months: result };
@@ -213,6 +194,7 @@ export class MonthlyBalanceService {
       }
     }
 
+    const purchaseAmount = toKrw(krwCost);
     const evaluationAmount = toKrw(krwEvaluation);
     const dividendAmount = toKrw(sumDecimals(paidKrw));
     return {
@@ -220,10 +202,10 @@ export class MonthlyBalanceService {
       name: security.name,
       currency,
       quantity: truncateByCurrency(quantity, currency),
-      purchaseAmount: toKrw(krwCost),
+      purchaseAmount,
       evaluationAmount,
       dividendAmount,
-      totalAmount: toKrw(new Decimal(evaluationAmount).plus(dividendAmount)),
+      ...realReturn(purchaseAmount, evaluationAmount, dividendAmount),
     };
   }
 }
@@ -232,10 +214,14 @@ export class MonthlyBalanceService {
 const latestOnOrBefore = <T extends Dated>(list: T[], date: string): T | null =>
   list[lastIndexOnOrBefore(list, date, (row) => row.date)] ?? null;
 
-
-const sumItems = (items: MonthlyBalanceItemDto[]) => ({
-  purchaseAmount: toKrw(sumDecimals(items.map((i) => i.purchaseAmount))),
-  evaluationAmount: toKrw(sumDecimals(items.map((i) => i.evaluationAmount))),
-  dividendAmount: toKrw(sumDecimals(items.map((i) => i.dividendAmount))),
-  totalAmount: toKrw(sumDecimals(items.map((i) => i.totalAmount))),
-});
+const sumItems = (items: MonthlyBalanceItemDto[]): MonthlyBalanceTotalDto => {
+  const purchaseAmount = toKrw(sumDecimals(items.map((i) => i.purchaseAmount)));
+  const evaluationAmount = toKrw(sumDecimals(items.map((i) => i.evaluationAmount)));
+  const dividendAmount = toKrw(sumDecimals(items.map((i) => i.dividendAmount)));
+  return {
+    purchaseAmount,
+    evaluationAmount,
+    dividendAmount,
+    ...realReturn(purchaseAmount, evaluationAmount, dividendAmount),
+  };
+};

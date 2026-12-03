@@ -123,7 +123,7 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     vi.useRealTimers();
   });
 
-  it('월말(이번 달은 오늘) 기준 종목별·합계 원금, 평가금액, 평가금액+누적배당금', async () => {
+  it('월말(이번 달은 오늘) 기준 종목별·합계 원금, 평가금액, 누적배당금, 실제 원금·수익금·수익률', async () => {
     const result = await service.getMonthlyBalance(
       { id: 1, rules: [] },
       { from: '2026-09', to: '2026-11' },
@@ -148,92 +148,59 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(sep.items).toEqual([
       {
         securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '2',
-        purchaseAmount: '100000', evaluationAmount: '120000', dividendAmount: '0', totalAmount: '120000',
+        purchaseAmount: '100000', evaluationAmount: '120000', dividendAmount: '0',
+        principalAmount: '100000', profit: '20000', returnRate: '20.00',
       },
       {
         securityId: KRW.id, name: KRW.name, currency: Currency.KRW, quantity: '10',
-        purchaseAmount: '10000', evaluationAmount: '11000', dividendAmount: '500', totalAmount: '11500',
+        purchaseAmount: '10000', evaluationAmount: '11000', dividendAmount: '500',
+        // 실제 원금 = 10,000 − 500, 실제 수익금 = (11,000 − 10,000) + 500
+        principalAmount: '9500', profit: '1500', returnRate: '15.78',
       },
       {
         securityId: USD.id, name: USD.name, currency: Currency.USD, quantity: '2.000000',
-        purchaseAmount: '265000', evaluationAmount: '303600', dividendAmount: '0', totalAmount: '303600',
+        purchaseAmount: '265000', evaluationAmount: '303600', dividendAmount: '0',
+        principalAmount: '265000', profit: '38600', returnRate: '14.56',
       },
     ]);
     expect(sep.total).toEqual({
       purchaseAmount: '375000',
       evaluationAmount: '434600',
       dividendAmount: '500',
-      totalAmount: '435100',
+      principalAmount: '374500',
+      profit: '60100',
+      returnRate: '16.04',
     });
 
     // 10월: 삼성전자 매도(배당 아직 없음) → 빠짐, 리츠 추가 매수 반영
     expect(oct.items.map((i) => i.securityId)).toEqual([KRW.id, USD.id]);
     expect(oct.items[0]).toMatchObject({
-      quantity: '15', purchaseAmount: '16000', evaluationAmount: '19500', dividendAmount: '800', totalAmount: '20300',
+      quantity: '15', purchaseAmount: '16000', evaluationAmount: '19500', dividendAmount: '800', principalAmount: '15200', profit: '4300', returnRate: '28.28',
     });
     expect(oct.items[1]).toMatchObject({ purchaseAmount: '265000', evaluationAmount: '336000' });
     expect(oct.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '355500',
       dividendAmount: '800',
-      totalAmount: '356300',
+      principalAmount: '280200',
+      profit: '75300',
+      returnRate: '26.87',
     });
 
     // 11월(오늘 기준): 삼성전자는 수량 0이지만 매도 후 받은 배당으로 다시 나타남
     expect(nov.items.find((i) => i.securityId === SOLD.id)).toEqual({
       securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '0',
-      purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '1000', totalAmount: '1000',
+      purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '1000',
+      // 매도 후 배당만 남으면 실제 원금이 음수 → 수익률 없음
+      principalAmount: '-1000', profit: '1000', returnRate: null,
     });
     expect(nov.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '390200',
       dividendAmount: '1800',
-      totalAmount: '392000',
-    });
-    // reinvested를 주지 않으면 null
-    expect(nov.reinvested).toBeNull();
-  });
-
-  it('reinvested=true면 달마다 원금 합계에서 기준일까지 받은 세후 배당금 누계를 빼 순투입 원금 대비 수익을 계산', async () => {
-    const afterTax = (securityId: string, paymentDate: string, krwAmount: string | null, afterTaxKrwAmount: string | null) => ({
-      ...dividend(securityId, paymentDate, krwAmount),
-      afterTaxKrwAmount,
-    });
-    dividendHistoryCalculator.calculate.mockResolvedValue({
-      months: [
-        { items: [afterTax(KRW.id, '2025-12-20', '500', '423')] },
-        { items: [afterTax(KRW.id, '2026-10-10', '300', '254')] },
-        {
-          items: [
-            afterTax(SOLD.id, '2026-11-05', '1000', '846'),
-            // 원화 환산이 없는 배당은 제외
-            afterTax(USD.id, '2026-11-10', null, null),
-          ],
-        },
-      ],
-    });
-
-    const result = await service.getMonthlyBalance(
-      { id: 1, rules: [] },
-      { from: '2026-09', to: '2026-11', reinvested: true },
-    );
-
-    const [sep, , nov] = result.months;
-    // 9월: 원금 375,000 − 세후 배당 423, 평가 434,600
-    expect(sep.reinvested).toEqual({
-      principalAmount: '374577',
-      reinvestedDividendAmount: '423',
-      evaluationAmount: '434600',
-      profit: '60023',
-      returnRate: '16.02',
-    });
-    // 11월: 원금 281,000 − 세후 배당 누계 423 + 254 + 846
-    expect(nov.reinvested).toEqual({
-      principalAmount: '279477',
-      reinvestedDividendAmount: '1523',
-      evaluationAmount: '390200',
-      profit: '110723',
-      returnRate: '39.61',
+      principalAmount: '279200',
+      profit: '111000',
+      returnRate: '39.75',
     });
   });
 
@@ -292,12 +259,18 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(securityRepository.findBy).not.toHaveBeenCalled();
     expect(result.months).toEqual([
       {
-        month: '2026-10', date: '2026-10-31', items: [], reinvested: null,
-        total: { purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', totalAmount: '0' },
+        month: '2026-10', date: '2026-10-31', items: [],
+        total: {
+          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0',
+          principalAmount: '0', profit: '0', returnRate: null,
+        },
       },
       {
-        month: '2026-11', date: '2026-11-14', items: [], reinvested: null,
-        total: { purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', totalAmount: '0' },
+        month: '2026-11', date: '2026-11-14', items: [],
+        total: {
+          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0',
+          principalAmount: '0', profit: '0', returnRate: null,
+        },
       },
     ]);
   });

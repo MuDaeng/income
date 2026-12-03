@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ReinvestedReturnDto } from './reinvested-return.dto.js';
 import { Currency } from '@app/common';
 
 /** 월말별 잔고 응답 DTO. 금액은 원화 정수 decimal 문자열 */
@@ -25,8 +24,14 @@ export class MonthlyBalanceItemDto {
   @ApiProperty({ description: '누적배당금 (원화) = 처음부터 기준일까지 지급된 배당금 합계' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 누적배당금 (원화)' })
-  totalAmount: string;
+  @ApiProperty({ description: '실제 원금 (원화) = 원금 − 누적배당금 (배당은 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  principalAmount: string;
+
+  @ApiProperty({ description: '실제 수익금 (원화) = (평가금액 − 원금) + 누적배당금' })
+  profit: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  returnRate: string | null;
 }
 
 export class MonthlyBalanceTotalDto {
@@ -39,8 +44,14 @@ export class MonthlyBalanceTotalDto {
   @ApiProperty({ description: '누적배당금 합계 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '평가금액 + 누적배당금 합계 (원화)' })
-  totalAmount: string;
+  @ApiProperty({ description: '실제 원금 합계 (원화) = 원금 − 누적배당금 (배당은 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  principalAmount: string;
+
+  @ApiProperty({ description: '실제 수익금 합계 (원화) = (평가금액 − 원금) + 누적배당금' })
+  profit: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  returnRate: string | null;
 }
 
 export class MonthlyBalanceMonthDto {
@@ -52,14 +63,6 @@ export class MonthlyBalanceMonthDto {
 
   @ApiProperty({ type: MonthlyBalanceTotalDto, description: '월 합계 (종목별 값을 더함)' })
   total: MonthlyBalanceTotalDto;
-
-  @ApiProperty({
-    type: ReinvestedReturnDto,
-    nullable: true,
-    description:
-      '배당 전액 재투자 기준 합계 (reinvested=true일 때, 아니면 null). 기준일까지 받은 세후 배당금 누계를 원금 합계에서 빼 순투입 원금을 구한다',
-  })
-  reinvested: ReinvestedReturnDto | null;
 
   @ApiProperty({
     type: [MonthlyBalanceItemDto],

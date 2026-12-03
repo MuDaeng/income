@@ -28,7 +28,7 @@ import type {
 import type { PeriodReturnRequest } from './dto/period-return.schema.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
 import { PurchaseReader } from '../purchase.reader.js';
-import { reinvestedReturn, returnRate } from '../return-rate.js';
+import { realReturn, returnRate } from '../return-rate.js';
 
 @Injectable()
 export class PeriodReturnService {
@@ -51,18 +51,19 @@ export class PeriodReturnService {
    *    - KRW 종가는 krwPriceDate()까지만 본다(15:30 전이면 오늘 시세 대신 전날 종가)
    *    - USD 종가는 하루 전 날짜까지 본다(시세는 미국 거래일 날짜로 저장되고 한국 다음 날 새벽에 마감)
    * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산
-   * 4. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목. 총합 = 평가금액 + 배당금, 기준금액 대비 수익금·수익률
+   * 4. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목. 실제 수익(배당 전액 재투자 기준, realReturn):
+   *    실제 원금 = 기준금액 − 배당금, 실제 수익금 = (평가금액 − 기준금액) + 배당금, 실제 수익률 = 실제 수익금 / 실제 원금.
+   *    세후도 같은 식에 세후 배당금을 쓴다
    * 합계는 응답에 보이는 종목별 값(버림 후)을 더한다.
    * accountId를 주면 그 계좌 매수분만으로 원금·평가·배당을 계산, 없으면 전체 계좌.
    * from을 생략하면 처음부터(모든 매수분의 기준금액 = 원금, 배당은 처음부터), to를 생략하면 오늘(Asia/Seoul).
    * 응답의 from·to는 실제 적용한 값 (from 생략이면 null).
-   * reinvested=true면 배당 전액 재투자 기준 합계도 계산한다: 순투입 원금 = 기준금액 합계 − 기간 세후 배당금 (reinvestedReturn).
    */
   async getPeriodReturn(
     authUser: AuthUser,
     input: PeriodReturnRequest,
   ): Promise<PeriodReturnResponse> {
-    const { accountId, reinvested } = input;
+    const { accountId } = input;
     const from = input.from ?? null;
     const to = input.to ?? todayInSeoul();
 
@@ -176,27 +177,20 @@ export class PeriodReturnService {
     });
 
     const totalItems: TotalReturnItemDto[] = evaluationItems.map((e, i) => {
-      const dividendAmount = dividendItems[i].krwAmount;
-      const totalAmount = new Decimal(e.krwEvaluationAmount).plus(dividendAmount);
-      const afterTaxDividendAmount = dividendItems[i].afterTaxKrwAmount;
-      const afterTaxTotalAmount = new Decimal(e.krwEvaluationAmount).plus(
-        afterTaxDividendAmount,
-      );
-      const base = e.krwBaseAmount;
+      const { krwAmount: dividendAmount, afterTaxKrwAmount: afterTaxDividendAmount } =
+        dividendItems[i];
       return {
         securityId: e.securityId,
         name: e.name,
-        purchaseAmount: e.krwPurchaseAmount,
-        baseAmount: base,
-        evaluationAmount: e.krwEvaluationAmount,
-        dividendAmount,
-        totalAmount: toKrw(totalAmount),
-        profit: toKrw(totalAmount.minus(base)),
-        returnRate: returnRate(base, totalAmount),
-        afterTaxDividendAmount,
-        afterTaxTotalAmount: toKrw(afterTaxTotalAmount),
-        afterTaxProfit: toKrw(afterTaxTotalAmount.minus(base)),
-        afterTaxReturnRate: returnRate(base, afterTaxTotalAmount),
+        ...realReturnFields(
+          {
+            purchaseAmount: e.krwPurchaseAmount,
+            baseAmount: e.krwBaseAmount,
+            evaluationAmount: e.krwEvaluationAmount,
+          },
+          dividendAmount,
+          afterTaxDividendAmount,
+        ),
       };
     });
 
@@ -205,11 +199,9 @@ export class PeriodReturnService {
     const baseSum = sumDecimals(evaluationItems.map((e) => e.krwBaseAmount));
     const evaluationSum = sumDecimals(evaluationItems.map((e) => e.krwEvaluationAmount));
     const dividendKrwSum = sumDecimals(dividendItems.map((d) => d.krwAmount));
-    const totalSum = evaluationSum.plus(dividendKrwSum);
     const afterTaxDividendKrwSum = sumDecimals(
       dividendItems.map((d) => d.afterTaxKrwAmount),
     );
-    const afterTaxTotalSum = evaluationSum.plus(afterTaxDividendKrwSum);
 
     return {
       from,
@@ -243,23 +235,16 @@ export class PeriodReturnService {
       },
       total: {
         items: totalItems,
-        total: {
-          purchaseAmount: toKrw(purchaseSum),
-          baseAmount: toKrw(baseSum),
-          evaluationAmount: toKrw(evaluationSum),
-          dividendAmount: toKrw(dividendKrwSum),
-          totalAmount: toKrw(totalSum),
-          profit: toKrw(totalSum.minus(baseSum)),
-          returnRate: returnRate(baseSum, totalSum),
-          afterTaxDividendAmount: toKrw(afterTaxDividendKrwSum),
-          afterTaxTotalAmount: toKrw(afterTaxTotalSum),
-          afterTaxProfit: toKrw(afterTaxTotalSum.minus(baseSum)),
-          afterTaxReturnRate: returnRate(baseSum, afterTaxTotalSum),
-        },
+        total: realReturnFields(
+          {
+            purchaseAmount: toKrw(purchaseSum),
+            baseAmount: toKrw(baseSum),
+            evaluationAmount: toKrw(evaluationSum),
+          },
+          toKrw(dividendKrwSum),
+          toKrw(afterTaxDividendKrwSum),
+        ),
       },
-      reinvested: reinvested
-        ? reinvestedReturn(baseSum, evaluationSum, afterTaxDividendKrwSum)
-        : null,
     };
   }
 
@@ -399,3 +384,28 @@ const boughtBefore = (
   purchase: Pick<PurchaseDateBalance, 'purchaseDate'>,
   from: string | null,
 ): boolean => from !== null && purchase.purchaseDate < from;
+
+/** 실제 수익 항목: 원금·기준금액·평가금액 + 세전/세후 배당금으로 실제 원금·수익금·수익률 (realReturn) */
+const realReturnFields = (
+  amounts: { purchaseAmount: string; baseAmount: string; evaluationAmount: string },
+  dividendAmount: string,
+  afterTaxDividendAmount: string,
+): Omit<TotalReturnItemDto, 'securityId' | 'name'> => {
+  const real = realReturn(amounts.baseAmount, amounts.evaluationAmount, dividendAmount);
+  const afterTax = realReturn(
+    amounts.baseAmount,
+    amounts.evaluationAmount,
+    afterTaxDividendAmount,
+  );
+  return {
+    ...amounts,
+    dividendAmount,
+    principalAmount: real.principalAmount,
+    profit: real.profit,
+    returnRate: real.returnRate,
+    afterTaxDividendAmount,
+    afterTaxPrincipalAmount: afterTax.principalAmount,
+    afterTaxProfit: afterTax.profit,
+    afterTaxReturnRate: afterTax.returnRate,
+  };
+};
