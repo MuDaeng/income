@@ -16,6 +16,16 @@ describe('periodReturnSchema', () => {
     expect(result.error?.issues[0].path).toEqual(['accountId']);
   });
 
+  it('reinvested는 선택 boolean 문자열이고, 그 밖의 값은 reinvested 오류', () => {
+    expect(periodReturnSchema.parse({ reinvested: 'true' }).reinvested).toBe(true);
+    expect(periodReturnSchema.parse({ reinvested: 'false' }).reinvested).toBe(false);
+    expect(periodReturnSchema.parse({}).reinvested).toBeUndefined();
+
+    const result = periodReturnSchema.safeParse({ reinvested: 'maybe' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(['reinvested']);
+  });
+
   it('시작일·종료일은 둘 다 선택이다 (from 생략 = 처음부터, to 생략 = 오늘)', () => {
     expect(periodReturnSchema.safeParse({}).success).toBe(true);
     expect(periodReturnSchema.safeParse({ from: '2026-01-01' }).success).toBe(true);

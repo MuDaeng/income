@@ -28,6 +28,7 @@ import type {
 } from './dto/monthly-balance.dto.js';
 import type { MonthlyBalanceRequest } from './dto/monthly-balance.schema.js';
 import { PurchaseReader } from '../purchase.reader.js';
+import { reinvestedReturn } from '../return-rate.js';
 
 /** 날짜 오름차순 행 목록에서 date(포함) 이전 가장 최근 행을 찾기 위한 최소 형태 */
 interface Dated {
@@ -53,12 +54,13 @@ export class MonthlyBalanceService {
    * - 누적배당금: 처음부터 기준일까지 지급된 배당금(DividendHistoryCalculator, 원화 환산 없는 건 제외)
    * - 종목: 기준일 보유 종목 ∪ 기준일까지 배당을 받은 종목. 합계는 종목별 값(버림 후)을 더한다
    * 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
+   * reinvested=true면 달마다 배당 전액 재투자 기준 합계도 계산한다: 순투입 원금 = 원금 합계 − 기준일까지 세후 배당금 누계.
    */
   async getMonthlyBalance(
     authUser: AuthUser,
     input: MonthlyBalanceRequest,
   ): Promise<MonthlyBalanceResponse> {
-    const { from, to, accountId } = input;
+    const { from, to, accountId, reinvested } = input;
     const today = todayInSeoul();
     const months = monthsBetween(from, to).map((month) => {
       const end = lastDayOfMonth(`${month}-01`);
@@ -145,7 +147,27 @@ export class MonthlyBalanceService {
           }),
         );
       }
-      return { month, date, total: sumItems(items), items };
+      const total = sumItems(items);
+      return {
+        month,
+        date,
+        total,
+        reinvested: reinvested
+          ? reinvestedReturn(
+              total.purchaseAmount,
+              total.evaluationAmount,
+              sumDecimals(
+                dividends
+                  .filter(
+                    (d) =>
+                      d.paymentDate <= date && securityById.has(d.securityId),
+                  )
+                  .map((d) => d.afterTaxKrwAmount),
+              ),
+            )
+          : null,
+        items,
+      };
     });
 
     return { from, to, months: result };

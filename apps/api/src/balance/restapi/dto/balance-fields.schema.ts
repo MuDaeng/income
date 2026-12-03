@@ -66,3 +66,6 @@ export const optionalAccountIdQuery = z.coerce
   .int()
   .positive()
   .optional();
+
+/** 쿼리 문자열의 선택 boolean ('true'·'false'·'1'·'0'·'yes'·'no' 등). 생략하면 undefined */
+export const optionalBooleanQuery = z.stringbool().optional();

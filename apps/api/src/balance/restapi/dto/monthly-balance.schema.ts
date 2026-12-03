@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { optionalAccountIdQuery } from './balance-fields.schema.js';
+import {
+  optionalAccountIdQuery,
+  optionalBooleanQuery,
+} from './balance-fields.schema.js';
 import { monthCount, todayInSeoul } from '@app/common';
 
 const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -21,6 +24,8 @@ export const monthlyBalanceSchema = z
     to: yearMonth,
     /** 계좌 id (GET /accounts). 생략하면 전체 계좌 */
     accountId: optionalAccountIdQuery,
+    /** true면 달마다 배당 전액 재투자 기준 수익(reinvested)도 계산. 생략하면 null */
+    reinvested: optionalBooleanQuery,
   })
   // 'YYYY-MM'은 문자열 비교가 날짜 순서와 같음. 형식이 틀린 값은 필드 검증이 잡으므로 건너뜀
   .refine(({ from, to }) => !valid(from) || !valid(to) || from <= to, {

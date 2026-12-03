@@ -14,6 +14,7 @@ describe('monthlyBalanceSchema', () => {
     ['이번 달까지', { from: '2025-01', to: '2026-11' }],
     ['최대 120개월', { from: '2016-12', to: '2026-11' }],
     ['계좌 지정', { from: '2026-01', to: '2026-11', accountId: '1' }],
+    ['재투자 기준', { from: '2026-01', to: '2026-11', reinvested: 'true' }],
   ])('%s은 통과', (_, input) => {
     expect(monthlyBalanceSchema.safeParse(input).success).toBe(true);
   });
@@ -27,6 +28,7 @@ describe('monthlyBalanceSchema', () => {
     ['미래 달', { from: '2026-11', to: '2026-12' }],
     ['120개월 초과', { from: '2016-11', to: '2026-11' }],
     ['0번 계좌', { from: '2026-01', to: '2026-11', accountId: '0' }],
+    ['reinvested가 boolean 아님', { from: '2026-01', to: '2026-11', reinvested: 'maybe' }],
   ])('%s은 실패', (_, input) => {
     expect(monthlyBalanceSchema.safeParse(input).success).toBe(false);
   });

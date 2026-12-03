@@ -190,6 +190,51 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
       dividendAmount: '1800',
       totalAmount: '392000',
     });
+    // reinvested를 주지 않으면 null
+    expect(nov.reinvested).toBeNull();
+  });
+
+  it('reinvested=true면 달마다 원금 합계에서 기준일까지 받은 세후 배당금 누계를 빼 순투입 원금 대비 수익을 계산', async () => {
+    const afterTax = (securityId: string, paymentDate: string, krwAmount: string | null, afterTaxKrwAmount: string | null) => ({
+      ...dividend(securityId, paymentDate, krwAmount),
+      afterTaxKrwAmount,
+    });
+    dividendHistoryCalculator.calculate.mockResolvedValue({
+      months: [
+        { items: [afterTax(KRW.id, '2025-12-20', '500', '423')] },
+        { items: [afterTax(KRW.id, '2026-10-10', '300', '254')] },
+        {
+          items: [
+            afterTax(SOLD.id, '2026-11-05', '1000', '846'),
+            // 원화 환산이 없는 배당은 제외
+            afterTax(USD.id, '2026-11-10', null, null),
+          ],
+        },
+      ],
+    });
+
+    const result = await service.getMonthlyBalance(
+      { id: 1, rules: [] },
+      { from: '2026-09', to: '2026-11', reinvested: true },
+    );
+
+    const [sep, , nov] = result.months;
+    // 9월: 원금 375,000 − 세후 배당 423, 평가 434,600
+    expect(sep.reinvested).toEqual({
+      principalAmount: '374577',
+      reinvestedDividendAmount: '423',
+      evaluationAmount: '434600',
+      profit: '60023',
+      returnRate: '16.02',
+    });
+    // 11월: 원금 281,000 − 세후 배당 누계 423 + 254 + 846
+    expect(nov.reinvested).toEqual({
+      principalAmount: '279477',
+      reinvestedDividendAmount: '1523',
+      evaluationAmount: '390200',
+      profit: '110723',
+      returnRate: '39.61',
+    });
   });
 
   it('accountId를 주면 그 계좌 매수분과 그 보유분의 배당만으로 계산', async () => {
@@ -247,11 +292,11 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(securityRepository.findBy).not.toHaveBeenCalled();
     expect(result.months).toEqual([
       {
-        month: '2026-10', date: '2026-10-31', items: [],
+        month: '2026-10', date: '2026-10-31', items: [], reinvested: null,
         total: { purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', totalAmount: '0' },
       },
       {
-        month: '2026-11', date: '2026-11-14', items: [],
+        month: '2026-11', date: '2026-11-14', items: [], reinvested: null,
         total: { purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', totalAmount: '0' },
       },
     ]);

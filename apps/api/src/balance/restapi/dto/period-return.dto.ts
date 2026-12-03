@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Currency } from '@app/common';
+import { ReinvestedReturnDto } from './reinvested-return.dto.js';
 
 /**
  * 기간 총수익률 응답 DTO. 금액·수량은 decimal 문자열.
@@ -236,4 +237,12 @@ export class PeriodReturnResponse {
 
   @ApiProperty({ type: TotalReturnSectionDto, description: '평가금액 + 배당금 총합 정보' })
   total: TotalReturnSectionDto;
+
+  @ApiProperty({
+    type: ReinvestedReturnDto,
+    nullable: true,
+    description:
+      '배당 전액 재투자 기준 합계 (reinvested=true일 때, 아니면 null). 기간 세후 배당금을 기준금액 합계에서 빼 순투입 원금을 구한다. 종목별 값은 없음 (배당이 어느 종목에 재투자됐는지 모름)',
+  })
+  reinvested: ReinvestedReturnDto | null;
 }

@@ -28,7 +28,7 @@ import type {
 import type { PeriodReturnRequest } from './dto/period-return.schema.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
 import { PurchaseReader } from '../purchase.reader.js';
-import { returnRate } from '../return-rate.js';
+import { reinvestedReturn, returnRate } from '../return-rate.js';
 
 @Injectable()
 export class PeriodReturnService {
@@ -56,12 +56,13 @@ export class PeriodReturnService {
    * accountId를 주면 그 계좌 매수분만으로 원금·평가·배당을 계산, 없으면 전체 계좌.
    * from을 생략하면 처음부터(모든 매수분의 기준금액 = 원금, 배당은 처음부터), to를 생략하면 오늘(Asia/Seoul).
    * 응답의 from·to는 실제 적용한 값 (from 생략이면 null).
+   * reinvested=true면 배당 전액 재투자 기준 합계도 계산한다: 순투입 원금 = 기준금액 합계 − 기간 세후 배당금 (reinvestedReturn).
    */
   async getPeriodReturn(
     authUser: AuthUser,
     input: PeriodReturnRequest,
   ): Promise<PeriodReturnResponse> {
-    const { accountId } = input;
+    const { accountId, reinvested } = input;
     const from = input.from ?? null;
     const to = input.to ?? todayInSeoul();
 
@@ -256,6 +257,9 @@ export class PeriodReturnService {
           afterTaxReturnRate: returnRate(baseSum, afterTaxTotalSum),
         },
       },
+      reinvested: reinvested
+        ? reinvestedReturn(baseSum, evaluationSum, afterTaxDividendKrwSum)
+        : null,
     };
   }
 

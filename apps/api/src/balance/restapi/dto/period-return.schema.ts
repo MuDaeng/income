@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { optionalAccountIdQuery } from './balance-fields.schema.js';
+import {
+  optionalAccountIdQuery,
+  optionalBooleanQuery,
+} from './balance-fields.schema.js';
 import { DATE_RANGE_ERROR, isOrderedDateRange } from '@app/common';
 
 export const periodReturnSchema = z
@@ -10,6 +13,8 @@ export const periodReturnSchema = z
     to: z.iso.date().optional(),
     /** 계좌 id (GET /accounts). 생략하면 전체 계좌 */
     accountId: optionalAccountIdQuery,
+    /** true면 배당 전액 재투자 기준 수익(reinvested)도 계산. 생략하면 null */
+    reinvested: optionalBooleanQuery,
   })
   .refine(isOrderedDateRange, DATE_RANGE_ERROR);
 

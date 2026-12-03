@@ -227,6 +227,44 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       afterTaxProfit: '-1257021',
       afterTaxReturnRate: '-13.15',
     });
+    // reinvested를 주지 않으면 재투자 기준 합계는 계산하지 않는다
+    expect(result.reinvested).toBeNull();
+  });
+
+  it('reinvested=true면 기간 세후 배당금을 재투자분으로 보고 순투입 원금 대비 수익률을 계산한다', async () => {
+    // 원금 100,000(25주) + 받은 세후 배당 8,000으로 2주 재투자 → 매입금액 108,000, 평가 27 × 4,000
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      purchase(KRW.id, '2026-01-02', '25.000000', '4000.000000'),
+      purchase(KRW.id, '2026-06-01', '2.000000', '4000.000000'),
+    ]);
+    dividendHistoryCalculator.calculate.mockResolvedValue({
+      months: [
+        {
+          items: [
+            { securityId: KRW.id, usdAmount: null, krwAmount: '9456', afterTaxUsdAmount: null, afterTaxKrwAmount: '8000' },
+          ],
+        },
+      ],
+    });
+
+    const result = await service.getPeriodReturn(
+      { id: 1, rules: [] },
+      { from: '2026-01-01', to: '2026-11-30', reinvested: true },
+    );
+
+    expect(result.reinvested).toEqual({
+      principalAmount: '100000',
+      reinvestedDividendAmount: '8000',
+      evaluationAmount: '108000',
+      profit: '8000',
+      returnRate: '8.00',
+    });
+    // 기존 세후 값: 수익금은 같고, 분모에 재투자분이 들어가 수익률만 낮다
+    expect(result.total.total).toMatchObject({
+      baseAmount: '108000',
+      afterTaxProfit: '8000',
+      afterTaxReturnRate: '7.40',
+    });
   });
 
   it('USD 매수분에 저장된 구매 환율이 있으면 매수일 환율 대신 그 환율로 원금을 환산한다', async () => {
