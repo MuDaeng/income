@@ -92,6 +92,22 @@ type ImportedBuy = ImportedSell & {
   exchangeRate: string | null | undefined;
 };
 
+/**
+ * 증권사 거래내역 일괄 등록에서 등록할 수 있는 수량·단가인지: 수량이 있고 0보다 크며, 매수는 단가도 있고 0보다 커야 한다
+ * (매도는 단가를 쓰지 않는다). false면 '수량 또는 단가 없음'으로 건너뛴다
+ */
+function hasTradeAmount(
+  isBuy: boolean,
+  quantity: string | null | undefined,
+  price: string | null | undefined,
+): quantity is string {
+  return (
+    !!quantity &&
+    new Decimal(quantity).gt(0) &&
+    (!isBuy || (!!price && new Decimal(price).gt(0)))
+  );
+}
+
 @Injectable()
 export class BalanceService {
   constructor(
@@ -302,17 +318,10 @@ export class BalanceService {
     input: BulkRegisterBalanceTossRequest,
   ): Promise<BulkRegisterBalanceTossResponse> {
     const userId = authUser.id;
-
-    await this.accountWriter.lockOwner(userId);
-    const account = await this.accountWriter.resolve(
+    const { accountId, deletedCount } = await this.resetImportAccount(
       userId,
       SecurityCompany.TOSS,
       input.accountId,
-    );
-    const accountId = account.id;
-    const deletedCount = await this.purchaseWriter.removeByAccount(
-      userId,
-      accountId,
     );
 
     const trades = input.transactionList.filter(
@@ -465,17 +474,10 @@ export class BalanceService {
     input: BulkRegisterBalanceKisRequest,
   ): Promise<BulkRegisterBalanceKisResponse> {
     const userId = authUser.id;
-
-    await this.accountWriter.lockOwner(userId);
-    const account = await this.accountWriter.resolve(
+    const { accountId, deletedCount } = await this.resetImportAccount(
       userId,
       SecurityCompany.KOREA_INVESTMENT,
       input.accountId,
-    );
-    const accountId = account.id;
-    const deletedCount = await this.purchaseWriter.removeByAccount(
-      userId,
-      accountId,
     );
 
     const symbolOf = (execution: KisOrderExecutionRequest) =>
@@ -510,11 +512,7 @@ export class BalanceService {
         continue;
       }
       const { executedQuantity: quantity, executedPrice: price } = execution;
-      if (
-        quantity === null ||
-        new Decimal(quantity).lte(0) ||
-        (execution.side === 'BUY' && (price === null || new Decimal(price).lte(0)))
-      ) {
+      if (!hasTradeAmount(execution.side === 'BUY', quantity, price)) {
         skip(execution, '수량 또는 단가 없음');
         continue;
       }
@@ -555,17 +553,10 @@ export class BalanceService {
     input: BulkRegisterBalanceKiwoomRequest,
   ): Promise<BulkRegisterBalanceKiwoomResponse> {
     const userId = authUser.id;
-
-    await this.accountWriter.lockOwner(userId);
-    const account = await this.accountWriter.resolve(
+    const { accountId, deletedCount } = await this.resetImportAccount(
       userId,
       SecurityCompany.KIWOOM,
       input.accountId,
-    );
-    const accountId = account.id;
-    const deletedCount = await this.purchaseWriter.removeByAccount(
-      userId,
-      accountId,
     );
 
     const isins = [
@@ -607,11 +598,7 @@ export class BalanceService {
         continue;
       }
       const { quantity, price } = transaction;
-      if (
-        !quantity ||
-        new Decimal(quantity).lte(0) ||
-        (transaction.side === 'BUY' && (!price || new Decimal(price).lte(0)))
-      ) {
+      if (!hasTradeAmount(transaction.side === 'BUY', quantity, price)) {
         skip('수량 또는 단가 없음');
         continue;
       }
@@ -1015,7 +1002,29 @@ export class BalanceService {
   }
 
   /**
-   * 증권사 거래내역 일괄 등록(Toss·KIS)의 저장 단계: 매수 전부를 날짜 오름차순으로 등록한 뒤 매도 전부를 날짜 오름차순으로
+   * 증권사 거래내역 일괄 등록(Toss·KIS·키움)의 준비 단계: User 행을 잠그고(동시 등록 직렬화) 그 증권사의 계좌를 정한 뒤
+   * (AccountWriter.resolve: accountId → 그 증권사 첫 계좌 → 없으면 일반 계좌 생성) 그 계좌의 매수분·UserBalance를 모두 지운다
+   */
+  private async resetImportAccount(
+    userId: number,
+    securityCompany: SecurityCompany,
+    accountId: number | undefined,
+  ): Promise<{ accountId: number; deletedCount: number }> {
+    await this.accountWriter.lockOwner(userId);
+    const account = await this.accountWriter.resolve(
+      userId,
+      securityCompany,
+      accountId,
+    );
+    const deletedCount = await this.purchaseWriter.removeByAccount(
+      userId,
+      account.id,
+    );
+    return { accountId: account.id, deletedCount };
+  }
+
+  /**
+   * 증권사 거래내역 일괄 등록(Toss·KIS·키움)의 저장 단계: 매수 전부를 날짜 오름차순으로 등록한 뒤 매도 전부를 날짜 오름차순으로
    * 그 계좌에서 LIFO 매도한다 (보유 부족이면 400). 같은 날짜 안은 입력 순서(안정 정렬).
    * 수량·단가는 종목 통화로 버리고, 구매 환율은 입력값 → 없으면 매수일 이전 최근 USD 환율 (KRW는 null)
    */
