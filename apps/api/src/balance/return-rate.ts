@@ -61,3 +61,28 @@ export const realReturn = (
     returnRate: principal.greaterThan(0) ? percentOf(profit, principal) : null,
   };
 };
+
+/** 원금 중 재투자한 세후 배당으로 채운 몫 (원화 정수, 비율은 %) */
+export interface DividendFundedShares {
+  cumulativeAfterTaxDividendAmount: string;
+  cumulativePrincipalAmount: string;
+  cumulativeDividendShare: string | null;
+  cumulativePrincipalShare: string | null;
+}
+
+/**
+ * 배당 전액 재투자 기준으로 원금을 세후 배당 누계(첫 매수일부터)와 실제 원금으로 나눈다.
+ * 실제 원금 = 원금 − 세후 배당 누계, 각 비율 = 원금 대비 % (percentOf, 원금이 0이면 null). 두 비율은 각각 버림
+ */
+export const dividendFundedShares = (
+  purchase: Decimal.Value,
+  cumulativeAfterTaxDividend: Decimal.Value,
+): DividendFundedShares => {
+  const principal = new Decimal(purchase).minus(cumulativeAfterTaxDividend);
+  return {
+    cumulativeAfterTaxDividendAmount: toKrw(cumulativeAfterTaxDividend),
+    cumulativePrincipalAmount: toKrw(principal),
+    cumulativeDividendShare: percentOf(cumulativeAfterTaxDividend, purchase),
+    cumulativePrincipalShare: percentOf(principal, purchase),
+  };
+};

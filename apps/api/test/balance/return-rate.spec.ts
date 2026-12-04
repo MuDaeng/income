@@ -1,4 +1,4 @@
-import { realReturn } from '../../src/balance/return-rate.js';
+import { dividendFundedShares, realReturn } from '../../src/balance/return-rate.js';
 
 describe('realReturn', () => {
   it('원금 108,000 = 실제 원금 100,000 + 재투자한 배당 8,000: 실제 수익금 (108,000 − 108,000) + 8,000, 실제 수익률 +8%', () => {
@@ -31,6 +31,26 @@ describe('realReturn', () => {
       principalAmount: '101200',
       profit: '8000',
       returnRate: '7.90',
+    });
+  });
+});
+
+describe('dividendFundedShares', () => {
+  it('원금 = 세후 배당 누계 + 실제 원금, 각각 원금 대비 %', () => {
+    expect(dividendFundedShares('108000', '8000')).toEqual({
+      cumulativeAfterTaxDividendAmount: '8000',
+      cumulativePrincipalAmount: '100000',
+      cumulativeDividendShare: '7.40',
+      cumulativePrincipalShare: '92.59',
+    });
+  });
+
+  it('원금이 0이면 비율 null', () => {
+    expect(dividendFundedShares('0', '1000')).toEqual({
+      cumulativeAfterTaxDividendAmount: '1000',
+      cumulativePrincipalAmount: '-1000',
+      cumulativeDividendShare: null,
+      cumulativePrincipalShare: null,
     });
   });
 });

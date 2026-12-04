@@ -136,9 +136,10 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       { from: '2026-01-01', to: '2026-11-30' },
     );
 
+    // 세후 배당 누계를 위해 처음부터 종료일까지 한 번 조회하고, 기간 배당은 지급일로 거른다
     expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
       { id: 1, rules: [] },
-      { from: '2026-01-01', to: '2026-11-30' },
+      { to: '2026-11-30' },
     );
     expect(result.exchangeRate).toBe('1350');
     expect(result.exchangeRateDate).toBe('2026-11-06');
@@ -214,6 +215,11 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       afterTaxPrincipalAmount: '7336550',
       afterTaxProfit: '-1336550',
       afterTaxReturnRate: '-18.21',
+      // 세후 배당 누계(처음부터 종료일까지)로 원금을 배당금·실제 원금으로 나눔
+      cumulativeAfterTaxDividendAmount: '63450',
+      cumulativePrincipalAmount: '7336550',
+      cumulativeDividendShare: '0.85',
+      cumulativePrincipalShare: '99.14',
     });
     expect(result.total.total).toEqual({
       purchaseAmount: '9554000',
@@ -227,6 +233,53 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       afterTaxPrincipalAmount: '9484521',
       afterTaxProfit: '-1257021',
       afterTaxReturnRate: '-13.25',
+      cumulativeAfterTaxDividendAmount: '69479',
+      cumulativePrincipalAmount: '9484521',
+      cumulativeDividendShare: '0.72',
+      cumulativePrincipalShare: '99.27',
+    });
+  });
+
+  it('기간 배당금은 시작일 이후 지급분만, 세후 배당 누계는 첫 매수일부터 종료일까지 받은 전부로 원금 대비 비율을 낸다', async () => {
+    // 원금 120,000 (시작일 전 매수, 시작 종가가 없어 기준금액 = 원금)
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      purchase(KRW.id, '2026-01-02', '30.000000', '4000.000000'),
+    ]);
+    dividendHistoryCalculator.calculate.mockResolvedValue({
+      months: [
+        {
+          items: [
+            // 시작일 전 지급 → 기간 배당금에서 빠지고 누계에만 들어감
+            { securityId: KRW.id, paymentDate: '2026-03-10', usdAmount: null, krwAmount: '9456', afterTaxUsdAmount: null, afterTaxKrwAmount: '8000' },
+          ],
+        },
+        {
+          items: [
+            { securityId: KRW.id, paymentDate: '2026-09-10', usdAmount: null, krwAmount: '4728', afterTaxUsdAmount: null, afterTaxKrwAmount: '4000' },
+          ],
+        },
+      ],
+    });
+
+    const result = await service.getPeriodReturn(
+      { id: 1, rules: [] },
+      { from: '2026-06-01', to: '2026-11-30' },
+    );
+
+    expect(result.dividend.total).toMatchObject({ krwAmount: '4728', afterTaxKrwAmount: '4000' });
+    expect(result.total.total).toMatchObject({
+      purchaseAmount: '120000',
+      dividendAmount: '4728',
+      afterTaxDividendAmount: '4000',
+      // 누계 8,000 + 4,000 → 원금 120,000 = 배당 12,000 (10%) + 실제 원금 108,000 (90%)
+      cumulativeAfterTaxDividendAmount: '12000',
+      cumulativePrincipalAmount: '108000',
+      cumulativeDividendShare: '10.00',
+      cumulativePrincipalShare: '90.00',
+    });
+    expect(result.total.items.find((i) => i.securityId === KRW.id)).toMatchObject({
+      cumulativeAfterTaxDividendAmount: '12000',
+      cumulativeDividendShare: '10.00',
     });
   });
 
@@ -455,6 +508,10 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       afterTaxPrincipalAmount: '0',
       afterTaxProfit: '0',
       afterTaxReturnRate: null,
+      cumulativeAfterTaxDividendAmount: '0',
+      cumulativePrincipalAmount: '0',
+      cumulativeDividendShare: null,
+      cumulativePrincipalShare: null,
     });
     expect(result.exchangeRate).toBeNull();
   });
@@ -472,8 +529,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       [{ where: { userId: 1 } }],
     ]);
     expect(dividendHistoryCalculator.calculate.mock.calls).toEqual([
-      [{ id: 1, rules: [] }, { ...range, accountId: 2 }],
-      [{ id: 1, rules: [] }, range],
+      [{ id: 1, rules: [] }, { to: range.to, accountId: 2 }],
+      [{ id: 1, rules: [] }, { to: range.to }],
     ]);
   });
 
@@ -495,7 +552,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
 
       expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
         { id: 1, rules: [] },
-        { from: undefined, to: '2026-11-23' },
+        { to: '2026-11-23' },
       );
       // 평가 종가 한 번만 조회 (시작 종가 없음)
       expect(dailySecurityRepository.findOne).toHaveBeenCalledTimes(1);
@@ -527,7 +584,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
 
       expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
         { id: 1, rules: [] },
-        { from: '2026-11-23', to: '2026-11-23' },
+        { to: '2026-11-23' },
       );
       expect(result.from).toBe('2026-11-23');
       expect(result.to).toBe('2026-11-23');

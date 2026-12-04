@@ -28,7 +28,11 @@ import type {
 import type { PeriodReturnRequest } from './dto/period-return.schema.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
 import { PurchaseReader } from '../purchase.reader.js';
-import { realReturn, returnRate } from '../return-rate.js';
+import {
+  dividendFundedShares,
+  realReturn,
+  returnRate,
+} from '../return-rate.js';
 
 @Injectable()
 export class PeriodReturnService {
@@ -50,7 +54,8 @@ export class PeriodReturnService {
    *      (시작일 당일 포함) 매수분은 원금. 시작일 하루의 시세 변동과 그날 매수분이 모두 기간에 들어간다
    *    - KRW 종가는 krwPriceDate()까지만 본다(15:30 전이면 오늘 시세 대신 전날 종가)
    *    - USD 종가는 하루 전 날짜까지 본다(시세는 미국 거래일 날짜로 저장되고 한국 다음 날 새벽에 마감)
-   * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산
+   * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산.
+   *    같은 결과에서 처음(첫 매수일)부터 to까지 세후 배당 누계도 종목별로 모아 원금 대비 배당금·실제 원금 비율을 낸다
    * 4. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목. 실제 수익(배당 전액 재투자 기준, realReturn):
    *    실제 원금 = 기준금액 − 배당금, 실제 수익금 = (평가금액 − 기준금액) + 배당금, 실제 수익률 = 실제 수익금 / 실제 원금.
    *    세후도 같은 식에 세후 배당금을 쓴다
@@ -82,16 +87,32 @@ export class PeriodReturnService {
       heldBySecurity.set(purchase.securityId, list);
     }
 
-    // 3. 기간 배당금 (계좌를 주면 그 계좌 보유 수량 기준)
-    const history = await this.dividendHistoryCalculator.calculate(
-      authUser,
-      { from: from ?? undefined, to, accountId },
-    );
+    // 3. 처음(첫 매수일)부터 종료일까지 배당금을 한 번에 읽어 기간 배당금(지급일 >= 시작일)과
+    //    종목별 세후 배당 누계로 나눈다 (계좌를 주면 그 계좌 보유 수량 기준)
+    const history = await this.dividendHistoryCalculator.calculate(authUser, {
+      to,
+      accountId,
+    });
+    const paidItems = history.months.flatMap((month) => month.items);
+    const cumulativeAfterTax = new Map<string, Decimal>();
+    for (const item of paidItems) {
+      if (item.afterTaxKrwAmount !== null) {
+        cumulativeAfterTax.set(
+          item.securityId,
+          (cumulativeAfterTax.get(item.securityId) ?? new Decimal(0)).plus(
+            item.afterTaxKrwAmount,
+          ),
+        );
+      }
+    }
     const dividends = new Map<
       string,
       { usd: Decimal; krw: Decimal; afterTaxUsd: Decimal; afterTaxKrw: Decimal }
     >();
-    for (const item of history.months.flatMap((month) => month.items)) {
+    for (const item of paidItems) {
+      if (from !== null && item.paymentDate < from) {
+        continue;
+      }
       const sum = dividends.get(item.securityId) ?? {
         usd: new Decimal(0),
         krw: new Decimal(0),
@@ -190,6 +211,7 @@ export class PeriodReturnService {
           },
           dividendAmount,
           afterTaxDividendAmount,
+          toKrw(cumulativeAfterTax.get(e.securityId) ?? 0),
         ),
       };
     });
@@ -243,6 +265,11 @@ export class PeriodReturnService {
           },
           toKrw(dividendKrwSum),
           toKrw(afterTaxDividendKrwSum),
+          toKrw(
+            sumDecimals(
+              totalItems.map((item) => item.cumulativeAfterTaxDividendAmount),
+            ),
+          ),
         ),
       },
     };
@@ -385,11 +412,15 @@ const boughtBefore = (
   from: string | null,
 ): boolean => from !== null && purchase.purchaseDate < from;
 
-/** 실제 수익 항목: 원금·기준금액·평가금액 + 세전/세후 배당금으로 실제 원금·수익금·수익률 (realReturn) */
+/**
+ * 실제 수익 항목: 원금·기준금액·평가금액 + 세전/세후 기간 배당금으로 실제 원금·수익금·수익률 (realReturn),
+ * 처음(첫 매수일)부터 종료일까지 세후 배당 누계로 원금 대비 배당금·실제 원금 비율 (dividendFundedShares)
+ */
 const realReturnFields = (
   amounts: { purchaseAmount: string; baseAmount: string; evaluationAmount: string },
   dividendAmount: string,
   afterTaxDividendAmount: string,
+  cumulativeAfterTaxDividendAmount: string,
 ): Omit<TotalReturnItemDto, 'securityId' | 'name'> => {
   const real = realReturn(
     amounts.baseAmount,
@@ -412,5 +443,9 @@ const realReturnFields = (
     afterTaxPrincipalAmount: afterTax.principalAmount,
     afterTaxProfit: afterTax.profit,
     afterTaxReturnRate: afterTax.returnRate,
+    ...dividendFundedShares(
+      amounts.purchaseAmount,
+      cumulativeAfterTaxDividendAmount,
+    ),
   };
 };

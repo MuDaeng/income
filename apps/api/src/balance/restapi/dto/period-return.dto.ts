@@ -164,6 +164,17 @@ export class TotalReturnItemDto {
 
   @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
   afterTaxReturnRate: string | null;
+  @ApiProperty({ description: '세후 배당 누계 (원화) = 처음(첫 매수일)부터 종료일까지 받은 세후 배당금. 기간(from)과 무관' })
+  cumulativeAfterTaxDividendAmount: string;
+
+  @ApiProperty({ description: '누적 기준 실제 원금 (원화) = 원금 − 세후 배당 누계 (배당은 전액 재투자해 원금에 들어 있음)' })
+  cumulativePrincipalAmount: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '원금 대비 세후 배당 누계 비율(%), 원금이 0이면 null' })
+  cumulativeDividendShare: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '원금 대비 누적 기준 실제 원금 비율(%), 원금이 0이면 null' })
+  cumulativePrincipalShare: string | null;
 }
 
 export class TotalReturnSummaryDto {
@@ -199,6 +210,17 @@ export class TotalReturnSummaryDto {
 
   @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
   afterTaxReturnRate: string | null;
+  @ApiProperty({ description: '세후 배당 누계 합계 (원화) = 처음(첫 매수일)부터 종료일까지 받은 세후 배당금. 기간(from)과 무관' })
+  cumulativeAfterTaxDividendAmount: string;
+
+  @ApiProperty({ description: '누적 기준 실제 원금 합계 (원화) = 원금 − 세후 배당 누계 (배당은 전액 재투자해 원금에 들어 있음)' })
+  cumulativePrincipalAmount: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '원금 대비 세후 배당 누계 비율(%), 원금이 0이면 null' })
+  cumulativeDividendShare: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '원금 대비 누적 기준 실제 원금 비율(%), 원금이 0이면 null' })
+  cumulativePrincipalShare: string | null;
 }
 
 export class TotalReturnSectionDto {
