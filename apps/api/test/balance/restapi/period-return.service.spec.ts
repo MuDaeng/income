@@ -182,6 +182,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     expect(result.evaluation.total).toEqual({
       purchaseAmount: '9554000',
       baseAmount: '9554000',
+      // 모두 시작일 이후 매수 → 전부 기간 중 매수분
+      heldBaseAmount: '0',
+      boughtBaseAmount: '9554000',
       evaluationAmount: '8227500',
       profit: '-1326500',
       returnRate: '-13.88',
@@ -204,6 +207,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       name: '리츠',
       purchaseAmount: '7400000',
       baseAmount: '7400000',
+      heldBaseAmount: '0',
+      boughtBaseAmount: '7400000',
       evaluationAmount: '6000000',
       dividendAmount: '75000',
       // 실제 원금 = 7,400,000 − 63,450 (재투자한 세후 배당), 실제 수익금 = (6,000,000 − 7,400,000) + 75,000
@@ -224,6 +229,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     expect(result.total.total).toEqual({
       purchaseAmount: '9554000',
       baseAmount: '9554000',
+      // 모두 시작일 이후 매수 → 전부 기간 중 매수분
+      heldBaseAmount: '0',
+      boughtBaseAmount: '9554000',
       evaluationAmount: '8227500',
       dividendAmount: '82110',
       principalAmount: '9484521',
@@ -351,6 +359,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
         startPriceDate: '2026-11-22',
         krwPurchaseAmount: '40000',
         krwBaseAmount: '190000',
+        // 시작일 전 매수분이라 전부 기존 보유분
+        krwHeldBaseAmount: '190000',
+        krwBoughtBaseAmount: '0',
         krwEvaluationAmount: '140000',
         profit: '-50000',
         returnRate: '-26.31',
@@ -358,6 +369,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(result.total.total).toMatchObject({
         purchaseAmount: '40000',
         baseAmount: '190000',
+        heldBaseAmount: '190000',
+        boughtBaseAmount: '0',
         profit: '-50000',
       });
     });
@@ -372,6 +385,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(await samsung('2026-11-23')).toMatchObject({
         purchaseAmount: '210000',
         baseAmount: '360000',
+        // 기존 보유분(전날 종가 19만) + 기간 중 매수분(원금 17만)
+        heldBaseAmount: '190000',
+        boughtBaseAmount: '170000',
         evaluationAmount: '280000',
         profit: '-80000',
       });
@@ -410,6 +426,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(result.evaluation.items[0]).toMatchObject({
         startClosingPrice: null,
         krwBaseAmount: '50000',
+        // 원금으로 대신했어도 시작일 전 매수분이라 기존 보유분
+        krwHeldBaseAmount: '50000',
+        krwBoughtBaseAmount: '0',
         krwEvaluationAmount: '40000',
         profit: '-10000',
       });
@@ -498,6 +517,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     expect(result.total.total).toEqual({
       purchaseAmount: '0',
       baseAmount: '0',
+      heldBaseAmount: '0',
+      boughtBaseAmount: '0',
       evaluationAmount: '0',
       dividendAmount: '0',
       principalAmount: '0',
@@ -562,6 +583,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(result.evaluation.items[0]).toMatchObject({
         krwPurchaseAmount: '40000',
         krwBaseAmount: '40000',
+        // 처음부터면 기존 보유분 없이 전부 기간 중 매수분
+        krwHeldBaseAmount: '0',
+        krwBoughtBaseAmount: '40000',
         krwEvaluationAmount: '140000',
         startClosingPrice: null,
       });

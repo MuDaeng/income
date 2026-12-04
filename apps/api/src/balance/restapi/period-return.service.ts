@@ -207,6 +207,8 @@ export class PeriodReturnService {
           {
             purchaseAmount: e.krwPurchaseAmount,
             baseAmount: e.krwBaseAmount,
+            heldBaseAmount: e.krwHeldBaseAmount,
+            boughtBaseAmount: e.krwBoughtBaseAmount,
             evaluationAmount: e.krwEvaluationAmount,
           },
           dividendAmount,
@@ -219,6 +221,14 @@ export class PeriodReturnService {
     // 합계
     const purchaseSum = sumDecimals(evaluationItems.map((e) => e.krwPurchaseAmount));
     const baseSum = sumDecimals(evaluationItems.map((e) => e.krwBaseAmount));
+    // 종목마다 기존 보유분 = 기준금액 − 기간 중 매수분이므로 합계도 같은 식 (둘의 합 = 기준금액)
+    const boughtBaseSum = sumDecimals(
+      evaluationItems.map((e) => e.krwBoughtBaseAmount),
+    );
+    const baseSplit = {
+      heldBaseAmount: toKrw(baseSum.minus(boughtBaseSum)),
+      boughtBaseAmount: toKrw(boughtBaseSum),
+    };
     const evaluationSum = sumDecimals(evaluationItems.map((e) => e.krwEvaluationAmount));
     const dividendKrwSum = sumDecimals(dividendItems.map((d) => d.krwAmount));
     const afterTaxDividendKrwSum = sumDecimals(
@@ -239,6 +249,7 @@ export class PeriodReturnService {
         total: {
           purchaseAmount: toKrw(purchaseSum),
           baseAmount: toKrw(baseSum),
+          ...baseSplit,
           evaluationAmount: toKrw(evaluationSum),
           profit: toKrw(evaluationSum.minus(baseSum)),
           returnRate: returnRate(baseSum, evaluationSum),
@@ -261,6 +272,7 @@ export class PeriodReturnService {
           {
             purchaseAmount: toKrw(purchaseSum),
             baseAmount: toKrw(baseSum),
+            ...baseSplit,
             evaluationAmount: toKrw(evaluationSum),
           },
           toKrw(dividendKrwSum),
@@ -308,6 +320,8 @@ export class PeriodReturnService {
     let krwCost = new Decimal(0);
     let baseCost = new Decimal(0);
     let krwBase = new Decimal(0);
+    // 기준금액 중 기간 중(시작일 당일 포함) 매수분의 원금. 나머지는 기존 보유분(시작일 전 매수분)
+    let krwBoughtBase = new Decimal(0);
     let startUsed = false;
     for (const purchase of held) {
       const purchaseCost = new Decimal(purchase.amount).times(purchase.price);
@@ -338,6 +352,9 @@ export class PeriodReturnService {
         baseCost = baseCost.plus(purchaseCost);
         krwBase = krwBase.plus(krwPurchaseCost);
       }
+      if (!boughtBefore(purchase, period.from)) {
+        krwBoughtBase = krwBoughtBase.plus(krwPurchaseCost);
+      }
     }
 
     const base = {
@@ -358,6 +375,8 @@ export class PeriodReturnService {
         usdEvaluationAmount: isUsd ? toUsd(0) : null,
         krwPurchaseAmount: '0',
         krwBaseAmount: '0',
+        krwHeldBaseAmount: '0',
+        krwBoughtBaseAmount: '0',
         krwEvaluationAmount: '0',
         profit: '0',
         returnRate: '0.00',
@@ -378,6 +397,7 @@ export class PeriodReturnService {
       ? evaluation.times(endRate!.closingRate)
       : evaluation;
     const krwBaseAmount = toKrw(krwBase);
+    const krwBoughtBaseAmount = toKrw(krwBoughtBase);
     const krwEvaluationAmount = toKrw(krwEvaluation);
     return {
       ...base,
@@ -393,6 +413,11 @@ export class PeriodReturnService {
       usdEvaluationAmount: isUsd ? toUsd(evaluation) : null,
       krwPurchaseAmount: toKrw(krwCost),
       krwBaseAmount,
+      // 빼서 구해 두 값의 합이 krwBaseAmount와 정확히 같다 (각각 버리면 1원 어긋날 수 있음)
+      krwHeldBaseAmount: toKrw(
+        new Decimal(krwBaseAmount).minus(krwBoughtBaseAmount),
+      ),
+      krwBoughtBaseAmount,
       krwEvaluationAmount,
       profit: toKrw(new Decimal(krwEvaluationAmount).minus(krwBaseAmount)),
       returnRate: returnRate(krwBaseAmount, krwEvaluationAmount),
@@ -417,7 +442,13 @@ const boughtBefore = (
  * 처음(첫 매수일)부터 종료일까지 세후 배당 누계로 원금 대비 배당금·실제 원금 비율 (dividendFundedShares)
  */
 const realReturnFields = (
-  amounts: { purchaseAmount: string; baseAmount: string; evaluationAmount: string },
+  amounts: {
+    purchaseAmount: string;
+    baseAmount: string;
+    heldBaseAmount: string;
+    boughtBaseAmount: string;
+    evaluationAmount: string;
+  },
   dividendAmount: string,
   afterTaxDividendAmount: string,
   cumulativeAfterTaxDividendAmount: string,

@@ -45,6 +45,12 @@ export class EvaluationItemDto {
   @ApiProperty({ description: '원화 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율), 기간 중(시작일 당일 포함) 매수분은 원금' })
   krwBaseAmount: string;
 
+  @ApiProperty({ description: '원화 기준금액 중 기존 보유분 = 시작일 전 매수분 (시작일 전날 평가, 시세가 없어 원금으로 대신한 건 포함). from이 없으면 0' })
+  krwHeldBaseAmount: string;
+
+  @ApiProperty({ description: '원화 기준금액 중 기간 중 매수분 = 시작일 당일·이후 매수분의 원금. krwHeldBaseAmount + 이 값 = krwBaseAmount' })
+  krwBoughtBaseAmount: string;
+
   @ApiProperty({ description: '원화 평가금액 (USD는 종료일 환율로 환산)' })
   krwEvaluationAmount: string;
 
@@ -61,6 +67,12 @@ export class EvaluationSummaryDto {
 
   @ApiProperty({ description: '기준금액 합계 (원화)' })
   baseAmount: string;
+
+  @ApiProperty({ description: '기준금액 중 기존 보유분 합계 (원화, 시작일 전 매수분)' })
+  heldBaseAmount: string;
+
+  @ApiProperty({ description: '기준금액 중 기간 중 매수분 합계 (원화, 시작일 당일·이후 매수분의 원금)' })
+  boughtBaseAmount: string;
 
   @ApiProperty({ description: '평가금액 합계 (원화)' })
   evaluationAmount: string;
@@ -138,6 +150,12 @@ export class TotalReturnItemDto {
   @ApiProperty({ description: '기준금액 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금. 배당을 재투자한 매수분도 들어 있음' })
   baseAmount: string;
 
+  @ApiProperty({ description: '기준금액 중 기존 보유분 (원화) = 시작일 전 매수분의 시작일 전날 평가금액 (시세가 없어 원금으로 대신한 건 포함). from이 없으면 0' })
+  heldBaseAmount: string;
+
+  @ApiProperty({ description: '기준금액 중 기간 중 매수분 (원화) = 시작일 당일·이후 매수분의 원금. heldBaseAmount + 이 값 = baseAmount' })
+  boughtBaseAmount: string;
+
   @ApiProperty({ description: '평가금액 (원화)' })
   evaluationAmount: string;
 
@@ -183,6 +201,12 @@ export class TotalReturnSummaryDto {
 
   @ApiProperty({ description: '기준금액 합계 (원화): 시작일 전 매수분은 시작일 전날 평가금액, 기간 중(시작일 당일 포함) 매수분은 원금. 배당을 재투자한 매수분도 들어 있음' })
   baseAmount: string;
+
+  @ApiProperty({ description: '기준금액 중 기존 보유분 합계 (원화, 시작일 전 매수분)' })
+  heldBaseAmount: string;
+
+  @ApiProperty({ description: '기준금액 중 기간 중 매수분 합계 (원화, 시작일 당일·이후 매수분의 원금)' })
+  boughtBaseAmount: string;
 
   @ApiProperty({ description: '평가금액 합계 (원화)' })
   evaluationAmount: string;
