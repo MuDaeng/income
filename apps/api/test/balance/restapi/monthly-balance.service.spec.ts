@@ -148,25 +148,26 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(sep.items).toEqual([
       {
         securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '2',
-        purchaseAmount: '100000', evaluationAmount: '120000', dividendAmount: '0',
+        purchaseAmount: '100000', evaluationAmount: '120000', dividendAmount: '0', afterTaxDividendAmount: '0',
         principalAmount: '100000', profit: '20000', returnRate: '20.00',
       },
       {
         securityId: KRW.id, name: KRW.name, currency: Currency.KRW, quantity: '10',
-        purchaseAmount: '10000', evaluationAmount: '11000', dividendAmount: '500',
+        purchaseAmount: '10000', evaluationAmount: '11000', dividendAmount: '500', afterTaxDividendAmount: '500',
         // 실제 원금 = 10,000 − 500, 실제 수익금 = (11,000 − 10,000) + 500
         principalAmount: '9500', profit: '1500', returnRate: '15.78',
       },
       {
         securityId: USD.id, name: USD.name, currency: Currency.USD, quantity: '2.000000',
-        purchaseAmount: '265000', evaluationAmount: '303600', dividendAmount: '0',
+        purchaseAmount: '265000', evaluationAmount: '303600', dividendAmount: '0', afterTaxDividendAmount: '0',
         principalAmount: '265000', profit: '38600', returnRate: '14.56',
       },
     ]);
     expect(sep.total).toEqual({
       purchaseAmount: '375000',
       evaluationAmount: '434600',
-      dividendAmount: '500',
+      dividendAmount: '500', afterTaxDividendAmount: '500',
+      afterTaxDividendAmount: '500',
       principalAmount: '374500',
       profit: '60100',
       returnRate: '16.04',
@@ -175,13 +176,14 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     // 10월: 삼성전자 매도(배당 아직 없음) → 빠짐, 리츠 추가 매수 반영
     expect(oct.items.map((i) => i.securityId)).toEqual([KRW.id, USD.id]);
     expect(oct.items[0]).toMatchObject({
-      quantity: '15', purchaseAmount: '16000', evaluationAmount: '19500', dividendAmount: '800', principalAmount: '15200', profit: '4300', returnRate: '28.28',
+      quantity: '15', purchaseAmount: '16000', evaluationAmount: '19500', dividendAmount: '800', afterTaxDividendAmount: '800', principalAmount: '15200', profit: '4300', returnRate: '28.28',
     });
     expect(oct.items[1]).toMatchObject({ purchaseAmount: '265000', evaluationAmount: '336000' });
     expect(oct.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '355500',
-      dividendAmount: '800',
+      dividendAmount: '800', afterTaxDividendAmount: '800',
+      afterTaxDividendAmount: '800',
       principalAmount: '280200',
       profit: '75300',
       returnRate: '26.87',
@@ -190,14 +192,15 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     // 11월(오늘 기준): 삼성전자는 수량 0이지만 매도 후 받은 배당으로 다시 나타남
     expect(nov.items.find((i) => i.securityId === SOLD.id)).toEqual({
       securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '0',
-      purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '1000',
+      purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '1000', afterTaxDividendAmount: '1000',
       // 매도 후 배당만 남으면 실제 원금이 음수 → 수익률 없음
       principalAmount: '-1000', profit: '1000', returnRate: null,
     });
     expect(nov.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '390200',
-      dividendAmount: '1800',
+      dividendAmount: '1800', afterTaxDividendAmount: '1800',
+      afterTaxDividendAmount: '1800',
       principalAmount: '279200',
       profit: '111000',
       returnRate: '39.75',
@@ -261,14 +264,14 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
       {
         month: '2026-10', date: '2026-10-31', items: [],
         total: {
-          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0',
+          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', afterTaxDividendAmount: '0',
           principalAmount: '0', profit: '0', returnRate: null,
         },
       },
       {
         month: '2026-11', date: '2026-11-14', items: [],
         total: {
-          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0',
+          purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', afterTaxDividendAmount: '0',
           principalAmount: '0', profit: '0', returnRate: null,
         },
       },

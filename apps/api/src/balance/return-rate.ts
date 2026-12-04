@@ -43,16 +43,18 @@ export interface RealReturn {
 
 /**
  * 배당 전액 재투자 기준 실제 수익. 배당은 받는 대로 다시 매수해 원금(base)과 평가금액에 이미 들어 있으므로
- * 실제 원금 = 원금 − 배당금, 실제 수익금 = (평가금액 − 원금) + 배당금 (= 평가금액 − 실제 원금),
+ * 재투자한 돈은 세금을 뗀 세후 배당금이므로 실제 원금은 세전/세후 표시와 관계없이 항상 세후 배당금(reinvested)으로 계산한다:
+ * 실제 원금 = 원금 − 세후 배당금, 실제 수익금 = (평가금액 − 원금) + dividend (세전 표시는 세전 배당금, 세후 표시는 세후 배당금),
  * 실제 수익률 = 실제 수익금 / 실제 원금 (실제 원금이 0 이하면 null)
  */
 export const realReturn = (
   base: Decimal.Value,
   evaluation: Decimal.Value,
   dividend: Decimal.Value,
+  reinvested: Decimal.Value = dividend,
 ): RealReturn => {
-  const principal = new Decimal(base).minus(dividend);
-  const profit = new Decimal(evaluation).minus(principal);
+  const principal = new Decimal(base).minus(reinvested);
+  const profit = new Decimal(evaluation).minus(base).plus(dividend);
   return {
     principalAmount: toKrw(principal),
     profit: toKrw(profit),

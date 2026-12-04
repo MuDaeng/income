@@ -25,4 +25,12 @@ describe('realReturn', () => {
     });
     expect(realReturn('0', '0', '1000').returnRate).toBeNull();
   });
+
+  it('실제 원금은 세전 배당금을 넘겨도 재투자한 세후 배당금으로 뺀다', () => {
+    expect(realReturn('108000', '108000', '8000', '6800')).toEqual({
+      principalAmount: '101200',
+      profit: '8000',
+      returnRate: '7.90',
+    });
+  });
 });

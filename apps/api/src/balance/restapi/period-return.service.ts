@@ -391,7 +391,12 @@ const realReturnFields = (
   dividendAmount: string,
   afterTaxDividendAmount: string,
 ): Omit<TotalReturnItemDto, 'securityId' | 'name'> => {
-  const real = realReturn(amounts.baseAmount, amounts.evaluationAmount, dividendAmount);
+  const real = realReturn(
+    amounts.baseAmount,
+    amounts.evaluationAmount,
+    dividendAmount,
+    afterTaxDividendAmount,
+  );
   const afterTax = realReturn(
     amounts.baseAmount,
     amounts.evaluationAmount,
