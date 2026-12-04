@@ -24,7 +24,10 @@ export class MonthlyBalanceItemDto {
   @ApiProperty({ description: '누적배당금 (원화) = 처음부터 기준일까지 지급된 배당금 합계' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 (원화) = 원금 − 누적배당금 (배당은 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '세후 누적배당금 (원화). 재투자하는 돈이므로 실제 원금은 항상 이 값으로 계산' })
+  afterTaxDividendAmount: string;
+
+  @ApiProperty({ description: '실제 원금 (원화) = 원금 − 세후 누적배당금 (세후 배당을 전액 재투자해 원금에 들어 있으므로 뺌)' })
   principalAmount: string;
 
   @ApiProperty({ description: '실제 수익금 (원화) = (평가금액 − 원금) + 누적배당금' })
@@ -44,7 +47,10 @@ export class MonthlyBalanceTotalDto {
   @ApiProperty({ description: '누적배당금 합계 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 합계 (원화) = 원금 − 누적배당금 (배당은 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '세후 누적배당금 (원화). 재투자하는 돈이므로 실제 원금은 항상 이 값으로 계산' })
+  afterTaxDividendAmount: string;
+
+  @ApiProperty({ description: '실제 원금 합계 (원화) = 원금 − 세후 누적배당금 (세후 배당을 전액 재투자해 원금에 들어 있으므로 뺌)' })
   principalAmount: string;
 
   @ApiProperty({ description: '실제 수익금 합계 (원화) = (평가금액 − 원금) + 누적배당금' })

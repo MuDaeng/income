@@ -141,7 +141,7 @@ export class MonthlyBalanceService {
           continue;
         }
         items.push(
-          this.evaluate(security, held, paid.map((d) => d.krwAmount!), date, {
+          this.evaluate(security, held, paid.map((d) => d.krwAmount!), paid.map((d) => d.afterTaxKrwAmount ?? d.krwAmount!), date, {
             krwCostOf,
             prices: pricesById.get(security.id) ?? [],
             rates,
@@ -159,6 +159,7 @@ export class MonthlyBalanceService {
     security: Security,
     held: PurchaseDateBalance[],
     paidKrw: string[],
+    paidAfterTaxKrw: string[],
     date: string,
     data: {
       krwCostOf: Map<PurchaseDateBalance, Decimal>;
@@ -197,6 +198,7 @@ export class MonthlyBalanceService {
     const purchaseAmount = toKrw(krwCost);
     const evaluationAmount = toKrw(krwEvaluation);
     const dividendAmount = toKrw(sumDecimals(paidKrw));
+    const afterTaxDividendAmount = toKrw(sumDecimals(paidAfterTaxKrw));
     return {
       securityId: security.id,
       name: security.name,
@@ -205,7 +207,13 @@ export class MonthlyBalanceService {
       purchaseAmount,
       evaluationAmount,
       dividendAmount,
-      ...realReturn(purchaseAmount, evaluationAmount, dividendAmount),
+      ...realReturn(
+        purchaseAmount,
+        evaluationAmount,
+        dividendAmount,
+        afterTaxDividendAmount,
+      ),
+      afterTaxDividendAmount,
     };
   }
 }
@@ -218,10 +226,19 @@ const sumItems = (items: MonthlyBalanceItemDto[]): MonthlyBalanceTotalDto => {
   const purchaseAmount = toKrw(sumDecimals(items.map((i) => i.purchaseAmount)));
   const evaluationAmount = toKrw(sumDecimals(items.map((i) => i.evaluationAmount)));
   const dividendAmount = toKrw(sumDecimals(items.map((i) => i.dividendAmount)));
+  const afterTaxDividendAmount = toKrw(
+    sumDecimals(items.map((i) => i.afterTaxDividendAmount)),
+  );
   return {
     purchaseAmount,
     evaluationAmount,
     dividendAmount,
-    ...realReturn(purchaseAmount, evaluationAmount, dividendAmount),
+    afterTaxDividendAmount,
+    ...realReturn(
+      purchaseAmount,
+      evaluationAmount,
+      dividendAmount,
+      afterTaxDividendAmount,
+    ),
   };
 };

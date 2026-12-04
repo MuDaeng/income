@@ -205,10 +205,10 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       baseAmount: '7400000',
       evaluationAmount: '6000000',
       dividendAmount: '75000',
-      // 실제 원금 = 7,400,000 − 75,000 (재투자한 배당), 실제 수익금 = (6,000,000 − 7,400,000) + 75,000
-      principalAmount: '7325000',
+      // 실제 원금 = 7,400,000 − 63,450 (재투자한 세후 배당), 실제 수익금 = (6,000,000 − 7,400,000) + 75,000
+      principalAmount: '7336550',
       profit: '-1325000',
-      returnRate: '-18.08',
+      returnRate: '-18.06',
       // 세후: 실제 원금 7,400,000 − 63,450, 실제 수익금 (6,000,000 − 7,400,000) + 63,450
       afterTaxDividendAmount: '63450',
       afterTaxPrincipalAmount: '7336550',
@@ -220,9 +220,9 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       baseAmount: '9554000',
       evaluationAmount: '8227500',
       dividendAmount: '82110',
-      principalAmount: '9471890',
+      principalAmount: '9484521',
       profit: '-1244390',
-      returnRate: '-13.13',
+      returnRate: '-13.12',
       afterTaxDividendAmount: '69479',
       afterTaxPrincipalAmount: '9484521',
       afterTaxProfit: '-1257021',
