@@ -133,7 +133,12 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
       { id: 1, rules: [] },
       { to: '2026-11-14' },
+      expect.any(Array),
     );
+    // 매수분은 한 요청에서 한 번만 조회하고, 마지막 기준일로 거르기 전 목록을 calculate에 그대로 넘긴다
+    // (calculate가 직접 조회하던 findByUser(userId, accountId) 결과와 같다)
+    expect(purchaseDateBalanceRepository.find).toHaveBeenCalledTimes(1);
+    expect(dividendHistoryCalculator.calculate.mock.calls[0][2]).toBe(PURCHASES);
     expect(result.from).toBe('2026-09');
     expect(result.to).toBe('2026-11');
     expect(result.months.map((m) => [m.month, m.date])).toEqual([
@@ -219,6 +224,7 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
       { id: 1, rules: [] },
       { to: '2026-11-14', accountId: 2 },
+      expect.any(Array),
     );
   });
 
@@ -234,6 +240,7 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
       { id: 1, rules: [] },
       { to: '2026-11-14' },
+      expect.any(Array),
     );
   });
 

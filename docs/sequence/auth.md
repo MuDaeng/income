@@ -265,7 +265,7 @@ Bearer access token의 사용자를 DB에서 조회해 돌려준다.
 
 - 인증/권한: Bearer access token (`AuthGuard('jwt')`)
 - 속도 제한: 기본 (분당 100회)
-- 응답: 200 `User` 엔티티 (별도 응답 DTO 없음)
+- 응답: 200 `MeResponse` (`auth/restapi/dto/me.dto.ts`: `id`, `createdAt`, `updatedAt`)
 - 예외: 토큰 오류 401, 삭제된 사용자 401
 
 ```mermaid
@@ -295,6 +295,7 @@ sequenceDiagram
     alt 사용자 없음
         AS-->>C: 401 존재하지 않는 사용자입니다.
     end
-    AS-->>AC: User
-    AC-->>C: 200 User
+    AS->>AS: { id, createdAt, updatedAt }만 담음
+    AS-->>AC: MeResponse
+    AC-->>C: 200 MeResponse
 ```

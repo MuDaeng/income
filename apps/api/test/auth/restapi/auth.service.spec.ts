@@ -175,3 +175,38 @@ describe('AuthService.findOrCreateOauthUser', () => {
     expect(userRuleRepository.save).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthService.getMe', () => {
+  const setup = (user: Partial<User> | null) => {
+    const userRepository = { findOneBy: vi.fn().mockResolvedValue(user) };
+    const service = new AuthService(
+      userRepository as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    return { service, userRepository };
+  };
+
+  it('로그인한 사용자의 id와 생성·수정 시각만 돌려준다', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const updatedAt = new Date('2026-02-01T00:00:00Z');
+    const { service, userRepository } = setup({ id: 7, createdAt, updatedAt });
+
+    const result = await service.getMe({ id: 7, rules: [] });
+
+    expect(userRepository.findOneBy).toHaveBeenCalledWith({ id: 7 });
+    expect(result).toStrictEqual({ id: 7, createdAt, updatedAt });
+  });
+
+  it('삭제된 사용자면 401', async () => {
+    const { service } = setup(null);
+
+    await expect(service.getMe({ id: 7, rules: [] })).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+});

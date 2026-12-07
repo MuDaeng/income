@@ -101,7 +101,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
   });
 
   it('종료일 보유분 평가 + 기간 배당금으로 종목별·전체 원금 대비 수익을 계산한다', async () => {
-    purchaseDateBalanceRepository.find.mockResolvedValue([
+    const purchases = [
       purchase(KRW.id, '2026-01-02', '1000.000000', '5000.000000'),
       purchase(KRW.id, '2026-02-02', '500.000000', '4800.000000'),
       // 종료일 이후 매수 → 제외
@@ -111,7 +111,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       purchase(USD.id, '2026-02-03', '5.000000', '104.000000'),
       // 종료일 이전 전량 매도 → 평가 0, 배당만
       purchase(SOLD.id, '2026-01-02', '10.000000', '50000.000000', '2026-06-01'),
-    ]);
+    ];
+    purchaseDateBalanceRepository.find.mockResolvedValue(purchases);
     dividendHistoryCalculator.calculate.mockResolvedValue({
       months: [
         {
@@ -140,7 +141,11 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
       { id: 1, rules: [] },
       { to: '2026-11-30' },
+      expect.any(Array),
     );
+    // 매수분은 한 요청에서 한 번만 조회하고, 그 목록(종료일 이후 매수분 포함)을 calculate에 그대로 넘긴다
+    expect(purchaseDateBalanceRepository.find).toHaveBeenCalledTimes(1);
+    expect(dividendHistoryCalculator.calculate.mock.calls[0][2]).toBe(purchases);
     expect(result.exchangeRate).toBe('1350');
     expect(result.exchangeRateDate).toBe('2026-11-06');
 
@@ -550,8 +555,8 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       [{ where: { userId: 1 } }],
     ]);
     expect(dividendHistoryCalculator.calculate.mock.calls).toEqual([
-      [{ id: 1, rules: [] }, { to: range.to, accountId: 2 }],
-      [{ id: 1, rules: [] }, { to: range.to }],
+      [{ id: 1, rules: [] }, { to: range.to, accountId: 2 }, expect.any(Array)],
+      [{ id: 1, rules: [] }, { to: range.to }, expect.any(Array)],
     ]);
   });
 
@@ -574,6 +579,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
         { id: 1, rules: [] },
         { to: '2026-11-23' },
+        expect.any(Array),
       );
       // 평가 종가 한 번만 조회 (시작 종가 없음)
       expect(dailySecurityRepository.findOne).toHaveBeenCalledTimes(1);
@@ -609,6 +615,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       expect(dividendHistoryCalculator.calculate).toHaveBeenCalledWith(
         { id: 1, rules: [] },
         { to: '2026-11-23' },
+        expect.any(Array),
       );
       expect(result.from).toBe('2026-11-23');
       expect(result.to).toBe('2026-11-23');

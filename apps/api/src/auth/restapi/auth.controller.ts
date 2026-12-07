@@ -10,6 +10,7 @@ import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
@@ -17,6 +18,7 @@ import { Throttle } from '@nestjs/throttler';
 import { User } from '@app/common';
 import { AUTH_THROTTLE } from '../../rate-limit.js';
 import { AuthService } from './auth.service.js';
+import { MeResponse } from './dto/me.dto.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { GoogleUser } from './google-user.decorator.js';
 import type { AuthUser } from './jwt.strategy.js';
@@ -77,7 +79,8 @@ export class AuthController {
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Bearer access token으로 로그인한 사용자 확인' })
-  me(@CurrentUser() user: AuthUser): Promise<User> {
+  @ApiOkResponse({ type: MeResponse })
+  me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
     return this.authService.getMe(user);
   }
 }

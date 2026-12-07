@@ -118,6 +118,28 @@ describe('DividendHistoryCalculator.calculate', () => {
     ]);
   });
 
+  it('호출한 쪽이 매수분을 넘기면 다시 조회하지 않고, 직접 조회했을 때와 같은 결과를 낸다', async () => {
+    const purchases = [
+      purchase(KRW_SECURITY.id, '2026-01-02', '10.000000'),
+      purchase(KRW_SECURITY.id, '2026-01-02', '3.000000', '2026-02-01', 2),
+    ];
+    purchaseDateBalanceRepository.find.mockResolvedValue(purchases);
+    dividendRepository.find.mockResolvedValue([
+      { id: KRW_SECURITY.id, noticeDate: '2026-03-31', exDividendDate: '2026-03-30', paymentDate: '2026-04-20', amount: '361.000000', type: DividendType.MONEY },
+    ]);
+
+    const fetched = await service.calculate({ id: 1, rules: [] }, { to: '2026-06-30' });
+    const passed = await service.calculate(
+      { id: 1, rules: [] },
+      { to: '2026-06-30' },
+      purchases as PurchaseDateBalance[],
+    );
+
+    expect(purchaseDateBalanceRepository.find).toHaveBeenCalledTimes(1);
+    expect(passed).toEqual(fetched);
+    expect(passed.total.krwAmount).toBe('3610');
+  });
+
   it('배당락일이 없는 예전 행은 기준일 보유 수량 × 주당 배당금으로 계산하고 USD는 지급일 이전 최근 환율로 환산해 월별로 묶는다', async () => {
     purchaseDateBalanceRepository.find.mockResolvedValue([
       // 기준일 당일 매수 → 포함

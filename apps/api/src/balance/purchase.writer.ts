@@ -11,6 +11,7 @@ import {
   truncateByCurrency,
   UserBalance,
 } from '@app/common';
+import { sumDecimals } from './money.js';
 
 /** sequence를 뺀 새 매수분 값 (sequence는 append가 매긴다) */
 export type NewPurchase = Pick<
@@ -273,4 +274,3 @@ export class PurchaseWriter {
     );
   }
 }
-import { sumDecimals } from './money.js';

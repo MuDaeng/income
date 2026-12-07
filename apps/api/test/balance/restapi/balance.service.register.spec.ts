@@ -103,6 +103,30 @@ describe('BalanceService.registerBalance 배당 갱신', () => {
     });
   });
 
+  it('응답은 매수분 컬럼과 생성·수정 시각만 담는다 (relation userBalance는 내보내지 않는다)', async () => {
+    const createdAt = new Date('2026-11-05T01:00:00Z');
+    const updatedAt = new Date('2026-11-05T02:00:00Z');
+    purchaseDateBalanceRepository.save.mockImplementation((row: object) =>
+      Promise.resolve({ ...row, createdAt, updatedAt, userBalance: { userId: 1 } }),
+    );
+
+    const saved = await service.registerBalance({ id: 1, rules: [] }, INPUT);
+
+    expect(saved).toStrictEqual({
+      userId: 1,
+      accountId: 1,
+      securityId: SAMSUNG.id,
+      purchaseDate: '2026-11-05',
+      sequence: 1,
+      amount: '10',
+      price: '72000',
+      saleDate: null,
+      exchangeRate: null,
+      createdAt,
+      updatedAt,
+    });
+  });
+
   it('매수일 시세가 없어 등록이 실패하면 배당을 조회하지 않는다', async () => {
     dailySecurityRepository.findOneBy.mockResolvedValue(null);
 

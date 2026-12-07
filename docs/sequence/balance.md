@@ -7,7 +7,7 @@
 - 쓰기 엔드포인트(`POST`·`PATCH`·`DELETE`)는 `@Transactional()` 안에서 먼저 `AccountWriter.lockOwner`로 `User` 행을 잠근다. 같은 사용자의 쓰기가 순서대로 실행되어 sequence와 `UserBalance`가 겹치지 않는다.
 - 매수분 하나는 (`securityId`, `purchaseDate`, `sequence`)로 정해진다. sequence는 계좌와 상관없이 같은 사용자·종목·매수일 안의 max + 1이다.
 - `SecurityRefresher.refresh`의 자세한 흐름(KIS 배당·시세 갱신)은 [daily-security.md](./daily-security.md#get-daily-securities)에 있다. 이 파일에서는 `refresh(security)` 호출로만 표시한다.
-- 쓰기 엔드포인트 일부(`POST /balance`, `/sale`, `PATCH`)는 응답 DTO 없이 `PurchaseDateBalance` 엔티티를 그대로 돌려준다.
+- 매수분 하나를 돌려주는 쓰기 엔드포인트(`POST /balance`, `/sale`, `/sale/bulk`, `PATCH /balance/purchases`, `/purchases/account`)의 응답은 `PurchaseBalanceResponse`(`restapi/dto/purchase-balance.dto.ts`)다. 필드는 `PurchaseDateBalance` 엔티티 컬럼과 같고(`userId`, `accountId`, `securityId`, `purchaseDate`, `sequence`, `amount`, `price`, `saleDate`, `exchangeRate`, `createdAt`, `updatedAt`), 서비스가 `toPurchaseBalanceResponse`로 옮겨 담아 relation(`userBalance`)은 내보내지 않는다.
 
 ## POST /balance
 
@@ -15,7 +15,7 @@
 
 - 인증/권한: Bearer access token
 - 입력: body `registerBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `purchaseDate`, `amount`, `price`, `saleDate?`, `exchangeRate?`, `saleDate ≥ purchaseDate`)
-- 응답: 201 `PurchaseDateBalance`
+- 응답: 201 `PurchaseBalanceResponse`
 - 예외: 종목 없음 404, 매수일 시세 없음 400, 가격이 그날 저가~고가 밖 400, 계좌 404/400
 
 ```mermaid
@@ -132,8 +132,9 @@ sequenceDiagram
     Note over BS,DB: 커밋
     BS->>RF: refresh(security) (daily-security.md 참고, 실패해도 예외 없음)
     RF-->>BS: void
-    BS-->>BC: PurchaseDateBalance
-    BC-->>C: 201 PurchaseDateBalance
+    BS->>BS: toPurchaseBalanceResponse(saved)
+    BS-->>BC: PurchaseBalanceResponse
+    BC-->>C: 201 PurchaseBalanceResponse
 ```
 
 ## POST /balance/sale
@@ -142,7 +143,7 @@ sequenceDiagram
 
 - 인증/권한: Bearer access token
 - 입력: body `sellBalanceSchema` (`securityId`, `purchaseDate`, `sequence`, `amount`, `saleDate`, `saleDate ≥ purchaseDate`)
-- 응답: 201 `PurchaseDateBalance` (매도 처리된 행)
+- 응답: 201 `PurchaseBalanceResponse` (매도 처리된 행)
 - 예외: 미매도 매수분 없음 404, 종목 없음 404, 매도 수량이 보유 수량보다 많음 400
 
 ```mermaid
@@ -226,8 +227,9 @@ sequenceDiagram
         end
     end
     PW-->>BS: PurchaseDateBalance
-    BS-->>BC: PurchaseDateBalance
-    BC-->>C: 201 PurchaseDateBalance
+    BS->>BS: toPurchaseBalanceResponse(saved)
+    BS-->>BC: PurchaseBalanceResponse
+    BC-->>C: 201 PurchaseBalanceResponse
 ```
 
 ## POST /balance/sale/bulk
@@ -236,7 +238,7 @@ sequenceDiagram
 
 - 인증/권한: Bearer access token
 - 입력: body `bulkSellBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `amount`, `saleDate`)
-- 응답: 201 `PurchaseDateBalance[]` (처리 순서)
+- 응답: 201 `PurchaseBalanceResponse[]` (처리 순서)
 - 예외: 계좌 404/400, 종목 없음 404, 대상 보유 수량 합계 부족 400(아무것도 매도하지 않음)
 
 ```mermaid
@@ -345,8 +347,9 @@ sequenceDiagram
         end
     end
     PW-->>BS: PurchaseDateBalance[] (처리 순서)
-    BS-->>BC: PurchaseDateBalance[]
-    BC-->>C: 201 PurchaseDateBalance[]
+    BS->>BS: 행마다 toPurchaseBalanceResponse
+    BS-->>BC: PurchaseBalanceResponse[]
+    BC-->>C: 201 PurchaseBalanceResponse[]
 ```
 
 ## POST /balance/toss
@@ -959,7 +962,7 @@ sequenceDiagram
 
 - 인증/권한: Bearer access token
 - 입력: body `updateExchangeRateSchema` (`securityId`, `purchaseDate`, `sequence`, `exchangeRate`: 양수 문자열 또는 null)
-- 응답: 200 `PurchaseDateBalance`
+- 응답: 200 `PurchaseBalanceResponse`
 - 예외: 매수분 없음 404, 종목 없음 404, KRW 종목 400
 
 ```mermaid
@@ -1017,8 +1020,9 @@ sequenceDiagram
     PW->>PDBR: save(purchase)
     PDBR->>DB: UPDATE purchase_date_balance SET exchangeRate = ?
     PW-->>BS: PurchaseDateBalance
-    BS-->>BC: PurchaseDateBalance
-    BC-->>C: 200 PurchaseDateBalance
+    BS->>BS: toPurchaseBalanceResponse(purchase)
+    BS-->>BC: PurchaseBalanceResponse
+    BC-->>C: 200 PurchaseBalanceResponse
 ```
 
 ## PATCH /balance/purchases/account
@@ -1027,7 +1031,7 @@ sequenceDiagram
 
 - 인증/권한: Bearer access token
 - 입력: body `updatePurchaseAccountSchema` (`securityId`, `purchaseDate`, `sequence`, `accountId`)
-- 응답: 200 `PurchaseDateBalance`
+- 응답: 200 `PurchaseBalanceResponse`
 - 예외: 매수분 없음 404, 내 계좌 아님 404
 
 ```mermaid
@@ -1099,8 +1103,9 @@ sequenceDiagram
         end
         PW-->>BS: purchase (accountId 변경)
     end
-    BS-->>BC: PurchaseDateBalance
-    BC-->>C: 200 PurchaseDateBalance
+    BS->>BS: toPurchaseBalanceResponse(purchase)
+    BS-->>BC: PurchaseBalanceResponse
+    BC-->>C: 200 PurchaseBalanceResponse
 ```
 
 ## DELETE /balance/purchases
@@ -1219,10 +1224,15 @@ sequenceDiagram
     VP->>BC: getDividendHistory(user, query)
     BC->>DHS: getDividendHistory(user, query)
     DHS->>DHC: calculate(user, { from?, to?, accountId? })
-    DHC->>PR: findByUser(userId, accountId?)
-    PR->>PDBR: find(where userId·accountId?)
-    PDBR->>DB: SELECT purchase_date_balance WHERE userId = ? (AND accountId = ?) (매도분 포함)
-    PR-->>DHC: 매수분 → 종목별 Map
+    alt purchases 인자 없음 (GET /balance/dividends)
+        DHC->>PR: findByUser(userId, accountId?)
+        PR->>PDBR: find(where userId·accountId?)
+        PDBR->>DB: SELECT purchase_date_balance WHERE userId = ? (AND accountId = ?) (매도분 포함)
+        PR-->>DHC: 매수분
+    else 호출한 쪽이 purchases를 넘김 (GET /balance/returns, /balance/monthly)
+        DHC->>DHC: 넘겨받은 findByUser(userId, accountId?) 결과를 그대로 씀 (다시 조회 안 함)
+    end
+    DHC->>DHC: 매수분 → 종목별 Map
     alt 매수분 없음
         DHC-->>DHS: 빈 응답 (total 0, months [], scheduled 비어 있음)
     else 있음
@@ -1441,8 +1451,8 @@ sequenceDiagram
     PR->>PDBR: find(where userId·accountId?)
     PDBR->>DB: SELECT purchase_date_balance WHERE userId = ?
     PR-->>PRS: 매수분 → isHeldOn(purchase, to)인 것만 종목별 Map
-    PRS->>DHC: calculate(user, { to, accountId })
-    Note over DHC,DB: GET /balance/dividends의 calculate 흐름 (보유했던 종목 refresh 포함, from 없이 처음부터 to까지)
+    PRS->>DHC: calculate(user, { to, accountId }, purchases)
+    Note over DHC,DB: GET /balance/dividends의 calculate 흐름 (보유했던 종목 refresh 포함, from 없이 처음부터 to까지). 매수분은 넘겨받은 목록을 써서 다시 조회하지 않음
     DHC-->>PRS: DividendHistoryResponse
     PRS->>PRS: months의 지급분으로 종목별 세후 배당 누계(처음부터)와 기간 배당금(지급일 ≥ from) 합산
     PRS->>SRd: findSupportedByIds(보유 종목 ∪ 기간 배당 종목)
@@ -1560,9 +1570,9 @@ sequenceDiagram
     MBS->>PR: findByUser(userId, accountId?)
     PR->>PDBR: find(where userId·accountId?)
     PDBR->>DB: SELECT purchase_date_balance WHERE userId = ?
-    PR-->>MBS: 매수분 → 매수일 ≤ lastDate인 것만
-    MBS->>DHC: calculate(user, { to: lastDate, accountId })
-    Note over DHC,DB: GET /balance/dividends의 calculate 흐름 (보유했던 종목 refresh 포함)
+    PR-->>MBS: 매수분 (userPurchases) → 계산용은 매수일 ≤ lastDate인 것만
+    MBS->>DHC: calculate(user, { to: lastDate, accountId }, userPurchases)
+    Note over DHC,DB: GET /balance/dividends의 calculate 흐름 (보유했던 종목 refresh 포함). 매수분은 거르기 전 목록을 넘겨받아 다시 조회하지 않음
     DHC-->>MBS: DividendHistoryResponse → months의 지급분 중 krwAmount가 있는 것
     MBS->>SRd: findSupportedByIds(매수 종목 ∪ 배당 종목)
     SRd->>SR: findBy({ id: In(...) })

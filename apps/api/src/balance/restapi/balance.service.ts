@@ -71,6 +71,7 @@ import type {
   PurchaseHistoryResponse,
 } from './dto/purchase-history.dto.js';
 import type { PurchaseHistoryRequest } from './dto/purchase-history.schema.js';
+import type { PurchaseBalanceResponse } from './dto/purchase-balance.dto.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
 import { PurchaseWriter } from '../purchase.writer.js';
 import type { SellBalanceRequest } from './dto/sell-balance.schema.js';
@@ -137,10 +138,10 @@ export class BalanceService {
   async registerBalance(
     authUser: AuthUser,
     input: RegisterBalanceRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     const { saved, security } = await this.saveBalance(authUser, input);
     await this.securityRefresher.refresh(security);
-    return saved;
+    return toPurchaseBalanceResponse(saved);
   }
 
   /**
@@ -231,7 +232,7 @@ export class BalanceService {
   async sellBalance(
     authUser: AuthUser,
     input: SellBalanceRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence, saleDate } = input;
 
@@ -255,7 +256,9 @@ export class BalanceService {
     if (amount.gt(source.amount)) {
       throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
     }
-    return this.purchaseWriter.sell(source, amount, saleDate, currency);
+    return toPurchaseBalanceResponse(
+      await this.purchaseWriter.sell(source, amount, saleDate, currency),
+    );
   }
 
   /**
@@ -270,7 +273,7 @@ export class BalanceService {
   async bulkSellBalance(
     authUser: AuthUser,
     input: BulkSellBalanceRequest,
-  ): Promise<PurchaseDateBalance[]> {
+  ): Promise<PurchaseBalanceResponse[]> {
     const userId = authUser.id;
     const { securityId, securityCompany, saleDate } = input;
 
@@ -289,7 +292,7 @@ export class BalanceService {
     }
     const { currency } = security;
     const amount = new Decimal(truncateByCurrency(input.amount, currency));
-    return this.purchaseWriter.sellLifo(
+    const sold = await this.purchaseWriter.sellLifo(
       userId,
       account.id,
       securityId,
@@ -297,6 +300,7 @@ export class BalanceService {
       saleDate,
       currency,
     );
+    return sold.map(toPurchaseBalanceResponse);
   }
 
   /**
@@ -645,7 +649,7 @@ export class BalanceService {
   async updatePurchaseAccount(
     authUser: AuthUser,
     input: UpdatePurchaseAccountRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence } = input;
 
@@ -661,7 +665,9 @@ export class BalanceService {
       throw new NotFoundException('수정할 매수 내역이 없습니다.');
     }
     const account = await this.accountReader.getOwned(userId, input.accountId);
-    return this.purchaseWriter.moveAccount(purchase, account.id);
+    return toPurchaseBalanceResponse(
+      await this.purchaseWriter.moveAccount(purchase, account.id),
+    );
   }
 
   /**
@@ -674,7 +680,7 @@ export class BalanceService {
   async updateExchangeRate(
     authUser: AuthUser,
     input: UpdateExchangeRateRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     const userId = authUser.id;
     const { securityId, purchaseDate, sequence } = input;
 
@@ -702,7 +708,7 @@ export class BalanceService {
 
     purchase.exchangeRate =
       input.exchangeRate === null ? null : truncateRate(input.exchangeRate);
-    return this.purchaseWriter.update(purchase);
+    return toPurchaseBalanceResponse(await this.purchaseWriter.update(purchase));
   }
 
   /**
@@ -1077,3 +1083,21 @@ function uniqueBySecurity(balances: UserBalance[]): UserBalance[] {
   });
 }
 
+/** 매수분 엔티티를 응답 필드만 담은 객체로 바꾼다 (relation userBalance 등 다른 필드는 내보내지 않는다) */
+function toPurchaseBalanceResponse(
+  purchase: PurchaseDateBalance,
+): PurchaseBalanceResponse {
+  return {
+    userId: purchase.userId,
+    accountId: purchase.accountId,
+    securityId: purchase.securityId,
+    purchaseDate: purchase.purchaseDate,
+    sequence: purchase.sequence,
+    amount: purchase.amount,
+    price: purchase.price,
+    saleDate: purchase.saleDate,
+    exchangeRate: purchase.exchangeRate,
+    createdAt: purchase.createdAt,
+    updatedAt: purchase.updatedAt,
+  };
+}

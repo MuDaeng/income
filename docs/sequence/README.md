@@ -105,7 +105,7 @@
 |---|---|---|
 | `SecurityRefresher.refresh(security)` (종목별 배당·시세 온라인 갱신, KIS 호출) | [daily-security.md](./daily-security.md#get-daily-securities) | `GET /daily-securities`, `GET /dividends`, `POST /balance`, `GET /balance/dividends`, `GET /balance/dividend-metrics`, `GET /balance/returns`, `GET /balance/monthly` |
 | `KisClient.withToken` (KIS 토큰 재사용·만료 시 재발급) | [daily-security.md](./daily-security.md#하위-흐름-kisclientwithtoken) | `SecurityRefresher`를 거치는 모든 엔드포인트 |
-| `DividendHistoryCalculator.calculate` (배당금 내역 계산) | [balance.md](./balance.md#get-balancedividends) | `GET /balance/dividends`, `GET /balance/returns`, `GET /balance/monthly` |
+| `DividendHistoryCalculator.calculate` (배당금 내역 계산) | [balance.md](./balance.md#get-balancedividends) | `GET /balance/dividends`, `GET /balance/returns`, `GET /balance/monthly` (뒤의 둘은 이미 읽은 매수분을 넘겨 `findByUser`를 한 번만 실행) |
 | `AccountWriter.resolve` (매수·매도 계좌 결정) | [balance.md](./balance.md#post-balance) | `POST /balance`, `POST /balance/sale/bulk`, `POST /balance/toss`·`kis`·`kiwoom` |
 | `PurchaseWriter.sell` / `sellLifo` (매도 처리) | [balance.md](./balance.md#post-balancesale), [balance.md](./balance.md#post-balancesalebulk) | `POST /balance/sale`, `POST /balance/sale/bulk`, `POST /balance/toss`·`kis`·`kiwoom` |
 

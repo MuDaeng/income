@@ -89,10 +89,12 @@ export class PeriodReturnService {
 
     // 3. 처음(첫 매수일)부터 종료일까지 배당금을 한 번에 읽어 기간 배당금(지급일 >= 시작일)과
     //    종목별 세후 배당 누계로 나눈다 (계좌를 주면 그 계좌 보유 수량 기준)
-    const history = await this.dividendHistoryCalculator.calculate(authUser, {
-      to,
-      accountId,
-    });
+    //    (매수분은 위에서 읽은 것을 넘겨 같은 조회를 다시 하지 않는다)
+    const history = await this.dividendHistoryCalculator.calculate(
+      authUser,
+      { to, accountId },
+      purchases,
+    );
     const paidItems = history.months.flatMap((month) => month.items);
     const cumulativeAfterTax = new Map<string, Decimal>();
     for (const item of paidItems) {

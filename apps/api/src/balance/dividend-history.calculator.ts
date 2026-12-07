@@ -66,10 +66,14 @@ export class DividendHistoryCalculator {
    * 5. 지급일이 오늘(한국 시간) 이전인 지급분만 지급월별로 묶어 months·total에 넣고, 오늘 이후 지급 예정분은
    *    scheduled(합계 + 지급일 순 목록)로 따로 돌려준다. 합계는 응답에 보이는 값(버림 후)을 더한다
    *    (기간 수익률·월별 잔고는 months만 쓰므로 지급 예정 배당은 들어가지 않는다)
+   *
+   * purchases: 호출한 쪽이 이미 읽은 PurchaseReader.findByUser(authUser.id, input.accountId) 결과(거르지 않은 그대로).
+   * 주면 같은 조회를 다시 하지 않고, 없으면 여기서 조회한다
    */
   async calculate(
     authUser: AuthUser,
     input: DividendHistoryRequest,
+    purchases?: PurchaseDateBalance[],
   ): Promise<DividendHistoryResponse> {
     const from = input.from ?? null;
     const to = input.to ?? null;
@@ -77,12 +81,11 @@ export class DividendHistoryCalculator {
     const responseTo = to ?? todayInSeoul();
 
     // 1. 보유했던 종목 (계좌를 주면 그 계좌 매수분만 → 보유 수량도 그 계좌 기준)
-    const purchases = await this.purchaseReader.findByUser(
-      authUser.id,
-      input.accountId,
-    );
+    const userPurchases =
+      purchases ??
+      (await this.purchaseReader.findByUser(authUser.id, input.accountId));
     const purchasesBySecurity = new Map<string, PurchaseDateBalance[]>();
-    for (const purchase of purchases) {
+    for (const purchase of userPurchases) {
       const list = purchasesBySecurity.get(purchase.securityId) ?? [];
       list.push(purchase);
       purchasesBySecurity.set(purchase.securityId, list);
@@ -306,16 +309,10 @@ export const needsRefresh = (
 
 
 /**
- * 배당을 받을 권리가 있는 수량.
+ * 매수분 하나가 배당을 받을 권리가 있는지.
  * - 배당락일이 있으면: 매수일 < 배당락일 이고 (미매도 또는 매도일 >= 배당락일). 락일 당일 매수는 못 받고, 락일 당일 매도는 받는다
  * - 없으면(예전 행): 매수일 <= 기준일 이고 (미매도 또는 매도일 > 기준일)
  */
-export const entitledQuantity = (
-  purchases: PurchaseDateBalance[],
-  dividend: Pick<Dividend, 'noticeDate' | 'exDividendDate'>,
-): Decimal => sumAmount(purchases.filter((p) => isEntitled(p, dividend)));
-
-/** 매수분 하나가 배당을 받을 권리가 있는지 (규칙은 entitledQuantity) */
 export const isEntitled = (
   p: Pick<PurchaseDateBalance, 'purchaseDate' | 'saleDate'>,
   dividend: Pick<Dividend, 'noticeDate' | 'exDividendDate'>,

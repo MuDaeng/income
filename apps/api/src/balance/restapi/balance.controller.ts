@@ -18,7 +18,6 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { PurchaseDateBalance } from '@app/common';
 import { CurrentUser } from '../../auth/restapi/current-user.decorator.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { BalanceService } from './balance.service.js';
@@ -69,6 +68,7 @@ import {
   periodReturnSchema,
 } from './dto/period-return.schema.js';
 import { PeriodReturnService } from './period-return.service.js';
+import { PurchaseBalanceResponse } from './dto/purchase-balance.dto.js';
 import { PurchaseHistoryResponse } from './dto/purchase-history.dto.js';
 import {
   type PurchaseHistoryRequest,
@@ -114,10 +114,11 @@ export class BalanceController {
     summary:
       '매수 잔고 등록: 종목·매수일 시세 검증 후 사용자 잔고와 매수일별 잔고 등록',
   })
+  @ApiCreatedResponse({ type: PurchaseBalanceResponse })
   register(
     @CurrentUser() user: AuthUser,
     @Body({ schema: registerBalanceSchema }) body: RegisterBalanceRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     return this.balanceService.registerBalance(user, body);
   }
 
@@ -128,10 +129,11 @@ export class BalanceController {
     summary:
       '매도 등록: 매수분(매수일·sequence)의 전량 또는 일부를 매도일로 매도 처리',
   })
+  @ApiCreatedResponse({ type: PurchaseBalanceResponse })
   sell(
     @CurrentUser() user: AuthUser,
     @Body({ schema: sellBalanceSchema }) body: SellBalanceRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     return this.balanceService.sellBalance(user, body);
   }
 
@@ -142,10 +144,11 @@ export class BalanceController {
     summary:
       '계좌별 일괄매도: 계좌(accountId, 없으면 그 증권사의 첫 계좌)의 미매도 매수분(매도일 이전 매수)을 매수일 최근 순으로 수량만큼 매도',
   })
+  @ApiCreatedResponse({ type: [PurchaseBalanceResponse] })
   bulkSell(
     @CurrentUser() user: AuthUser,
     @Body({ schema: bulkSellBalanceSchema }) body: BulkSellBalanceRequest,
-  ): Promise<PurchaseDateBalance[]> {
+  ): Promise<PurchaseBalanceResponse[]> {
     return this.balanceService.bulkSellBalance(user, body);
   }
 
@@ -234,10 +237,11 @@ export class BalanceController {
     summary:
       '매수분 구매 환율 수정: 종목·매수일·sequence로 매수분 하나의 환율 변경(USD 종목만), null이면 저장 환율 삭제',
   })
+  @ApiOkResponse({ type: PurchaseBalanceResponse })
   updateExchangeRate(
     @CurrentUser() user: AuthUser,
     @Body({ schema: updateExchangeRateSchema }) body: UpdateExchangeRateRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     return this.balanceService.updateExchangeRate(user, body);
   }
 
@@ -248,11 +252,12 @@ export class BalanceController {
     summary:
       '매수분 계좌 이동: 종목·매수일·sequence로 매수분 하나를 내 다른 계좌로 옮김 (매도된 행도 가능, 타사 이전 등)',
   })
+  @ApiOkResponse({ type: PurchaseBalanceResponse })
   updatePurchaseAccount(
     @CurrentUser() user: AuthUser,
     @Body({ schema: updatePurchaseAccountSchema })
     body: UpdatePurchaseAccountRequest,
-  ): Promise<PurchaseDateBalance> {
+  ): Promise<PurchaseBalanceResponse> {
     return this.balanceService.updatePurchaseAccount(user, body);
   }
 

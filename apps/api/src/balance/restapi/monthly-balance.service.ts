@@ -69,16 +69,20 @@ export class MonthlyBalanceService {
     });
     const lastDate = months[months.length - 1].date;
 
-    const purchases = (
-      await this.purchaseReader.findByUser(authUser.id, accountId)
-    ).filter((p) => p.purchaseDate <= lastDate);
+    const userPurchases = await this.purchaseReader.findByUser(
+      authUser.id,
+      accountId,
+    );
+    const purchases = userPurchases.filter((p) => p.purchaseDate <= lastDate);
 
     // 처음부터 마지막 기준일까지 지급된 배당금 (이 호출이 보유 종목을 온라인 갱신함).
-    // 계좌를 주면 그 계좌 매수분의 보유 수량으로만 배당을 계산
-    const history = await this.dividendHistoryCalculator.calculate(authUser, {
-      to: lastDate,
-      accountId,
-    });
+    // 계좌를 주면 그 계좌 매수분의 보유 수량으로만 배당을 계산.
+    // 매수분은 거르기 전 목록을 넘긴다 (calculate가 직접 조회하던 것과 같은 결과, 조회는 한 번)
+    const history = await this.dividendHistoryCalculator.calculate(
+      authUser,
+      { to: lastDate, accountId },
+      userPurchases,
+    );
     const dividends = history.months
       .flatMap((month) => month.items)
       .filter((item) => item.krwAmount !== null);
