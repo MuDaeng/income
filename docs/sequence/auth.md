@@ -39,38 +39,20 @@ Google 로그인 callback. state를 검증하고 Google에서 프로필을 받�
 - 응답: 302 `{frontendUrl}/auth/callback` (`@Redirect()` + `{ url }`), `Set-Cookie: refreshToken`
 - 예외: state 불일치 401, Google 계정에 이메일 없음 401 (둘 다 Guard·Strategy에서)
 
-다이어그램 앞의 OAuth 처리: `OAuthStateStore.verify`가 `oauthState` cookie를 읽어 지우고 query의 state와 상수 시간 비교(불일치 401) → passport-oauth2가 code를 Google access token으로 교환 → passport-google-oauth20이 프로필 조회 → `GoogleStrategy.validate`(이메일 없으면 401)가 `AuthService.findOrCreateOauthUser`를 부른다. 다이어그램은 이 Service 호출부터 그린다.
+다이어그램 앞의 OAuth 처리: `OAuthStateStore.verify`가 `oauthState` cookie를 읽어 지우고 query의 state와 상수 시간 비교(불일치 401) → passport-oauth2가 code를 Google access token으로 교환 → passport-google-oauth20이 프로필 조회 → `GoogleStrategy.validate`(이메일 없으면 401)가 `AuthService.findOrCreateOauthUser`를 불러 `User`를 찾거나 만든다. 그 `User`가 `req.user`가 되어 `@GoogleUser()`로 컨트롤러에 들어간다. 메인 다이어그램은 컨트롤러부터 그리고, `findOrCreateOauthUser`의 내부는 아래 하위 흐름에 따로 그린다.
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant AC as AuthController
     participant AS as AuthService
-    participant OR as OauthRepository
-    participant UR as UserRepository
-    participant URR as UserRuleRepository
     participant TR as TokenRepository
     participant TP as TokenProvider
+    participant URR as UserRuleRepository
     participant RTC as RefreshTokenContext
     participant DB as MySQL
-    Note over C,AS: GET /auth/google/callback?code&state: OAuth 처리(state 검증·code 교환·프로필 조회) 뒤 GoogleStrategy.validate가 findOrCreateOauthUser를 부른다
-    C->>AS: (GoogleStrategy.validate가 호출) findOrCreateOauthUser(GOOGLE, email)
-    Note over AS,DB: @Transactional()
-    AS->>OR: findOne(where type·name, relations user)
-    OR->>DB: SELECT oauth JOIN user WHERE type = GOOGLE AND name = email
-    OR-->>AS: Oauth 또는 null
-    alt 이미 가입
-        AS-->>AS: oauth.user
-    else 새 사용자
-        AS->>UR: save(create())
-        UR->>DB: INSERT user
-        AS->>OR: save(create({ user, type, name }))
-        OR->>DB: INSERT oauth
-        AS->>URR: save(create({ id: user.id, rule: USER }))
-        URR->>DB: INSERT user_rule
-    end
-    Note over C,AC: validate가 돌려준 User가 req.user가 되고 @GoogleUser()로 컨트롤러에 들어간다
-    C->>AC: googleCallback(@GoogleUser user)
+    Note over C,AS: Guard 단계(GoogleStrategy.validate)에서 AuthService.findOrCreateOauthUser가 먼저 호출되어 User를 만든다 (아래 하위 흐름)
+    C->>AC: GET /auth/google/callback?code&state → googleCallback(@GoogleUser user)
     AC->>AS: loginWithOauth(user)
     Note over AS,DB: @Transactional()
     AS->>TR: delete(userId, updatedAt 이전 now − jwtRefreshExpiresIn)
@@ -90,6 +72,35 @@ sequenceDiagram
     RTC->>RTC: store().res.cookie(refreshToken, httpOnly, SameSite=Lax, path /auth, maxAge)
     AS-->>AC: { url: frontendUrl/auth/callback }
     AC-->>C: 302 Location: {frontendUrl}/auth/callback (Set-Cookie refreshToken)
+```
+
+### 하위 흐름: AuthService.findOrCreateOauthUser (GoogleStrategy.validate에서 호출)
+
+`GoogleStrategy.validate`가 Google 프로필의 이메일로 부른다. 이미 가입한 사용자면 그 `User`를, 아니면 `User`·`Oauth`·`UserRule(USER)`를 한 트랜잭션에 저장하고 새 `User`를 돌려준다. 돌려준 `User`가 `req.user`가 된다.
+
+```mermaid
+sequenceDiagram
+    participant AS as AuthService
+    participant OR as OauthRepository
+    participant UR as UserRepository
+    participant URR as UserRuleRepository
+    participant DB as MySQL
+    AS->>AS: findOrCreateOauthUser(GOOGLE, email)
+    Note over AS,DB: @Transactional()
+    AS->>OR: findOne(where type·name, relations user)
+    OR->>DB: SELECT oauth JOIN user WHERE type = GOOGLE AND name = email
+    OR-->>AS: Oauth 또는 null
+    alt 이미 가입
+        AS-->>AS: oauth.user 반환
+    else 새 사용자
+        AS->>UR: save(create())
+        UR->>DB: INSERT user
+        AS->>OR: save(create({ user, type, name }))
+        OR->>DB: INSERT oauth
+        AS->>URR: save(create({ id: user.id, rule: USER }))
+        URR->>DB: INSERT user_rule
+        AS-->>AS: 새 User 반환
+    end
 ```
 
 ## POST /auth/access

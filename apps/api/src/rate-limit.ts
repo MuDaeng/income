@@ -14,5 +14,5 @@ export const THROTTLER_OPTIONS: ThrottlerModuleOptions = [
 /** 로그인·토큰 발급 (/auth/google, /auth/google/callback, /auth/access, /auth/reissue): 분당 10회 */
 export const AUTH_THROTTLE = { default: { ttl: MINUTE, limit: 10 } };
 
-/** 로그인 없이 외부 API 갱신을 일으키는 시세 조회 (GET /daily-securities): 분당 30회 */
+/** 로그인 없이 외부 API 갱신을 일으키는 시세·배당 조회 (GET /daily-securities, GET /dividends): 분당 30회 */
 export const PRICE_THROTTLE = { default: { ttl: MINUTE, limit: 30 } };

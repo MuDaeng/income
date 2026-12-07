@@ -2,7 +2,7 @@
 
 `apps/api`(NestJS HTTP API)의 엔드포인트마다 요청이 어떤 클래스와 메서드를 거쳐 DB·외부 API까지 가는지 Mermaid `sequenceDiagram`으로 정리한 문서다. batch 앱(`apps/batch`)은 다루지 않는다.
 
-- 기준 코드: master `41b179b` (2026-12-07)
+- 기준 코드: `3683834` (2026-12-07)
 - 전역 prefix는 없다(`main.ts`에 `setGlobalPrefix` 없음). 경로는 컨트롤러 경로 그대로다.
 - 코드가 바뀌면 이 문서도 함께 고친다. 다이어그램은 실제 코드를 읽고 그렸고, 코드에 없는 호출은 넣지 않았다.
 
@@ -106,6 +106,7 @@
 | `SecurityRefresher.refresh(security)` (종목별 배당·시세 온라인 갱신, KIS 호출) | [daily-security.md](./daily-security.md#get-daily-securities) | `GET /daily-securities`, `GET /dividends`, `POST /balance`, `GET /balance/dividends`, `GET /balance/dividend-metrics`, `GET /balance/returns`, `GET /balance/monthly` |
 | `KisClient.withToken` (KIS 토큰 재사용·만료 시 재발급) | [daily-security.md](./daily-security.md#하위-흐름-kisclientwithtoken) | `SecurityRefresher`를 거치는 모든 엔드포인트 |
 | `DividendHistoryCalculator.calculate` (배당금 내역 계산) | [balance.md](./balance.md#get-balancedividends) | `GET /balance/dividends`, `GET /balance/returns`, `GET /balance/monthly` (뒤의 둘은 이미 읽은 매수분을 넘겨 `findByUser`를 한 번만 실행) |
+| `AuthService.findOrCreateOauthUser` (Google 사용자 찾기·가입, `GoogleStrategy.validate`에서 호출) | [auth.md](./auth.md#하위-흐름-authservicefindorcreateoauthuser-googlestrategyvalidate에서-호출) | `GET /auth/google/callback` |
 | `AccountWriter.resolve` (매수·매도 계좌 결정) | [balance.md](./balance.md#post-balance) | `POST /balance`, `POST /balance/sale/bulk`, `POST /balance/toss`·`kis`·`kiwoom` |
 | `PurchaseWriter.sell` / `sellLifo` (매도 처리) | [balance.md](./balance.md#post-balancesale), [balance.md](./balance.md#post-balancesalebulk) | `POST /balance/sale`, `POST /balance/sale/bulk`, `POST /balance/toss`·`kis`·`kiwoom` |
 
