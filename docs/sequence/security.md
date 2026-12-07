@@ -3,36 +3,27 @@
 `apps/api/src/security/restapi/security.controller.ts` → `SecurityService` (`security.service.ts`)
 
 - 로그인 없이 호출할 수 있다.
-- 속도 제한은 기본(IP당 분당 100회). 외부 API를 부르지 않는다(종목 목록은 batch가 Toss에서 받는다).
+- 요청 제한은 기본(IP당 분당 100회). 외부 API를 부르지 않는다(종목 목록은 batch가 Toss에서 받는다).
+- Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
 
 ## GET /securities
 
 종목 검색. symbol 완전일치 → 종목명 완전일치 → 종목명 부분일치(종목명 순) 순서로 중복 없이 합쳐 최대 20건(`SEARCH_LIMIT`)을 돌려주고, 종목마다 저장된 최근 종가를 붙인다. ISIN으로는 찾지 않는다.
 
-- 인증/권한: 없음
+- 인증: 없음
 - 입력: query `searchSecuritiesSchema` (`keyword`, trim 후 1자 이상)
 - 응답: 200 `SecuritySearchItemDto[]` (`id`, `symbol`, `name`, `currency`, `closingPrice`·`priceDate`: 시세 없으면 null)
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant VP as StandardSchemaValidationPipe
     participant SC as SecurityController
     participant SS as SecurityService
     participant SR as SecurityRepository
     participant DPR as DailyPriceReader
     participant DSR as DailySecurityRepository
     participant DB as MySQL
-    C->>TG: GET /securities?keyword
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>VP: @Query searchSecuritiesSchema
-    alt keyword 비어 있음
-        VP-->>C: 400 symbol 또는 종목명을 입력하세요.
-    end
-    VP->>SC: search(query)
+    C->>SC: GET /securities?keyword → search(query)
     SC->>SS: searchSecurities(query)
     SS->>SR: find(where symbol = keyword, order id, take 20)
     SR->>DB: SELECT security WHERE symbol = ? LIMIT 20

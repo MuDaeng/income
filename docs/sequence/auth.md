@@ -6,35 +6,26 @@
 - refresh token은 httpOnly cookie `refreshToken`(`path: /auth`)에 담긴다. cookie 쓰기는 `RefreshTokenContext.setRefreshTokenCookie`가 하며, 모든 요청에서 `RefreshTokenContextMiddleware`가 연 `AsyncLocalStorage` 컨텍스트의 `res`를 쓴다.
 - 로그인 세션은 `Token` 행 하나(기기마다 1행)다.
 - `/auth/google`, `/auth/google/callback`, `/auth/access`, `/auth/reissue`는 `@Throttle(AUTH_THROTTLE)`: IP당 분당 10회. `/auth/me`는 기본(분당 100회).
+- Guard·Strategy(`AuthGuard('google')`/`GoogleStrategy`/`OAuthStateStore`, `RefreshTokenGuard`, `AuthGuard('jwt')`)와 `ThrottlerGuard`, `RefreshTokenContextMiddleware`는 다이어그램에 그리지 않는다. 그 흐름과 실패 응답(401·429)은 [README](./README.md#공통-요청-흐름)와 각 엔드포인트 설명에 글로 적는다.
 
 ## GET /auth/google
 
 Google 로그인을 시작한다. passport가 로그인 CSRF 방지용 state를 만들어 cookie에 넣고 Google 로그인 페이지로 리다이렉트한다. 컨트롤러 메서드 본문은 실행되지 않는다.
 
-- 인증/권한: 없음 (`AuthGuard('google')`)
-- 속도 제한: `AUTH_THROTTLE` (분당 10회)
+- 인증: 없음 (`AuthGuard('google')`가 Google 로그인으로 보냄)
+- 요청 제한: `AUTH_THROTTLE` (IP당 분당 10회)
 - 응답: 302 Google 인증 URL
+
+`AuthGuard('google')`(passport-oauth2)가 code가 없는 요청을 인증 시작으로 보고, `OAuthStateStore.store`가 `randomBytes(24)`로 state를 만들어 httpOnly `oauthState` cookie(SameSite=Lax, `path: /auth/google`, 10분)에 넣은 뒤 Google 인증 URL(client_id, redirect_uri, scope email·profile, state)로 302 리다이렉트한다. Guard 안에서 응답이 끝나므로 Controller·Service가 없어 다이어그램은 사용자와 Google 사이의 리다이렉트만 그린다.
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant GG as AuthGuard(google)/GoogleStrategy
-    participant OS as OAuthStateStore
     participant AC as AuthController
     participant G as Google OAuth
-    C->>TG: GET /auth/google
-    alt IP당 한도 초과 (AUTH_THROTTLE 10회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>GG: canActivate
-    GG->>GG: passport-oauth2 authenticate (code 없음 → 인증 시작)
-    GG->>OS: store(req, cb)
-    OS->>OS: randomBytes(24) → state
-    OS->>OS: res.cookie(oauthState, httpOnly, SameSite=Lax, path /auth/google, 10분)
-    OS-->>GG: cb(null, state)
-    GG-->>C: 302 Location: Google 인증 URL (client_id, redirect_uri, scope email·profile, state)
-    Note over GG,AC: 리다이렉트로 응답이 끝나므로 AuthController.googleLogin()은 실행되지 않는다
+    C->>AC: GET /auth/google
+    Note over C,AC: AuthGuard('google')가 state cookie를 넣고 302로 Google 인증 URL로 보낸다. googleLogin() 본문은 실행되지 않는다
+    AC-->>C: 302 Location: Google 인증 URL (state 포함, Set-Cookie oauthState)
     C->>G: 사용자가 Google에서 로그인·동의
     G-->>C: 302 GET /auth/google/callback?code&state
 ```
@@ -43,19 +34,16 @@ sequenceDiagram
 
 Google 로그인 callback. state를 검증하고 Google에서 프로필을 받아 사용자를 찾거나 만든 뒤, access/refresh token을 발급해 `Token` 행으로 저장하고 refresh token을 cookie로 내려준 뒤 프론트엔드 `/auth/callback`으로 리다이렉트한다.
 
-- 인증/권한: 없음 (`AuthGuard('google')`, 컨트롤러는 `@GoogleUser()`로 `User`를 받음)
-- 속도 제한: `AUTH_THROTTLE` (분당 10회)
+- 인증: 없음 (`AuthGuard('google')`의 OAuth 처리, 컨트롤러는 `@GoogleUser()`로 `User`를 받음)
+- 요청 제한: `AUTH_THROTTLE` (IP당 분당 10회)
 - 응답: 302 `{frontendUrl}/auth/callback` (`@Redirect()` + `{ url }`), `Set-Cookie: refreshToken`
-- 예외: state 불일치 401, Google 계정에 이메일 없음 401
+- 예외: state 불일치 401, Google 계정에 이메일 없음 401 (둘 다 Guard·Strategy에서)
+
+다이어그램 앞의 OAuth 처리: `OAuthStateStore.verify`가 `oauthState` cookie를 읽어 지우고 query의 state와 상수 시간 비교(불일치 401) → passport-oauth2가 code를 Google access token으로 교환 → passport-google-oauth20이 프로필 조회 → `GoogleStrategy.validate`(이메일 없으면 401)가 `AuthService.findOrCreateOauthUser`를 부른다. 다이어그램은 이 Service 호출부터 그린다.
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant MW as RefreshTokenContextMiddleware
-    participant TG as ThrottlerGuard
-    participant GG as AuthGuard(google)/GoogleStrategy
-    participant OS as OAuthStateStore
-    participant G as Google OAuth
     participant AC as AuthController
     participant AS as AuthService
     participant OR as OauthRepository
@@ -65,36 +53,14 @@ sequenceDiagram
     participant TP as TokenProvider
     participant RTC as RefreshTokenContext
     participant DB as MySQL
-    C->>MW: GET /auth/google/callback?code&state (Cookie oauthState)
-    MW->>MW: AsyncLocalStorage.run({ res })
-    MW->>TG: next()
-    alt IP당 한도 초과 (AUTH_THROTTLE 10회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>GG: canActivate
-    GG->>OS: verify(req, state, cb)
-    OS->>OS: req.cookies.oauthState 읽고 res.clearCookie(oauthState)
-    OS->>OS: sameString(cookie, state) (timingSafeEqual)
-    alt cookie 없음 / state 불일치
-        OS-->>GG: cb(null, false, OAuth state가 일치하지 않습니다.)
-        GG-->>C: 401 Unauthorized
-    end
-    OS-->>GG: cb(null, true)
-    GG->>G: code → access token 교환 (passport-oauth2)
-    G-->>GG: accessToken
-    GG->>G: 사용자 프로필 조회 (passport-google-oauth20)
-    G-->>GG: Profile
-    GG->>GG: GoogleStrategy.validate(accessToken, refreshToken, profile)
-    alt profile.emails[0] 없음
-        GG-->>C: 401 Google 계정에 이메일이 없습니다.
-    end
-    GG->>AS: findOrCreateOauthUser(GOOGLE, email)
+    Note over C,AS: GET /auth/google/callback?code&state: OAuth 처리(state 검증·code 교환·프로필 조회) 뒤 GoogleStrategy.validate가 findOrCreateOauthUser를 부른다
+    C->>AS: (GoogleStrategy.validate가 호출) findOrCreateOauthUser(GOOGLE, email)
     Note over AS,DB: @Transactional()
     AS->>OR: findOne(where type·name, relations user)
     OR->>DB: SELECT oauth JOIN user WHERE type = GOOGLE AND name = email
     OR-->>AS: Oauth 또는 null
     alt 이미 가입
-        AS-->>GG: oauth.user
+        AS-->>AS: oauth.user
     else 새 사용자
         AS->>UR: save(create())
         UR->>DB: INSERT user
@@ -102,9 +68,9 @@ sequenceDiagram
         OR->>DB: INSERT oauth
         AS->>URR: save(create({ id: user.id, rule: USER }))
         URR->>DB: INSERT user_rule
-        AS-->>GG: User
     end
-    GG->>AC: googleCallback(@GoogleUser user)
+    Note over C,AC: validate가 돌려준 User가 req.user가 되고 @GoogleUser()로 컨트롤러에 들어간다
+    C->>AC: googleCallback(@GoogleUser user)
     AC->>AS: loginWithOauth(user)
     Note over AS,DB: @Transactional()
     AS->>TR: delete(userId, updatedAt 이전 now − jwtRefreshExpiresIn)
@@ -130,17 +96,14 @@ sequenceDiagram
 
 로그인 직후 cookie의 refresh token으로 access token을 발급한다. refresh token은 그대로 두고 `Token` 행의 access token만 바꾼다.
 
-- 인증/권한: refresh token cookie (`RefreshTokenGuard`)
-- 속도 제한: `AUTH_THROTTLE` (분당 10회)
+- 인증: refresh token 쿠키 (`RefreshTokenGuard`가 cookie를 `TokenProvider.verifyRefreshToken`으로 검증하고 token과 `sub`를 `RefreshTokenContext`에 넣는다. 없거나 유효하지 않으면 401)
+- 요청 제한: `AUTH_THROTTLE` (IP당 분당 10회)
 - 응답: 200 `{ accessToken }` (`@HttpCode(200)`)
-- 예외: cookie 없음·검증 실패·DB에 없는 token 401
+- 예외: DB에 없는 token 또는 sub 불일치 401 (서비스). cookie 없음·검증 실패 401은 Guard
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant MW as RefreshTokenContextMiddleware
-    participant TG as ThrottlerGuard
-    participant RG as RefreshTokenGuard
     participant AC as AuthController
     participant AS as AuthService
     participant RTC as RefreshTokenContext
@@ -148,25 +111,7 @@ sequenceDiagram
     participant TR as TokenRepository
     participant URR as UserRuleRepository
     participant DB as MySQL
-    C->>MW: POST /auth/access (Cookie refreshToken)
-    MW->>MW: AsyncLocalStorage.run({ res })
-    MW->>TG: next()
-    alt IP당 한도 초과 (AUTH_THROTTLE 10회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>RG: canActivate
-    RG->>RG: req.cookies.refreshToken
-    alt cookie 없음
-        RG-->>C: 401 refresh token이 없습니다.
-    end
-    RG->>TP: verifyRefreshToken(refreshToken)
-    TP->>TP: jwtService.verifyAsync(refresh secret)
-    alt 서명·만료 오류
-        TP-->>C: 401 유효하지 않은 refresh token입니다.
-    end
-    TP-->>RG: { sub }
-    RG->>RTC: set(refreshToken, sub)
-    RG->>AC: access()
+    C->>AC: POST /auth/access (Cookie refreshToken) → access()
     AC->>AS: issueAccessToken()
     Note over AS,DB: @Transactional()
     AS->>AS: findTokenInContext()
@@ -194,17 +139,14 @@ sequenceDiagram
 
 access token 만료 시 재발급한다(refresh token rotation). 그 세션의 `Token` 행만 새 access/refresh token으로 바꾸고 refresh token cookie도 교체한다. 이전 refresh token은 테이블에서 사라져 다시 쓸 수 없다.
 
-- 인증/권한: refresh token cookie (`RefreshTokenGuard`)
-- 속도 제한: `AUTH_THROTTLE` (분당 10회)
+- 인증: refresh token 쿠키 (`RefreshTokenGuard`가 cookie를 `TokenProvider.verifyRefreshToken`으로 검증하고 token과 `sub`를 `RefreshTokenContext`에 넣는다. 없거나 유효하지 않으면 401)
+- 요청 제한: `AUTH_THROTTLE` (IP당 분당 10회)
 - 응답: 200 `{ accessToken }`, `Set-Cookie: refreshToken` (새 값)
-- 예외: cookie 없음·검증 실패·DB에 없는 token 401
+- 예외: DB에 없는 token 또는 sub 불일치 401 (서비스). cookie 없음·검증 실패 401은 Guard
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant MW as RefreshTokenContextMiddleware
-    participant TG as ThrottlerGuard
-    participant RG as RefreshTokenGuard
     participant AC as AuthController
     participant AS as AuthService
     participant RTC as RefreshTokenContext
@@ -212,25 +154,7 @@ sequenceDiagram
     participant TR as TokenRepository
     participant URR as UserRuleRepository
     participant DB as MySQL
-    C->>MW: POST /auth/reissue (Cookie refreshToken)
-    MW->>MW: AsyncLocalStorage.run({ res })
-    MW->>TG: next()
-    alt IP당 한도 초과 (AUTH_THROTTLE 10회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>RG: canActivate
-    RG->>RG: req.cookies.refreshToken
-    alt cookie 없음
-        RG-->>C: 401 refresh token이 없습니다.
-    end
-    RG->>TP: verifyRefreshToken(refreshToken)
-    TP->>TP: jwtService.verifyAsync(refresh secret)
-    alt 서명·만료 오류
-        TP-->>C: 401 유효하지 않은 refresh token입니다.
-    end
-    TP-->>RG: { sub }
-    RG->>RTC: set(refreshToken, sub)
-    RG->>AC: reissue()
+    C->>AC: POST /auth/reissue (Cookie refreshToken) → reissue()
     AC->>AS: reissueTokens()
     Note over AS,DB: @Transactional()
     AS->>AS: findTokenInContext()
@@ -263,31 +187,19 @@ sequenceDiagram
 
 Bearer access token의 사용자를 DB에서 조회해 돌려준다.
 
-- 인증/권한: Bearer access token (`AuthGuard('jwt')`)
-- 속도 제한: 기본 (분당 100회)
+- 인증: JWT(Bearer)
+- 요청 제한: 기본 (IP당 분당 100회)
 - 응답: 200 `MeResponse` (`auth/restapi/dto/me.dto.ts`: `id`, `createdAt`, `updatedAt`)
-- 예외: 토큰 오류 401, 삭제된 사용자 401
+- 예외: 삭제된 사용자 401 (서비스)
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
     participant AC as AuthController
     participant AS as AuthService
     participant UR as UserRepository
     participant DB as MySQL
-    C->>TG: GET /auth/me (Authorization: Bearer)
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>AC: me(@CurrentUser user)
+    C->>AC: GET /auth/me (Authorization: Bearer) → me(@CurrentUser user)
     AC->>AS: getMe(user)
     AS->>UR: findOneBy({ id: user.id })
     UR->>DB: SELECT user WHERE id = ?

@@ -4,14 +4,15 @@
 
 - 로그인 없이 호출할 수 있다.
 - 종목마다 외부 API(KIS) 갱신을 일으키므로 `@Throttle(PRICE_THROTTLE)`: IP당 분당 30회.
+- Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
 - 이 파일에 `SecurityRefresher.refresh`와 `KisClient` 토큰 처리의 자세한 흐름을 그린다. 다른 엔드포인트는 이 흐름을 `refresh(security)` 호출 하나로 표시한다.
 
 ## GET /daily-securities
 
 ISIN(`securityId`, 완전일치)으로 종목의 일별 시가·종가·고가·저가를 날짜 오름차순으로 돌려준다. 읽기 전에 그 종목의 배당·시세를 KIS에서 갱신한다(종목별 하루 한 번, 실패해도 저장분으로 응답).
 
-- 인증/권한: 없음
-- 속도 제한: `PRICE_THROTTLE` (분당 30회)
+- 인증: 없음
+- 요청 제한: `PRICE_THROTTLE` (IP당 분당 30회)
 - 입력: query `dailyPriceSchema` (`securityId`, `from?`, `to?`, `from ≤ to`)
 - 응답: 200 `DailyPriceResponse` (`security`, `from`: 입력 또는 null, `to`: 입력 또는 오늘, `prices[]`)
 - 예외: 종목 없음 404
@@ -19,8 +20,6 @@ ISIN(`securityId`, 완전일치)으로 종목의 일별 시가·종가·고가·
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant VP as StandardSchemaValidationPipe
     participant DC as DailySecurityController
     participant DS as DailySecurityService
     participant SR as SecurityRepository
@@ -34,15 +33,7 @@ sequenceDiagram
     participant KC as KisClient
     participant KIS as KIS Open API
     participant DB as MySQL
-    C->>TG: GET /daily-securities?securityId&from&to
-    alt IP당 한도 초과 (PRICE_THROTTLE 30회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>VP: @Query dailyPriceSchema (isOrderedDateRange 포함)
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>DC: getDailyPrices(query)
+    C->>DC: GET /daily-securities?securityId&from&to → getDailyPrices(query)
     DC->>DS: getDailyPrices(query)
     DS->>SR: findOneBy({ id: securityId })
     SR->>DB: SELECT security WHERE id = ?

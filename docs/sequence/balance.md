@@ -2,8 +2,8 @@
 
 `apps/api/src/balance/restapi/balance.controller.ts` → `BalanceService`, `DividendHistoryService`, `DividendMetricsService`, `PeriodReturnService`, `MonthlyBalanceService` (`apps/api/src/balance/restapi/`)
 
-- 모든 라우트에 `@UseGuards(AuthGuard('jwt'))`: Bearer access token이 필요하다(없으면 401).
-- 속도 제한은 기본(IP당 분당 100회).
+- 모든 라우트가 JWT(Bearer) 인증이다(`@UseGuards(AuthGuard('jwt'))`). 요청 제한은 기본(IP당 분당 100회).
+- Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
 - 쓰기 엔드포인트(`POST`·`PATCH`·`DELETE`)는 `@Transactional()` 안에서 먼저 `AccountWriter.lockOwner`로 `User` 행을 잠근다. 같은 사용자의 쓰기가 순서대로 실행되어 sequence와 `UserBalance`가 겹치지 않는다.
 - 매수분 하나는 (`securityId`, `purchaseDate`, `sequence`)로 정해진다. sequence는 계좌와 상관없이 같은 사용자·종목·매수일 안의 max + 1이다.
 - `SecurityRefresher.refresh`의 자세한 흐름(KIS 배당·시세 갱신)은 [daily-security.md](./daily-security.md#get-daily-securities)에 있다. 이 파일에서는 `refresh(security)` 호출로만 표시한다.
@@ -13,7 +13,7 @@
 
 매수 잔고 하나를 등록한다. 종목·매수일 시세·가격 범위를 검증하고, 계좌를 정해 `UserBalance`와 `PurchaseDateBalance`를 저장한다. 트랜잭션이 커밋된 뒤 그 종목의 배당·시세를 갱신한다(실패해도 등록 결과는 그대로).
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `registerBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `purchaseDate`, `amount`, `price`, `saleDate?`, `exchangeRate?`, `saleDate ≥ purchaseDate`)
 - 응답: 201 `PurchaseBalanceResponse`
 - 예외: 종목 없음 404, 매수일 시세 없음 400, 가격이 그날 저가~고가 밖 400, 계좌 404/400
@@ -21,9 +21,6 @@
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -41,21 +38,7 @@ sequenceDiagram
     participant PDBR as PurchaseDateBalanceRepository
     participant RF as SecurityRefresher
     participant DB as MySQL
-    C->>TG: POST /balance { securityId, securityCompany, accountId?, purchaseDate, amount, price, saleDate?, exchangeRate? }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body registerBalanceSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: register(user, body)
+    C->>BC: POST /balance { securityId, securityCompany, accountId?, purchaseDate, amount, price, saleDate?, exchangeRate? } → register(user, body)
     BC->>BS: registerBalance(user, body)
     BS->>BS: saveBalance(user, body)
     Note over BS,DB: @Transactional() 시작 (saveBalance)
@@ -141,7 +124,7 @@ sequenceDiagram
 
 미매도 매수분 하나(종목·매수일·sequence)의 전량 또는 일부를 매도일로 매도 처리한다. 같은 매도일·매수가·환율·계좌의 매도 행이 있으면 거기에 합친다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `sellBalanceSchema` (`securityId`, `purchaseDate`, `sequence`, `amount`, `saleDate`, `saleDate ≥ purchaseDate`)
 - 응답: 201 `PurchaseBalanceResponse` (매도 처리된 행)
 - 예외: 미매도 매수분 없음 404, 종목 없음 404, 매도 수량이 보유 수량보다 많음 400
@@ -149,9 +132,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -160,21 +140,7 @@ sequenceDiagram
     participant PW as PurchaseWriter
     participant PDBR as PurchaseDateBalanceRepository
     participant DB as MySQL
-    C->>TG: POST /balance/sale { securityId, purchaseDate, sequence, amount, saleDate }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body sellBalanceSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: sell(user, body)
+    C->>BC: POST /balance/sale { securityId, purchaseDate, sequence, amount, saleDate } → sell(user, body)
     BC->>BS: sellBalance(user, body)
     Note over BS,DB: @Transactional()
     BS->>AW: lockOwner(userId)
@@ -236,7 +202,7 @@ sequenceDiagram
 
 계좌별 일괄매도. 계좌(`accountId`, 없으면 그 증권사의 첫 계좌)의 미매도 매수분 중 매도일 이전(포함)에 산 것을 매수일 최근 순(같은 날은 sequence 큰 순)으로 수량만큼 매도한다(LIFO).
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `bulkSellBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `amount`, `saleDate`)
 - 응답: 201 `PurchaseBalanceResponse[]` (처리 순서)
 - 예외: 계좌 404/400, 종목 없음 404, 대상 보유 수량 합계 부족 400(아무것도 매도하지 않음)
@@ -244,9 +210,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -257,21 +220,7 @@ sequenceDiagram
     participant PW as PurchaseWriter
     participant PDBR as PurchaseDateBalanceRepository
     participant DB as MySQL
-    C->>TG: POST /balance/sale/bulk { securityId, securityCompany, accountId?, amount, saleDate }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body bulkSellBalanceSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: bulkSell(user, body)
+    C->>BC: POST /balance/sale/bulk { securityId, securityCompany, accountId?, amount, saleDate } → bulkSell(user, body)
     BC->>BS: bulkSellBalance(user, body)
     Note over BS,DB: @Transactional()
     BS->>AW: lockOwner(userId)
@@ -356,7 +305,7 @@ sequenceDiagram
 
 Toss 거래내역으로 Toss 계좌 하나의 잔고를 다시 만든다(한 트랜잭션). 그 계좌의 매수분을 모두 지운 뒤, 주식 빌려주기 출고·반환을 상쇄하고, BUY·남은 입고를 등록(시세 검증 없음)하고, SELL·실제 출고를 LIFO 매도한다. Toss API를 호출하지 않고 요청 본문의 거래내역을 쓴다. `SecurityRefresher` 갱신은 하지 않는다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `bulkRegisterBalanceTossSchema` (`accountId?`, `transactionList[]` 1건 이상, `confirmedTransfersOut[]` 기본 `[]`)
 - 응답: 201 `BulkRegisterBalanceTossResponse` (`accountId`, `deletedCount`, `boughtCount`, `soldCount`, `skipped[]`, `lentTransfers[]`)
 - 예외: 계좌 404/400, LIFO 매도 시 보유 부족 400(삭제까지 전체 롤백)
@@ -364,9 +313,6 @@ Toss 거래내역으로 Toss 계좌 하나의 잔고를 다시 만든다(한 트
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -384,21 +330,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: POST /balance/toss { accountId?, transactionList, confirmedTransfersOut }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body bulkRegisterBalanceTossSchema (body 한도 1mb)
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: bulkRegisterToss(user, body)
+    C->>BC: POST /balance/toss { accountId?, transactionList, confirmedTransfersOut } → bulkRegisterToss(user, body)
     BC->>BS: bulkRegisterToss(user, body)
     Note over BS,DB: @Transactional() (실패하면 삭제까지 롤백)
     BS->>BS: resetImportAccount(userId, TOSS, accountId?)
@@ -516,7 +448,7 @@ sequenceDiagram
 
 한국투자증권 주문체결내역(계좌 하나)으로 그 계좌의 잔고를 다시 만든다(한 트랜잭션). 그 계좌 매수분을 모두 지운 뒤 매수 체결을 주문일 순으로 등록하고(시세 검증 없음, USD 구매 환율은 주문일 이전 최근 환율) 매도 체결을 LIFO 매도한다. KIS API를 호출하지 않고 요청 본문을 쓴다. 계좌가 여럿이면 계좌마다 호출한다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `bulkRegisterBalanceKisSchema` (`accountId?`, `accountNo?`, `transactionList[]` 1건 이상)
 - 응답: 201 `BulkRegisterBalanceKisResponse` (`accountId`, `deletedCount`, `boughtCount`, `soldCount`, `skipped[]`)
 - 예외: 계좌 404/400, LIFO 매도 시 보유 부족 400(전체 롤백)
@@ -524,9 +456,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -541,21 +470,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: POST /balance/kis { accountId?, accountNo?, transactionList }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body bulkRegisterBalanceKisSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: bulkRegisterKis(user, body)
+    C->>BC: POST /balance/kis { accountId?, accountNo?, transactionList } → bulkRegisterKis(user, body)
     BC->>BS: bulkRegisterKis(user, body)
     Note over BS,DB: @Transactional()
     BS->>BS: resetImportAccount(userId, KOREA_INVESTMENT, accountId?)
@@ -652,7 +567,7 @@ sequenceDiagram
 
 키움증권 매매 거래내역(계좌 하나)으로 그 계좌의 잔고를 다시 만든다(한 트랜잭션). 흐름은 `POST /balance/kis`와 같고, 종목은 `isinCode`로 찾고 거래일은 `executionDate`(없으면 `tradeDate`)다. 키움 API를 호출하지 않는다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `bulkRegisterBalanceKiwoomSchema` (`accountId?`, `accountNo?`, `transactionList[]` 1건 이상)
 - 응답: 201 `BulkRegisterBalanceKiwoomResponse` (`accountId`, `deletedCount`, `boughtCount`, `soldCount`, `skipped[]`)
 - 예외: 계좌 404/400, LIFO 매도 시 보유 부족 400(전체 롤백)
@@ -660,9 +575,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -678,21 +590,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: POST /balance/kiwoom { accountId?, accountNo?, transactionList }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body bulkRegisterBalanceKiwoomSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: bulkRegisterKiwoom(user, body)
+    C->>BC: POST /balance/kiwoom { accountId?, accountNo?, transactionList } → bulkRegisterKiwoom(user, body)
     BC->>BS: bulkRegisterKiwoom(user, body)
     Note over BS,DB: @Transactional()
     BS->>BS: resetImportAccount(userId, KIWOOM, accountId?)
@@ -791,7 +689,7 @@ sequenceDiagram
 
 통합잔고. 보유 종목별 수량·매입평균가·매입금액·평가금액(원화/외화)·수익률과 한국(KRW)·미국(USD)·전체 합계를 돌려준다. `accountId`를 주면 그 계좌 매수분만. 이 엔드포인트는 `SecurityRefresher` 갱신을 하지 않고 저장된 최신 종가·환율을 쓴다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `integratedBalanceSchema` (`accountId?`)
 - 응답: 200 `IntegratedBalanceResponse` (`items[]: BalanceItemDto`, `krwTotal`, `usdTotal`, `total`, `exchangeRate`, `exchangeRateDate`)
 - 예외: USD 매수분의 매수일 이전 환율 없음 404, 보유 USD 종목이 있는데 환율 없음 404, 종목 시세 없음 404
@@ -799,9 +697,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant UBR as UserBalanceRepository
@@ -814,21 +709,7 @@ sequenceDiagram
     participant DPR as DailyPriceReader
     participant DSR as DailySecurityRepository
     participant DB as MySQL
-    C->>TG: GET /balance?accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query integratedBalanceSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getIntegratedBalance(user, query)
+    C->>BC: GET /balance?accountId → getIntegratedBalance(user, query)
     BC->>BS: getIntegratedBalance(user, query)
     BS->>UBR: find(where userId, relations security, order securityId)
     UBR->>DB: SELECT user_balance JOIN security WHERE userId = ?
@@ -889,7 +770,7 @@ sequenceDiagram
 
 종목 하나의 매수 내역을 매수일 최신순(같은 날은 sequence 역순)으로 돌려준다. 매도한 매수분도 `saleDate`와 함께 포함한다. USD 종목은 저장된 구매 환율, 없으면 매수일 이전 최근 USD 환율을 붙인다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `purchaseHistorySchema` (`securityId`, `accountId?`)
 - 응답: 200 `PurchaseHistoryResponse` (`security`, `amount`: 미매도 합계, `accountAmounts[]`, `items[]: PurchaseHistoryItemDto`)
 - 예외: 종목 없음 404
@@ -897,9 +778,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant SR as SecurityRepository
@@ -909,21 +787,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: GET /balance/purchases?securityId&accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query purchaseHistorySchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getPurchases(user, query)
+    C->>BC: GET /balance/purchases?securityId&accountId → getPurchases(user, query)
     BC->>BS: getPurchases(user, query)
     BS->>SR: findOneBy({ id: securityId })
     SR->>DB: SELECT security WHERE id = ?
@@ -960,7 +824,7 @@ sequenceDiagram
 
 매수분 하나(종목·매수일·sequence)의 구매 환율을 바꾼다. USD 종목만 되고, `null`이면 저장 환율을 지운다(조회 때 매수일 환율로 계산). 매도된 행도 수정할 수 있다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `updateExchangeRateSchema` (`securityId`, `purchaseDate`, `sequence`, `exchangeRate`: 양수 문자열 또는 null)
 - 응답: 200 `PurchaseBalanceResponse`
 - 예외: 매수분 없음 404, 종목 없음 404, KRW 종목 400
@@ -968,9 +832,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -979,21 +840,7 @@ sequenceDiagram
     participant SR as SecurityRepository
     participant PW as PurchaseWriter
     participant DB as MySQL
-    C->>TG: PATCH /balance/purchases { securityId, purchaseDate, sequence, exchangeRate }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body updateExchangeRateSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: updateExchangeRate(user, body)
+    C->>BC: PATCH /balance/purchases { securityId, purchaseDate, sequence, exchangeRate } → updateExchangeRate(user, body)
     BC->>BS: updateExchangeRate(user, body)
     Note over BS,DB: @Transactional()
     BS->>AW: lockOwner(userId)
@@ -1029,7 +876,7 @@ sequenceDiagram
 
 매수분 하나를 내 다른 계좌로 옮긴다(타사 이전 등). 매도된 행도 옮길 수 있고, 그 행 하나만 바꾼다(합치거나 나누지 않음, sequence 그대로). 옮길 계좌의 증권사는 확인하지 않는다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: body `updatePurchaseAccountSchema` (`securityId`, `purchaseDate`, `sequence`, `accountId`)
 - 응답: 200 `PurchaseBalanceResponse`
 - 예외: 매수분 없음 404, 내 계좌 아님 404
@@ -1037,9 +884,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -1050,21 +894,7 @@ sequenceDiagram
     participant PW as PurchaseWriter
     participant UBR as UserBalanceRepository
     participant DB as MySQL
-    C->>TG: PATCH /balance/purchases/account { securityId, purchaseDate, sequence, accountId }
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Body updatePurchaseAccountSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: updatePurchaseAccount(user, body)
+    C->>BC: PATCH /balance/purchases/account { securityId, purchaseDate, sequence, accountId } → updatePurchaseAccount(user, body)
     BC->>BS: updatePurchaseAccount(user, body)
     Note over BS,DB: @Transactional()
     BS->>AW: lockOwner(userId)
@@ -1112,7 +942,7 @@ sequenceDiagram
 
 잘못 등록한 매수분 하나(종목·매수일·sequence)를 지운다. 매도된 행도 지울 수 있다. 그 계좌에 그 종목 매수분이 남지 않으면 `UserBalance`도 지운다. 다른 매수분의 sequence는 다시 매기지 않는다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `deletePurchaseSchema` (`securityId`, `purchaseDate`, `sequence`: 양의 정수로 변환)
 - 응답: 204 No Content
 - 예외: 매수분 없음 404
@@ -1120,9 +950,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant BS as BalanceService
     participant AW as AccountWriter
@@ -1131,21 +958,7 @@ sequenceDiagram
     participant PDBR as PurchaseDateBalanceRepository
     participant UBR as UserBalanceRepository
     participant DB as MySQL
-    C->>TG: DELETE /balance/purchases?securityId&purchaseDate&sequence
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query deletePurchaseSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: deletePurchase(user, query)
+    C->>BC: DELETE /balance/purchases?securityId&purchaseDate&sequence → deletePurchase(user, query)
     BC->>BS: deletePurchase(user, query)
     Note over BS,DB: @Transactional()
     BS->>AW: lockOwner(userId)
@@ -1181,16 +994,13 @@ sequenceDiagram
 
 배당금 내역. 보유했던 종목의 현금배당 중 지급일이 [`from`, `to`]인 것에 대해 배당락일 기준 받을 수량 × 주당 배당금을 계산하고, 세후 금액(일반 계좌만 과세, 비과세 지정 반영)과 USD 원화 환산(지급일 환율)을 붙인다. 지급분은 월별로, 오늘 뒤 지급 예정분은 `scheduled`로 따로 돌려준다. 계산은 `DividendHistoryCalculator`가 하며, 이 다이어그램이 그 자세한 흐름이다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `dividendHistorySchema` (`from?`, `to?`, `accountId?`, `from ≤ to`)
 - 응답: 200 `DividendHistoryResponse` (`from`: 입력 또는 null, `to`: 입력 또는 오늘, `total`, `months[]`, `scheduled`)
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant DHS as DividendHistoryService
     participant DHC as DividendHistoryCalculator
@@ -1207,21 +1017,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: GET /balance/dividends?from&to&accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query dividendHistorySchema (isOrderedDateRange 포함)
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getDividendHistory(user, query)
+    C->>BC: GET /balance/dividends?from&to&accountId → getDividendHistory(user, query)
     BC->>DHS: getDividendHistory(user, query)
     DHS->>DHC: calculate(user, { from?, to?, accountId? })
     alt purchases 인자 없음 (GET /balance/dividends)
@@ -1288,7 +1084,7 @@ sequenceDiagram
 
 현재 보유 종목의 배당 지표(세전). 종목마다 최근 12개월·직전 12개월 주당 현금배당, 예상 연배당, YOC(원금 대비), 현재 배당률(최근 종가 대비), 배당 성장률을 계산하고 합계를 낸다. 종목마다 배당·시세를 먼저 갱신한다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `dividendMetricsSchema` (`accountId?`)
 - 응답: 200 `DividendMetricsResponse` (`date`, `exchangeRate`, `exchangeRateDate`, `items[]: DividendMetricsItemDto`, `total`)
 - 예외: 보유 USD 종목이 있는데 오늘 이전 환율 없음 404, USD 매수분의 매수일 이전 환율 없음 404
@@ -1296,9 +1092,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant DMS as DividendMetricsService
     participant PR as PurchaseReader
@@ -1313,21 +1106,7 @@ sequenceDiagram
     participant DPR as DailyPriceReader
     participant DSR as DailySecurityRepository
     participant DB as MySQL
-    C->>TG: GET /balance/dividend-metrics?accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query dividendMetricsSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getDividendMetrics(user, query)
+    C->>BC: GET /balance/dividend-metrics?accountId → getDividendMetrics(user, query)
     BC->>DMS: getDividendMetrics(user, query)
     DMS->>DMS: today = todayInSeoul(), trailingFrom = 오늘 − 1년, previousFrom = 오늘 − 2년
     DMS->>PR: findByUser(userId, accountId?)
@@ -1406,7 +1185,7 @@ sequenceDiagram
 
 기간 총수익률. 종료일 보유분의 평가수익(평가금액 − 기준금액)에 기간 배당금을 더해 배당 전액 재투자 기준 실제 수익금·수익률을 낸다. 기준금액은 시작일 전 매수분이면 시작일 전날 종가 × 수량, 기간 중 매수분이면 원금이다. 배당은 `DividendHistoryCalculator`로 처음부터 `to`까지 한 번 계산해 기간 배당금과 세후 배당 누계로 나눈다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `periodReturnSchema` (`from?`, `to?`, `accountId?`, `from ≤ to`). `from` 생략 = 처음부터, `to` 생략 = 오늘
 - 응답: 200 `PeriodReturnResponse` (`from`, `to`, `exchangeRate`, `startExchangeRate` 등, `evaluation`, `dividend`, `total`)
 - 예외: 종료일 이전 USD 환율 없음 404, USD 매수분의 매수일 이전 환율 없음 404, 종료일 이전 시세 없음 404
@@ -1414,9 +1193,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant PRS as PeriodReturnService
     participant PR as PurchaseReader
@@ -1430,21 +1206,7 @@ sequenceDiagram
     participant DPR as DailyPriceReader
     participant DSR as DailySecurityRepository
     participant DB as MySQL
-    C->>TG: GET /balance/returns?from&to&accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query periodReturnSchema (isOrderedDateRange 포함)
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getPeriodReturn(user, query)
+    C->>BC: GET /balance/returns?from&to&accountId → getPeriodReturn(user, query)
     BC->>PRS: getPeriodReturn(user, query)
     PRS->>PRS: from = 입력 또는 null, to = 입력 또는 todayInSeoul()
     PRS->>PR: findByUser(userId, accountId?)
@@ -1527,7 +1289,7 @@ sequenceDiagram
 
 `from`~`to` 년월의 월말마다 원금·평가금액·누적배당금(세전·세후)과 배당 전액 재투자 기준 실제 수익을 돌려준다. 기준일은 그 달 말일(이번 달이면 오늘)이다. 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
 
-- 인증/권한: Bearer access token
+- 인증: JWT(Bearer)
 - 입력: query `monthlyBalanceSchema` (`from`, `to`: 필수 `YYYY-MM`, `from ≤ to`, `to`는 이번 달까지, 최대 120개월, `accountId?`)
 - 응답: 200 `MonthlyBalanceResponse` (`from`, `to`, `months[]: MonthlyBalanceMonthDto` = `{ month, date, total, items[] }`)
 - 예외: USD 매수분의 매수일 이전 환율 없음 404, 기준일 이전 시세 없음 404, 기준일 이전 USD 환율 없음 404
@@ -1535,9 +1297,6 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant JG as AuthGuard(jwt)/JwtStrategy
-    participant VP as StandardSchemaValidationPipe
     participant BC as BalanceController
     participant MBS as MonthlyBalanceService
     participant PR as PurchaseReader
@@ -1550,21 +1309,7 @@ sequenceDiagram
     participant ERR as ExchangeRateReader
     participant DERR as DailyExchangeRateRepository
     participant DB as MySQL
-    C->>TG: GET /balance/monthly?from&to&accountId
-    alt IP당 한도 초과 (기본 100회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>JG: canActivate
-    JG->>JG: Bearer 토큰 추출, access secret으로 verify (만료 포함)
-    alt 토큰 없음 / 서명·만료 오류
-        JG-->>C: 401 Unauthorized
-    end
-    JG->>JG: JwtStrategy.validate(payload) → AuthUser { id, rules }
-    JG->>VP: @Query monthlyBalanceSchema (년월 형식·순서·이번 달까지·120개월)
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>BC: getMonthlyBalance(user, query)
+    C->>BC: GET /balance/monthly?from&to&accountId → getMonthlyBalance(user, query)
     BC->>MBS: getMonthlyBalance(user, query)
     MBS->>MBS: monthsBetween(from, to) → 월마다 date = 말일과 오늘 중 이른 날, lastDate = 마지막 date
     MBS->>PR: findByUser(userId, accountId?)

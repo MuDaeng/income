@@ -4,14 +4,15 @@
 
 - 로그인 없이 호출할 수 있다.
 - 종목마다 외부 API(KIS) 갱신을 일으키므로 `@Throttle(PRICE_THROTTLE)`: IP당 분당 30회.
+- Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
 - `SecurityRefresher`와 `KisClient`의 흐름은 [daily-security.md](./daily-security.md)와 같다. 이 파일에도 갱신 흐름을 그대로 그린다.
 
 ## GET /dividends
 
 ISIN(`securityId`, 완전일치)으로 종목의 현금배당(`MONEY`) 1주당 금액을 지급월(`paymentDate`의 년월)별로 합산해 월 오름차순으로 돌려준다. 읽기 전에 그 종목을 KIS에서 갱신한다.
 
-- 인증/권한: 없음
-- 속도 제한: `PRICE_THROTTLE` (분당 30회)
+- 인증: 없음
+- 요청 제한: `PRICE_THROTTLE` (IP당 분당 30회)
 - 입력: query `monthlyDividendSchema` (`securityId`)
 - 응답: 200 `MonthlyDividendResponse` (`security`, `months[]: { month, amount, count }`)
 - 예외: 종목 없음 404
@@ -19,8 +20,6 @@ ISIN(`securityId`, 완전일치)으로 종목의 현금배당(`MONEY`) 1주당 �
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant TG as ThrottlerGuard
-    participant VP as StandardSchemaValidationPipe
     participant DC as DividendController
     participant DVS as DividendService
     participant SR as SecurityRepository
@@ -34,15 +33,7 @@ sequenceDiagram
     participant KC as KisClient
     participant KIS as KIS Open API
     participant DB as MySQL
-    C->>TG: GET /dividends?securityId
-    alt IP당 한도 초과 (PRICE_THROTTLE 30회/분)
-        TG-->>C: 429 Too Many Requests
-    end
-    TG->>VP: @Query monthlyDividendSchema
-    alt 스키마 검증 실패
-        VP-->>C: 400 Bad Request (필드별 메시지)
-    end
-    VP->>DC: getMonthlyDividends(query)
+    C->>DC: GET /dividends?securityId → getMonthlyDividends(query)
     DC->>DVS: getMonthlyDividends(query)
     DVS->>SR: findOneBy({ id: securityId })
     SR->>DB: SELECT security WHERE id = ?
