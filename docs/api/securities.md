@@ -1,0 +1,98 @@
+# Securities, daily prices and security dividends
+
+Feature folder `apps/api/src/security/` (`SecurityModule`). `DailySecurity` and `DailyExchangeRate` live in `libs/common/src/security/`, so their controllers/services (`daily-security.*`, `exchange-rate.*`) sit flat in `security/`.
+
+`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader`, `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order) and `TaxFreeDividendReader`.
+
+## Security lookup
+
+Lookup is split into two public (no JWT) routes, because a name can equal another security's symbol (e.g. `SK`).
+
+### `GET /securities?keyword`
+
+`SecurityService.searchSecurities`:
+
+- Finds securities by exact `symbol`, then exact `name`, then partial `name` (`Like`, with `%`/`_`/`\` escaped). Never by ISIN.
+- Capped at 20 results, each with its latest stored closing price (null if none).
+
+### `GET /daily-securities?securityId&from&to`
+
+`DailySecurityService.getDailyPrices`:
+
+- Refreshes that security online (`SecurityRefresher.refresh`), then reads the daily bars for that exact ISIN (none → 404).
+- `from`/`to` are optional and inclusive (date-range policy in `CLAUDE.md`). An omitted `to` is unbounded in the query; the response `to` is today.
+- Prices are truncated by the security's currency.
+- Throttled with `PRICE_THROTTLE` (see `rate-limit.md`).
+
+## `GET /dividends?securityId`
+
+`DividendController` / `DividendService.getMonthlyDividends` (public, no JWT):
+
+- `securityId` = ISIN, exact match. Unknown security → 404.
+- Refreshes the security online first (`SecurityRefresher.refresh`; once a day per security, a failure still answers from stored data).
+- Sums the per-share cash dividends (`MONEY`) by payment month (`paymentDate`), oldest month first: `{ security: { id, symbol, name, currency }, months: [{ month, amount, count }] }`.
+- Each row is truncated by currency before summing (same rule as the other dividend sums).
+- Throttled with `PRICE_THROTTLE` (see `rate-limit.md`).
+
+## `DividendFetcher` (KRW dividends)
+
+`DividendFetcher.fetchAndSave(security, from, to)` (`security/dividend.fetcher.ts`, `KRW` only; other currencies return 0) reads the KIS KSD dividend schedule (see `external-clients.md`) and upserts `Dividend`:
+
+- Cash → `MONEY`; KIS stock dividends → `STOCK` (rate in %).
+- Rows without a payment date are skipped, since it is part of the PK.
+- `USD` securities use Massive dividends from the batch (`UsDividendFetcher`, see `external-clients.md`).
+
+## Ex-dividend date
+
+`Dividend.exDividendDate` is nullable.
+
+- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `security/trading-day.ts`, shared with the Toss import).
+- Korea settles T+2, so the ex-date is the trading day before the last trading day on or before the record date. Example: record date 2024-12-31, a market holiday → last trading day 12-30 → ex-date 12-27.
+- Trading days come from `DailyPriceReader.findKrwTradingDays(from − 14 days, to)`: the dates of the stored Samsung Electronics prices (`KRW_CALENDAR_SECURITY_ID`, read through the PK instead of a DISTINCT over every security), loaded once per fetch and only when KIS returned rows.
+- When the list doesn't cover the record date (latest trading day before it, e.g. a future record date, or the list starts less than 7 days before it), it falls back to weekdays only.
+- The refresh re-fetches the last year every day and upserts, so a weekday fallback is corrected once the prices exist.
+- Rows saved before the column existed stay null until re-fetched. To backfill, run `UPDATE security_search SET fromDate = NULL WHERE type = 'INCOME';` once: each security then re-fetches its full range on its next refresh. USD only goes back 2 years, so older USD rows stay null.
+- For USD (Massive) see `external-clients.md`.
+
+## Online refresh: `SecurityRefresher`
+
+`SecurityRefresher.refresh(security)` (`security/security.refresher.ts`) is how query APIs get fresh data. Call it instead of the clients or `DividendFetcher`/`DailyPriceFetcher` directly, and reuse it for future security lookup APIs instead of calling `KisClient` directly.
+
+`SecuritySearch` has a composite PK (`id`, `type`: `SearchType.INCOME` = dividends, `SearchType.PRICE` = daily prices), each row with its own `lastSearchDate`.
+
+### Dividends (`INCOME`), at most once a day
+
+- A row whose `lastSearchDate` is today (Asia/Seoul) is skipped.
+- Otherwise dividends are fetched from the start date → 1 year ahead (start = `KRW_DIVIDEND_START` `2000-01-01`, as far back as the KIS dividend schedule goes).
+- Incremental: the row also stores `fromDate`, the start of the range already loaded.
+  - When `fromDate` is on or before the start date, only `lastSearchDate − 1 year` onward is fetched (never before the start date) and `fromDate` is kept.
+  - Otherwise (no row, `fromDate` null from before the column existed, or later than the start) the full range is fetched and `fromDate` = start.
+  - Moving the start date earlier therefore re-fetches the full range once per security.
+
+### Prices (`PRICE`, `KRW` and `USD`), one day
+
+The bulk comes from the batch's `domestic-daily-prices` / `us-daily-prices` jobs; the refresher only tops up one day from KIS.
+
+- `USD` target date = `usdPriceDate()` (`apps/api/src/security/price-date.ts`): the last US trading date that has closed. Today in America/New_York from 16:30 ET (`USD_MARKET_CLOSE`, close + 30 min), else yesterday there (≈ 06:30 KST, 05:30 in US summer time). Massive only serves it after the 14:30 KST batch, so this fills the morning gap that `priceLookupDate`'s `date − 1` would otherwise hit; the batch later upserts the same bar.
+- `KRW` target date = `krwPriceDate()` (`apps/api/src/security/price-date.ts`): yesterday before 15:30 KST (`KRW_MARKET_CLOSE`, today's bar isn't final yet), today from 15:30.
+- If the `PRICE` row's `lastSearchDate` is already that date, skip. Else if `DailyPriceReader.findOn(id, date)` finds a stored bar, no call. Else `DailyPriceFetcher.fetchAndSave(security, date)` (`security/daily-price.fetcher.ts`, KIS `getDailyPrices` by `symbol`, `truncateByCurrency(KRW)`; a holiday saves nothing).
+- On success the row is upserted with `lastSearchDate` = that date (`fromDate` untouched), so a holiday isn't asked again the same day.
+
+### Other rules
+
+- `USD` dividends are never fetched online. The batch's `us-daily-prices` job loads every US ticker's prices and dividends daily, so a `USD` refresh only does the `PRICE` top-up (old `USD` `INCOME` rows are left unused).
+- Other currencies are ignored.
+- Each kind's row is upserted (`['id', 'type']`) only when that kind succeeds. A failure is logged and not thrown, so the caller answers from stored data and the next call retries just that kind.
+- Concurrent refreshes of the same security share one in-flight promise (`inFlight` map, keyed by ISIN, removed when it settles). The `lastSearchDate` row is only written after the external call; without this, a page firing several query APIs at once called Massive once per request and hit 429.
+- KIS issues at most one token per minute (`EGW00133`).
+
+### Callers
+
+- `GET /daily-securities`, `GET /dividends`.
+- `GET /balance/dividends`: each held security, sequentially, skipping ones fully sold over a year ago. KIS rate limits can make a first call of the day slow with many KRW securities. `/balance/returns` and `/balance/monthly` get it through `DividendHistoryCalculator`.
+- `GET /balance/dividend-metrics`: each held security, sequentially.
+- `BalanceService.registerBalance`: only after the `saveBalance` transaction has committed, so a failed registration never calls external APIs.
+
+## Price lookup dates
+
+`security/price-date.ts` has `priceLookupDate(currency, date)` and the market-close dates `krwPriceDate`/`usdPriceDate` (`KRW_MARKET_CLOSE`/`USD_MARKET_CLOSE`): the last close date to look up — USD date − 1, KRW capped at `krwPriceDate()`. Used by `/balance/returns`, `/balance/monthly` and `/balance/dividend-metrics` (see `returns.md`).

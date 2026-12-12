@@ -1,0 +1,77 @@
+# Batch app
+
+`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule` and `BatchHistoryModule`.
+
+Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`: `BatchJobs` (`scheduler/batch.jobs.ts`) holds the `@Cron` jobs. The app root keeps only `main.ts` and `batch.module.ts`.
+
+## Commands
+
+- `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|domestic-daily-prices|expired-tokens>`. Exit code 1 on failure.
+- On startup the app logs each job's next run.
+
+## Schedule
+
+All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion`.
+
+| Time (KST) | Job name | What it does |
+|---|---|---|
+| 16:00 | `exchange-rates` | USD/KRW rates: `ExchangeRateFetcher.importFromMassive` for the last 7 days, so missed days self-heal. |
+| 17:00 | `domestic-securities` | Domestic listings: `SecurityFetcher.importFromToss(DOMESTIC_MARKETS)` = KOSPI·KOSDAQ. |
+| 08:00 | `overseas-securities` | Overseas listings: `SecurityFetcher.importFromToss(OVERSEAS_MARKETS)` = NYSE·NASDAQ·AMEX. |
+| 14:30 | `us-daily-prices` | US daily prices + US dividends (below). |
+| 13:30 | `domestic-daily-prices` | Domestic stock + ETF daily prices (below). |
+| 00:00 | `expired-tokens` | Expired login sessions (below). |
+
+### `us-daily-prices` (14:30 KST)
+
+- `UsDailyPriceFetcher.importFromMassive` for the 7 days up to yesterday in America/New_York, i.e. the trading day that just closed.
+- Then `UsDividendFetcher.importFromMassive` (`libs/common/src/security/us-dividend.fetcher.ts`) for ex-dividend dates from the same `from` to `to` + 1 year (`US_DIVIDEND_FUTURE_YEARS`), so announced future dividends show up as `scheduled`.
+- The job result is `{ prices, dividends }`.
+- 14:30 KST is 00:30 ET (01:30 in US summer time). One Massive call per weekday, about 30 s.
+- Massive Basic only serves a day's data after midnight US Eastern (13:00/14:00 KST), so the job must not be scheduled earlier. Earlier requests get 403 "before end of day", which `MassiveClient` throws as `MassiveDataNotReadyException`; the import then stops at that date and returns what it saved instead of failing.
+
+### `domestic-daily-prices` (13:30 KST)
+
+- `DomesticDailyPriceFetcher.importFromDataGoKr` (`libs/common/src/security/domestic-daily-price.fetcher.ts`), today − 4 days → today KST.
+- data.go.kr publishes a business day late, so the latest bar is usually the previous business day. About 3 s.
+- Stock API then ETF API, 10,000-row pages, ranges split by calendar month, only ISINs of `KRW` securities saved.
+
+### `expired-tokens` (00:00 KST)
+
+- `TokenProvider.deleteExpiredRefreshTokens` (`TokenModule` in `libs/common/src/auth/`) deletes every `Token` row whose `updatedAt` is older than `JWT_REFRESH_EXPIRES_IN`. Each issue/reissue updates the row, so such a row's refresh token has expired.
+- `AuthService.loginWithOauth` also prunes the logging-in user's expired rows.
+
+### `us-dividends-backfill` (no schedule)
+
+`--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing.
+
+## Failures
+
+A failed job is logged and returns false; the process keeps running.
+
+## BatchHistory
+
+Every run (cron or `--run=`) is recorded in `BatchHistory` (`libs/common/src/batch/`, table `batch_history`) by `BatchHistoryWriter` (`libs/common/src/batch/batch-history.writer.ts`, from `BatchHistoryModule`):
+
+- `start` saves a `RUNNING` row.
+- `finish` sets `SUCCESS` (result JSON) or `FAILED` (error message, cut to 10,000 chars), plus `finishedAt` and `durationMs`.
+- A row left `RUNNING` means the process died mid-run.
+- History save errors are only logged and never fail the job.
+
+pm2 logs are flushed on every deploy, so check history in MySQL:
+
+```sql
+SELECT * FROM batch_history WHERE name = 'us-daily-prices' ORDER BY startedAt DESC LIMIT 10;
+```
+
+Admins can also read it through `GET /admin/batch-histories` (see `admin.md`).
+
+## Import fetchers are batch only
+
+`libs/common` holds the bulk import fetchers in `security/`: `SecurityFetcher`, `ExchangeRateFetcher`, `UsDailyPriceFetcher`, `UsDividendFetcher` and `DomesticDailyPriceFetcher`, all provided by one `SecurityImportModule` (`security/security-import.module.ts`).
+
+- The api app has no public import (bulk data collection) endpoints. They were removed because any Google account could trigger unbounded external API calls. To backfill, run a batch job with `--run=`.
+- In api, `KRW` dividends and the one-day price top-up (`KRW` and `USD`, from KIS) arrive only through `SecurityRefresher` (see `securities.md`).
+- `USD` dividends come only from the batch, so the api never calls Massive.
+- `KRW` dividends are not batched; they are fetched online by the query APIs.
