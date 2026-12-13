@@ -159,11 +159,7 @@ Cycles between providers, modules or files are not allowed, because they hide th
 - Time zone: `DatabaseModule` uses `timezone: '+09:00'` and the MySQL server must run with `time_zone = +09:00` too (`default-time-zone`; RDS parameter group `Asia/Seoul`). `createdAt`/`updatedAt` are MySQL-filled `TIMESTAMP`s; change both settings together or times shift by 9 hours.
 - Per-group sequence numbers (max + 1) are assigned in a Writer, not in entity listeners (`@BeforeInsert` has no DI). In a `@Transactional()` service method, first lock the owning parent row by PK (`findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })`), then read the group's last row with `findOne({ order: { sequence: 'DESC' } })` and save `+ 1`. Locking the sequence table's own range query instead deadlocks through InnoDB gap locks (verified: 2 of 5 concurrent saves failed even with 3 retries); a PK lock on the parent serialises same-owner saves without deadlock (verified with 10). See `AccountWriter.lockOwner` then `PurchaseWriter` `append`/`sell`.
 - `Oauth → User` is a unidirectional `@ManyToOne`, so there is no cascade from `User`. Save the `User` first, then the `Oauth` with `user` set, in one `@Transactional()` method (`AuthService.findOrCreateOauthUser`).
-- Changing the PK of a table that a foreign key uses fails in `synchronize` (`Cannot drop index 'PRIMARY': needed in a foreign key constraint`), and a failed boot can leave half-applied changes (e.g. a renamed column keeping its old enum type). Deploy in stages, each its own branch pushed to master:
-  1. Remove the `@ManyToOne`/`@JoinColumn` relations involved (keep ones the code reads with `relations` if they don't block the change) and deploy. `synchronize` drops those FKs, then changes the PKs/columns (new PK columns get their `default`).
-  2. The user inserts the parent rows the new FKs will reference directly in the DB (e.g. `INSERT IGNORE INTO account (userId, id, securityCompany, accountType) SELECT DISTINCT userId, 1, 'SAMSUNG', 'NORMAL' FROM user_balance;`). Push step 3 only as a branch until they confirm.
-  3. Restore the relations and deploy; the FKs are recreated.
-- Changing `Token`'s PK/columns with existing rows breaks `synchronize` (existing rows got `userId` 0 → FK failure, the app won't boot). Empty the table first (`DELETE FROM token;`, everyone logs in again once).
+- Changing the PK of a table that a foreign key uses, or `Token`'s PK/columns, breaks `synchronize` and needs a staged deploy: follow the `entity-pk-migration` skill (`.claude/skills/entity-pk-migration/SKILL.md`).
 
 ## External API pitfalls
 
@@ -192,22 +188,6 @@ Details in `docs/api/external-clients.md`. Call each provider only through its c
 - CORS: `FRONTEND_URL1` / `FRONTEND_URL2`; `FRONTEND_URL1` is also the post-login redirect target.
 - External APIs (see `docs/api/external-clients.md`): `TOSS_CLIENT_ID` / `TOSS_CLIENT_SECRET` (the caller's IP must be on Toss's allowed list), `MASSIVE_API_KEY`, `DATA_GO_KR_SERVICE_KEY`, `KIS_CLIENT_ID` / `KIS_CLIENT_SECRET`.
 
-## Duplicate code check
+## Code checks
 
-Once, after finishing the work and before reporting it, check the touched files and their neighbours for duplicated source: the same or nearly the same function/expression in two or more places (e.g. a private helper re-implementing one in `libs/common/src/base/`, the same inline calculation repeated). Also run a whole-repo check when the user asks. Report the findings and ask before refactoring, because shared helpers change several call sites at once. Report in Korean, split into two groups:
-
-- **확장 가능성 있음 (공통화 대상):** generic logic used, or likely to be used, in several places (date/money/decimal math, parsing of external API values, sorted-list lookups, chunking/retry). Name each copy (`file:line`), the shared helper it should become and where it goes (`libs/common/src/base/` or the domain folder of `libs/common`, following the Shared helpers and barrel rules), and whether existing tests cover it.
-- **확장 가능성 없음 (유지):** code that only looks alike: a domain rule specific to one market/endpoint (e.g. `priceLookupDate`, `krwTradingDayBefore`, `tossTradeDate`), a one-off used in a single place, or similar shapes with different meaning. Say briefly why each stays.
-
-If nothing is duplicated, say so in one line.
-
-## Placement check
-
-Once, after finishing the work and before reporting it, check that each function, method or constant you added or moved fits where it goes: the file/class name and role should describe it. Also run a whole-repo check when the user asks. Check:
-
-- File/class role: a helper file holds only what its name says (`base/iso-date.ts` = 'YYYY-MM-DD' string math, not market rules like `krwPriceDate`; `base/date-range.ts` = from/to ranges; `balance/dividend-tax.ts` = tax decisions; `client/<name>/` = that provider's formats). Implementation-layer classes follow their role; a generic private helper in a service/calculator belongs in a helper file.
-- Owner domain: code acting on an entity goes to that entity's domain folder; a check/lock on a `User`/`Account` belongs to `user/` (e.g. `AccountWriter.lockOwner`).
-- Shared or app-only: `libs/common` only when the batch also uses it or it is generic (e.g. `priceLookupDate` stays in `apps/api/src/security/price-date.ts`).
-- Dependency direction: the natural home must not create a cycle. If it would, keep it where it is and say why (e.g. `AccountReader.hasPurchases` reads `PurchaseDateBalance` but stays in `user/` because `UserModule` can't import `BalanceModule`).
-
-Put new code in the natural place from the start and mention it in one line of the report. For existing code in the wrong place, report and ask before moving it, in Korean, split into **옮기는 게 자연스러움** (`file:line`, where it should go and why) and **지금 위치가 자연스러움 (유지)** (briefly why). If everything fits, say so in one line.
+Once, after finishing the work and before reporting it (or on the whole repo when the user asks), run the duplicate code check and the placement check in the `code-check` skill (`.claude/skills/code-check/SKILL.md`). Ask before refactoring or moving existing code.
