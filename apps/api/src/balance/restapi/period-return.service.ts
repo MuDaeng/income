@@ -16,7 +16,10 @@ import { isHeldOn } from '../holding.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
-import { priceLookupDate } from '../../security/price-date.js';
+import {
+  priceLookupDate,
+  usdStartLookupDate,
+} from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
 import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
 import type {
@@ -290,6 +293,27 @@ export class PeriodReturnService {
   }
 
   /**
+   * USD 시작 기준 종가를 찾을 마지막 날짜. 시작일 기준 가장 최근에 끝난 미국 거래일의 변동이 기간에 들어가도록
+   * 그 거래일 직전까지 (주말·확정된 미국 휴장 뒤 시작일이면 한 거래일 당김, usdStartLookupDate)
+   */
+  private async usdStartPriceDate(id: string, from: string): Promise<string> {
+    const lookupDate = priceLookupDate(Currency.USD, from);
+    const session = await this.dailyPriceReader.findLatestOnOrBefore(
+      id,
+      lookupDate,
+    );
+    const latest =
+      session !== null && session.date < lookupDate
+        ? await this.dailyPriceReader.findLatest(id)
+        : null;
+    return usdStartLookupDate(
+      lookupDate,
+      session?.date ?? null,
+      latest?.date ?? null,
+    );
+  }
+
+  /**
    * 종목 하나의 종료일 보유 수량·원금·기준금액·평가금액. 보유 수량이 0이면 모두 0.
    * 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율),
    * 그 종가·환율이 없거나 종가가 매수일보다 앞서면(시세 누락) 원금. 기간 중(시작일 당일 포함) 매수분은 원금.
@@ -313,7 +337,9 @@ export class PeriodReturnService {
       startFrom !== null && held.some((p) => boughtBefore(p, startFrom))
         ? await this.dailyPriceReader.findLatestOnOrBefore(
             security.id,
-            priceDateOf(startValuationDate(startFrom)),
+            isUsd
+              ? await this.usdStartPriceDate(security.id, startFrom)
+              : priceDateOf(startValuationDate(startFrom)),
           )
         : null;
 

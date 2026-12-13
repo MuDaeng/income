@@ -4,6 +4,7 @@ import {
   krwPriceDate,
   priceLookupDate,
   usdPriceDate,
+  usdStartLookupDate,
 } from '../../src/security/price-date.js';
 
 describe('krwPriceDate', () => {
@@ -40,5 +41,57 @@ describe('priceLookupDate', () => {
     expect(priceLookupDate(Currency.KRW, '2026-11-27', beforeClose)).toBe('2026-11-26');
     expect(priceLookupDate(Currency.KRW, '2026-11-27', afterClose)).toBe('2026-11-27');
     expect(priceLookupDate(Currency.KRW, '2026-10-31', beforeClose)).toBe('2026-10-31');
+  });
+});
+
+describe('usdStartLookupDate', () => {
+  // 2026-11-20 금, 11-21 토, 11-22 일, 11-23 월, 11-24 화
+  it.each([
+    [
+      '평일 시작(그날 장 있음)은 하루 전까지 (기존과 같음)',
+      '2026-11-23',
+      '2026-11-23',
+      '2026-11-23',
+      '2026-11-22',
+    ],
+    [
+      '월요일 시작: 일요일 기준 최근 = 금요일 → 목요일까지',
+      '2026-11-22',
+      '2026-11-20',
+      '2026-11-20',
+      '2026-11-19',
+    ],
+    [
+      '일요일 시작: 토요일 기준 최근 = 금요일 → 목요일까지',
+      '2026-11-21',
+      '2026-11-20',
+      '2026-11-20',
+      '2026-11-19',
+    ],
+    [
+      '미국 휴장(월) 다음 날: 뒤 일봉이 있으면 확정 휴장 → 금요일 변동',
+      '2026-11-23',
+      '2026-11-20',
+      '2026-11-24',
+      '2026-11-19',
+    ],
+    [
+      '평일 일봉이 아직 수집 전이면 당기지 않음',
+      '2026-11-23',
+      '2026-11-20',
+      '2026-11-20',
+      '2026-11-22',
+    ],
+    [
+      '일봉이 하나도 없으면 하루 전까지',
+      '2026-11-23',
+      null,
+      null,
+      '2026-11-22',
+    ],
+  ])('%s', (_, lookupDate, sessionDate, latestDate, expected) => {
+    expect(usdStartLookupDate(lookupDate, sessionDate, latestDate)).toBe(
+      expected,
+    );
   });
 });

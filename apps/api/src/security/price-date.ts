@@ -1,6 +1,7 @@
 import {
   addDays,
   Currency,
+  isWeekend,
   SEOUL_TIME_ZONE,
   US_EASTERN_TIME_ZONE,
 } from '@app/common';
@@ -54,4 +55,39 @@ export const priceLookupDate = (
   }
   const confirmed = krwPriceDate(now);
   return date < confirmed ? date : confirmed;
+};
+
+/**
+ * 기간 수익률에서 USD 시작 기준 종가를 찾을 마지막 날짜. 시작일의 미국 하루치(시작일 기준 가장 최근에 끝난
+ * 미국 거래일의 변동)가 기간에 들어가도록, 그 거래일 직전 종가를 고른다.
+ * - lookupDate: 시작일의 미국 날짜(priceLookupDate(USD, from) = from − 1)
+ * - sessionDate: 그 종목의 lookupDate 이전 최근 일봉 날짜, latestDate: 그 종목의 가장 최근 일봉 날짜
+ *
+ * sessionDate가 lookupDate면(그날 장이 있었음) lookupDate − 1까지. 그 사이 빈 날이 확정된 휴장이면
+ * (모두 주말이거나, lookupDate보다 뒤 일봉이 이미 있음) sessionDate − 1까지로 당긴다.
+ * 예: 월요일 시작 → lookupDate 일요일, sessionDate 금요일 → 목요일까지 (금요일 변동이 들어감).
+ * 평일인데 아직 수집 전이면 당기지 않는다(그날 일봉이 들어오기 전까지 0).
+ */
+export const usdStartLookupDate = (
+  lookupDate: string,
+  sessionDate: string | null,
+  latestDate: string | null,
+): string => {
+  if (sessionDate === null || sessionDate >= lookupDate) {
+    return addDays(lookupDate, -1);
+  }
+  let onlyWeekend = true;
+  for (
+    let date = addDays(sessionDate, 1);
+    date <= lookupDate;
+    date = addDays(date, 1)
+  ) {
+    if (!isWeekend(date)) {
+      onlyWeekend = false;
+      break;
+    }
+  }
+  const closedGap =
+    onlyWeekend || (latestDate !== null && latestDate > lookupDate);
+  return closedGap ? addDays(sessionDate, -1) : addDays(lookupDate, -1);
 };

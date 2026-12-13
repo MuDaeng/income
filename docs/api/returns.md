@@ -45,7 +45,8 @@ Example: 1 share bought at 40,000, close 190,000 on 11-22 and 140,000 on 11-23.
 From `priceLookupDate(currency, date)` (`security/price-date.ts`, shared with `/balance/monthly` and `/balance/dividend-metrics`):
 
 - KRW closes are looked up only up to `krwPriceDate()`, so before 15:30 KST a `to` of today uses the previous close.
-- USD closes are looked up one day earlier (start: `from − 1` − 1, end: `to − 1`). Bars are stored by US trading date, and US day D closes on the morning of D+1 KST, so on Korean date X the latest closed US day is X − 1. `from`=`to`=today → last night's US session; before the 14:30 batch it is 0, like KRW before 15:30.
+- USD closes are looked up one day earlier (end: `to − 1`). Bars are stored by US trading date, and US day D closes on the morning of D+1 KST, so on Korean date X the latest closed US day is X − 1. `from`=`to`=today → last night's US session; before that bar is collected it is 0, like KRW before 15:30.
+- USD start: Korean date X's US day is the latest US session closed by X (the latest bar on or before X − 1), so the start close is the bar before that session (`usdStartLookupDate`, `security/price-date.ts`). On a weekday this is the latest close on or before `from − 2`. After a weekend or a confirmed US holiday (every gap day is a weekend, or the security already has a later bar) it moves back one more session, so Saturday, Sunday and Monday each show Friday's move (`from`=`to`=Mon → start Thu close, end Fri close). A weekday gap with no later bar is treated as not yet collected and not moved back (0 until the bar arrives).
 
 ### After tax
 

@@ -73,12 +73,12 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     service = moduleRef.get(PeriodReturnService);
 
     securityRepository.findBy.mockResolvedValue([KRW, USD, SOLD]);
-    // LessThanOrEqual(date)의 값으로 그날(이전 최근) 종가를 돌려준다
+    // LessThanOrEqual(date)의 값으로 그날(이전 최근) 종가를, date 조건이 없으면(findLatest) 가장 최근 종가를 돌려준다
     dailySecurityRepository.findOne.mockImplementation(
-      ({ where }: { where: { id: string; date: { value: string } } }) => {
+      ({ where }: { where: { id: string; date?: { value: string } } }) => {
         const prices = PRICES[where.id] ?? {};
         const date = Object.keys(prices)
-          .filter((d) => d <= where.date.value)
+          .filter((d) => where.date === undefined || d <= where.date.value)
           .sort()
           .at(-1);
         return Promise.resolve(
@@ -445,11 +445,17 @@ describe('PeriodReturnService.getPeriodReturn', () => {
         purchase(USD.id, '2026-01-02', '10.000000', '100.000000'),
       ]);
 
-      // 시작 04일 → 전날 03일 기준: USD 종가는 하루 전(미국 거래일)까지라 02-02 종가, 환율은 02-03 이전 최근 = 02-02
-      const result = await service.getPeriodReturn(user, {
-        from: '2026-02-04',
-        to: '2026-11-23',
-      });
+      // 시작 04일(수) → 미국 03일(화) 장이 있으므로 그 전날까지: 02-02 종가, 환율은 02-03 이전 최근 = 02-02
+      PRICES[USD.id]['2026-02-03'] = '106.000000';
+      let result;
+      try {
+        result = await service.getPeriodReturn(user, {
+          from: '2026-02-04',
+          to: '2026-11-23',
+        });
+      } finally {
+        delete PRICES[USD.id]['2026-02-03'];
+      }
 
       expect(result.startExchangeRate).toBe('1450');
       expect(result.startExchangeRateDate).toBe('2026-02-02');
@@ -465,35 +471,105 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       });
     });
 
-    it('USD는 하루 전 날짜(미국 거래일) 종가: 어제~오늘이면 어젯밤 미국장 하루치', async () => {
-      vi.setSystemTime(new Date('2026-11-24T16:00:00+09:00'));
-      securityRepository.findBy.mockResolvedValue([USD]);
-      purchaseDateBalanceRepository.find.mockResolvedValue([
-        purchase(USD.id, '2026-01-02', '10.000000', '100.000000'),
-      ]);
-      PRICES[USD.id]['2026-11-20'] = '120.000000';
-      PRICES[USD.id]['2026-11-23'] = '125.000000';
-      try {
-        const result = await service.getPeriodReturn(user, {
-          from: '2026-11-23',
-          to: '2026-11-24',
-        });
+    describe('USD 하루치 = 그날 기준 가장 최근에 끝난 미국 거래일의 변동 (11-19 목 115, 11-20 금 120, 11-23 월 125)', () => {
+      const withPrices = async <T>(
+        extra: Record<string, string>,
+        run: () => Promise<T>,
+      ): Promise<T> => {
+        const prices = {
+          '2026-11-19': '115.000000',
+          '2026-11-20': '120.000000',
+          ...extra,
+        };
+        Object.assign(PRICES[USD.id], prices);
+        try {
+          return await run();
+        } finally {
+          for (const date of Object.keys(prices)) {
+            delete PRICES[USD.id][date];
+          }
+        }
+      };
 
-        // 시작 11-22 이전 최근 = 11-20(금), 종료 11-23 이전 최근 = 11-23(월)
-        // 시작 전날 11-22 → 미국 11-21 이전 최근 = 11-20(금), 종료 11-23 이전 최근 = 11-23(월)
+      beforeEach(() => {
+        securityRepository.findBy.mockResolvedValue([USD]);
+        purchaseDateBalanceRepository.find.mockResolvedValue([
+          purchase(USD.id, '2026-01-02', '10.000000', '100.000000'),
+        ]);
+      });
+
+      it('월~화: 금요일·월요일 두 거래일치 (시작 11-19 목 종가, 종료 11-23 월 종가)', async () => {
+        vi.setSystemTime(new Date('2026-11-24T16:00:00+09:00'));
+        const result = await withPrices({ '2026-11-23': '125.000000' }, () =>
+          service.getPeriodReturn(user, {
+            from: '2026-11-23',
+            to: '2026-11-24',
+          }),
+        );
+
+        // 기준 115 × 10 × 1350, 평가 125 × 10 × 1350
         expect(result.evaluation.items[0]).toMatchObject({
-          startClosingPrice: '120.000000',
-          startPriceDate: '2026-11-20',
+          startClosingPrice: '115.000000',
+          startPriceDate: '2026-11-19',
           closingPrice: '125.000000',
           priceDate: '2026-11-23',
-          krwBaseAmount: '1620000',
+          krwBaseAmount: '1552500',
           krwEvaluationAmount: '1687500',
+          profit: '135000',
+        });
+      });
+
+      it.each([
+        ['토요일', '2026-11-21'],
+        ['일요일', '2026-11-22'],
+        ['월요일', '2026-11-23'],
+      ])('%s 하루는 금요일 변동 (목 115 → 금 120)', async (_, date) => {
+        vi.setSystemTime(new Date(`${date}T16:00:00+09:00`));
+        const result = await withPrices({}, () =>
+          service.getPeriodReturn(user, { from: date, to: date }),
+        );
+
+        expect(result.evaluation.items[0]).toMatchObject({
+          startPriceDate: '2026-11-19',
+          priceDate: '2026-11-20',
+          krwBaseAmount: '1552500',
+          krwEvaluationAmount: '1620000',
           profit: '67500',
         });
-      } finally {
-        delete PRICES[USD.id]['2026-11-20'];
-        delete PRICES[USD.id]['2026-11-23'];
-      }
+      });
+
+      it('지난 미국 휴장(월) 다음 날 화요일 하루는 직전 거래일 금요일 변동', async () => {
+        vi.setSystemTime(new Date('2026-11-26T16:00:00+09:00'));
+        // 11-23 일봉 없음(휴장), 11-24 일봉이 있어 휴장이 확정됨
+        const result = await withPrices({ '2026-11-24': '130.000000' }, () =>
+          service.getPeriodReturn(user, {
+            from: '2026-11-24',
+            to: '2026-11-24',
+          }),
+        );
+
+        expect(result.evaluation.items[0]).toMatchObject({
+          startPriceDate: '2026-11-19',
+          priceDate: '2026-11-20',
+          profit: '67500',
+        });
+      });
+
+      it('오늘 새벽 미국 일봉이 아직 수집 전이면 0 (당기지 않음)', async () => {
+        vi.setSystemTime(new Date('2026-11-24T10:00:00+09:00'));
+        const result = await withPrices({}, () =>
+          service.getPeriodReturn(user, {
+            from: '2026-11-24',
+            to: '2026-11-24',
+          }),
+        );
+
+        expect(result.evaluation.items[0]).toMatchObject({
+          startPriceDate: '2026-11-20',
+          priceDate: '2026-11-20',
+          profit: '0',
+        });
+      });
     });
   });
 
