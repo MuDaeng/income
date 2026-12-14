@@ -13,6 +13,7 @@ import {
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../../../src/balance/restapi/dto/dividend-history.dto.js';
 import { TaxReserveService } from '../../../src/tax/restapi/tax-reserve.service.js';
+import { TaxReserveContractWriter } from '../../../src/tax/tax-reserve-contract.writer.js';
 import type { UpdateTaxReserveRequest } from '../../../src/tax/restapi/dto/tax-reserve.schema.js';
 import { ACCOUNT, accountProviders } from '../../balance/account-providers.js';
 
@@ -47,10 +48,10 @@ const SETTING_ROW = {
   excludeNoBookkeepingPenalty: false,
 };
 
-/** DB에서 읽은 계약 (start 순으로 조회) */
+/** DB에서 읽은 2025년 계약 (start 순으로 조회) */
 const CONTRACT_ROWS = [
-  { id: 2, userId: 1, start: '2025-01', end: '2025-06', monthlyAmount: '7000000.000000', sortOrder: 1 },
-  { id: 1, userId: 1, start: '2025-07', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
+  { id: 2, userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '7000000.000000', sortOrder: 1 },
+  { id: 1, userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
 ];
 
 const item = (overrides: Partial<DividendItemDto>): DividendItemDto => ({
@@ -93,6 +94,7 @@ describe('TaxReserveService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         TaxReserveService,
+        TaxReserveContractWriter,
         { provide: getRepositoryToken(TaxReserveSetting), useValue: settingRepository },
         { provide: getRepositoryToken(MonthlyExpenseItem), useValue: expenseRepository },
         { provide: getRepositoryToken(TaxReserveContract), useValue: contractRepository },
@@ -123,6 +125,7 @@ describe('TaxReserveService', () => {
       contracts: [],
       expenses: [],
       result: null,
+      previousYearEstimatedTax: null,
       financialIncome: {
         krwAmount: '0',
         threshold: '20000000',
@@ -131,6 +134,7 @@ describe('TaxReserveService', () => {
       },
     });
     expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
+    expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2024 });
   });
 
   it('저장된 설정·계약·지출을 원 단위로 돌려주고 그 해 결과를 계산한다', async () => {
@@ -148,7 +152,7 @@ describe('TaxReserveService', () => {
       order: { sortOrder: 'ASC', id: 'ASC' },
     });
     expect(contractRepository.find).toHaveBeenCalledWith({
-      where: { userId: 1 },
+      where: { userId: 1, year: 2025 },
       order: { start: 'ASC', id: 'ASC' },
     });
     expect(response.contracts).toEqual([
@@ -177,7 +181,7 @@ describe('TaxReserveService', () => {
     expect(response.year).toBe(2025);
   });
 
-  it('계약 기간과 겹치지 않는 연도는 result null', async () => {
+  it('저장된 계약이 조회 연도와 겹치지 않으면 result null', async () => {
     settingRepository.findOneBy.mockResolvedValue(SETTING_ROW);
     contractRepository.find.mockResolvedValue(CONTRACT_ROWS);
     const service = await build();
@@ -185,7 +189,7 @@ describe('TaxReserveService', () => {
     expect((await service.getTaxReserve(USER, { year: 2024 })).result).toBeNull();
   });
 
-  it('PUT은 body year의 설정을 저장하고 계약 목록과 그 연도 지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
+  it('PUT은 body year의 설정을 저장하고 그 연도 계약·지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
     settingRepository.findOneBy.mockResolvedValue(null);
     const service = await build();
     const { id: _id, ...fields } = SETTING_ROW;
@@ -214,10 +218,10 @@ describe('TaxReserveService', () => {
 
     const { expenses: _expenses, contracts: _contracts, ...setting } = input;
     expect(settingRepository.save).toHaveBeenCalledWith({ id: 1, ...setting });
-    expect(contractRepository.delete).toHaveBeenCalledWith({ userId: 1 });
+    expect(contractRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2025 });
     expect(contractRepository.insert).toHaveBeenCalledWith([
-      { userId: 1, start: '2025-07', end: null, monthlyAmount: '4500000', sortOrder: 0 },
-      { userId: 1, start: '2025-01', end: '2025-06', monthlyAmount: '3700000', sortOrder: 1 },
+      { userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '4500000', sortOrder: 0 },
+      { userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '3700000', sortOrder: 1 },
     ]);
     expect(contractRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
       contractRepository.insert.mock.invocationCallOrder[0],
@@ -247,7 +251,7 @@ describe('TaxReserveService', () => {
     expect(expenseRepository.insert).not.toHaveBeenCalled();
   });
 
-  describe('연도별 설정·지출', () => {
+  describe('연도별 설정·계약·지출', () => {
     /** DB 대신 쓰는 연도별 행. findOneBy·find는 where 조건(사용자·연도)으로 거른다 */
     const SETTINGS = [
       { ...SETTING_ROW, year: 2025, previousYearRevenue: '84000000.000000' },
@@ -256,6 +260,10 @@ describe('TaxReserveService', () => {
     const EXPENSES = [
       { id: 1, userId: 1, year: 2025, name: '2025 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', sortOrder: 0 },
       { id: 2, userId: 1, year: 2026, name: '2026 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2500000.000000', sortOrder: 0 },
+    ];
+    const CONTRACTS = [
+      { id: 1, userId: 1, year: 2025, start: '2025-01', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
+      { id: 2, userId: 1, year: 2026, start: '2026-03', end: '2026-12', monthlyAmount: '5000000.000000', sortOrder: 0 },
     ];
     const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) => row[key] === value);
@@ -267,12 +275,12 @@ describe('TaxReserveService', () => {
       expenseRepository.find.mockImplementation(({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(EXPENSES.filter((row) => matches(row, where))),
       );
-      contractRepository.find.mockResolvedValue([
-        { id: 1, userId: 1, start: '2025-01', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
-      ]);
+      contractRepository.find.mockImplementation(({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve(CONTRACTS.filter((row) => matches(row, where))),
+      );
     });
 
-    it('조회 연도의 설정·지출만 돌려주고 다른 연도 값은 섞지 않는다', async () => {
+    it('조회 연도의 설정·계약·지출만 돌려주고 계산에도 그 연도 계약만 쓴다', async () => {
       const service = await build();
 
       const y2025 = await service.getTaxReserve(USER, { year: 2025 });
@@ -281,12 +289,18 @@ describe('TaxReserveService', () => {
       expect(y2025.setting?.previousYearRevenue).toBe('84000000');
       expect(y2025.expenses.map((e) => e.name)).toEqual(['2025 생활비']);
       expect(y2025.result?.monthlyExpenses).toBe('2000000');
+      expect(y2025.contracts).toEqual([{ start: '2025-01', end: null, monthlyAmount: '7000000' }]);
+      // end null = 2025년 12월까지 (2026년으로 넘어가지 않는다)
+      expect(y2025.result).toMatchObject({ months: 12, revenue: '84000000' });
+      expect(y2025.result?.periods).toMatchObject([{ start: '2025-01', end: '2025-12' }]);
       expect(y2026.setting?.previousYearRevenue).toBe('90000000');
       expect(y2026.expenses.map((e) => e.name)).toEqual(['2026 생활비']);
       expect(y2026.result?.monthlyExpenses).toBe('2500000');
+      expect(y2026.contracts).toEqual([{ start: '2026-03', end: '2026-12', monthlyAmount: '5000000' }]);
+      expect(y2026.result).toMatchObject({ months: 10, revenue: '50000000' });
     });
 
-    it('저장한 적 없는 연도는 앞 연도를 복사하지 않고 setting null·expenses []·result null, 계약은 그대로', async () => {
+    it('저장한 적 없는 연도는 앞 연도를 복사하지 않고 setting null·contracts []·expenses []·result null', async () => {
       const service = await build();
 
       const response = await service.getTaxReserve(USER, { year: 2027 });
@@ -295,10 +309,48 @@ describe('TaxReserveService', () => {
       expect(response.setting).toBeNull();
       expect(response.expenses).toEqual([]);
       expect(response.result).toBeNull();
-      expect(response.contracts).toEqual([{ start: '2025-01', end: null, monthlyAmount: '7000000' }]);
+      expect(response.contracts).toEqual([]);
     });
 
-    it('PUT 응답은 올해가 아니라 body year 기준이고, 지출 교체는 그 연도에만 적용한다', async () => {
+    it('previousYearEstimatedTax는 전년도 설정·계약·지출로 계산한 결정세액이고, 전년도 설정이 없으면 null', async () => {
+      const service = await build();
+
+      const y2025 = await service.getTaxReserve(USER, { year: 2025 });
+      const y2026 = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(y2025.previousYearEstimatedTax).toBeNull();
+      expect(y2025.result?.determinedTax).toMatch(/^[1-9]\d+$/);
+      expect(y2026.previousYearEstimatedTax).toBe(y2025.result?.determinedTax);
+    });
+
+    it('전년도 설정은 있어도 그해 계약이 없어 result가 null이면 previousYearEstimatedTax null', async () => {
+      contractRepository.find.mockImplementation(({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve(CONTRACTS.filter((row) => row.year === 2026 && matches(row, where))),
+      );
+      const service = await build();
+
+      const response = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(response.result).not.toBeNull();
+      expect(response.previousYearEstimatedTax).toBeNull();
+    });
+
+    it('중간예납은 입력한 previousYearTax만 쓴다: 비면 전년도 추정값이 있어도 0, 입력하면 그 절반 (50만 원 미만은 0)', async () => {
+      const service = await build();
+
+      const empty = await service.getTaxReserve(USER, { year: 2026 });
+      expect(empty.previousYearEstimatedTax).not.toBeNull();
+      expect(empty.result?.interimPrepayment).toBe('0');
+
+      SETTINGS[1] = { ...SETTINGS[1], previousYearTax: '3000000.000000' as never };
+      expect((await service.getTaxReserve(USER, { year: 2026 })).result?.interimPrepayment).toBe('1500000');
+
+      SETTINGS[1] = { ...SETTINGS[1], previousYearTax: '999999.000000' as never };
+      expect((await service.getTaxReserve(USER, { year: 2026 })).result?.interimPrepayment).toBe('0');
+      SETTINGS[1] = { ...SETTINGS[1], previousYearTax: null };
+    });
+
+    it('PUT 응답은 올해가 아니라 body year 기준이고, 계약·지출 교체는 그 연도에만 적용한다', async () => {
       const service = await build();
       const { id: _id, ...fields } = SETTINGS[0];
 
@@ -314,7 +366,7 @@ describe('TaxReserveService', () => {
       expect(response.setting?.previousYearRevenue).toBe('84000000');
       expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
       expect(expenseRepository.delete.mock.calls).toEqual([[{ userId: 1, year: 2025 }]]);
-      expect(contractRepository.delete.mock.calls).toEqual([[{ userId: 1 }]]);
+      expect(contractRepository.delete.mock.calls).toEqual([[{ userId: 1, year: 2025 }]]);
     });
   });
 

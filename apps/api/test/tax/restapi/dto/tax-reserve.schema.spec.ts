@@ -91,12 +91,13 @@ describe('updateTaxReserveSchema', () => {
   });
 
   it('겹치지 않는 계약 여러 개는 받고 배열 순서를 유지한다', () => {
-    const parsed = updateTaxReserveSchema.parse(
-      withContracts([
+    const parsed = updateTaxReserveSchema.parse({
+      ...withContracts([
         { start: '2026-07', end: null, monthlyAmount: '4500000' },
         { start: '2026-01', end: '2026-06', monthlyAmount: '3700000' },
       ]),
-    );
+      year: 2026,
+    });
     expect(parsed.contracts.map((c) => c.start)).toEqual(['2026-07', '2026-01']);
   });
 
@@ -104,17 +105,48 @@ describe('updateTaxReserveSchema', () => {
   const FIRST: Period = { start: '2026-01', end: '2026-06' };
   it.each<[string, Period, Period]>([
     ['한 달 겹침', FIRST, { start: '2026-06', end: '2026-12' }],
-    ['앞 계약이 종료 미정', { start: '2026-01', end: null }, { start: '2027-01', end: '2027-03' }],
-    ['뒤 계약이 종료 미정이고 앞 계약 시작 전부터', FIRST, { start: '2025-01', end: null }],
+    ['앞 계약이 종료 미정 (= 12월까지)', { start: '2026-01', end: null }, { start: '2026-10', end: '2026-12' }],
+    ['뒤 계약이 종료 미정이고 앞 계약 시작 전부터', { start: '2026-03', end: '2026-06' }, { start: '2026-01', end: null }],
   ])('계약 기간이 겹치면(%s) 뒤 계약의 start 오류', (_, first, second) => {
-    const result = updateTaxReserveSchema.safeParse(
-      withContracts([
+    const result = updateTaxReserveSchema.safeParse({
+      ...withContracts([
         { ...first, monthlyAmount: '1' },
         { ...second, monthlyAmount: '1' },
       ]),
-    );
+      year: 2026,
+    });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([['contracts', 1, 'start']]);
+  });
+
+  it.each<[string, { start: string; end?: string | null }, 'start' | 'end']>([
+    ['시작 월이 앞 연도', { start: '2024-12', end: '2025-03' }, 'start'],
+    ['시작 월이 다음 연도', { start: '2026-01', end: null }, 'start'],
+    ['종료 월이 다음 연도', { start: '2025-10', end: '2026-03' }, 'end'],
+  ])('계약 월이 body year 밖이면(%s) 그 월에 오류', (_, contract, field) => {
+    const result = updateTaxReserveSchema.safeParse(
+      withContracts([
+        { start: '2025-05', end: '2025-06', monthlyAmount: '1' },
+        { ...contract, monthlyAmount: '1' },
+      ]),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([
+      { path: ['contracts', 1, field], message: '2025년 안의 월이어야 합니다.' },
+    ]);
+  });
+
+  it('계약 월이 body year의 1월~12월이면 받고, end null(그해 12월까지)도 받는다', () => {
+    const parsed = updateTaxReserveSchema.parse(
+      withContracts([
+        { start: '2025-01', end: '2025-12', monthlyAmount: '1' },
+      ]),
+    );
+    expect(parsed.contracts[0]).toEqual({ start: '2025-01', end: '2025-12', monthlyAmount: '1' });
+    expect(
+      updateTaxReserveSchema.safeParse(withContracts([{ start: '2025-12', end: null, monthlyAmount: '1' }]))
+        .success,
+    ).toBe(true);
   });
 
   it('감면율 0·50·75·100은 받는다', () => {

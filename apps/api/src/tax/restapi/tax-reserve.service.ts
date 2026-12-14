@@ -17,6 +17,7 @@ import { sumDecimals } from '../../balance/money.js';
 import type { DividendItemDto } from '../../balance/restapi/dto/dividend-history.dto.js';
 import { AccountReader } from '../../user/account.reader.js';
 import { calculateTaxReserve } from '../tax-reserve-calculator.js';
+import { TaxReserveContractWriter } from '../tax-reserve-contract.writer.js';
 import { OCCUPATIONS } from '../tax-tables.js';
 import type {
   ContractDto,
@@ -44,34 +45,21 @@ export class TaxReserveService {
     private readonly contractRepository: Repository<TaxReserveContract>,
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
     private readonly accountReader: AccountReader,
+    private readonly contractWriter: TaxReserveContractWriter,
   ) {}
 
   /**
-   * year(생략 = 올해)의 세금 적립 설정·월 지출과 계약 목록(연도 무관), 그 해 계산 결과와 과세 배당 합계.
-   * 그 연도에 저장한 설정이 없으면 다른 연도 값을 가져오지 않고 setting null
+   * year(생략 = 올해)의 세금 적립 설정·계약·월 지출과 그 해 계산 결과, 과세 배당 합계,
+   * 전년도(year − 1) 저장값으로 계산한 결정세액(previousYearEstimatedTax).
+   * 그 연도에 저장한 값이 없으면 다른 연도 값을 가져오지 않는다 (setting null, contracts·expenses [])
    */
   async getTaxReserve(
     authUser: AuthUser,
     query: TaxReserveQuery,
   ): Promise<TaxReserveResponse> {
     const year = query.year ?? currentYear();
-    const entity = await this.settingRepository.findOneBy({
-      id: authUser.id,
-      year,
-    });
-    const contracts = (
-      await this.contractRepository.find({
-        where: { userId: authUser.id },
-        order: { start: 'ASC', id: 'ASC' },
-      })
-    ).map(toContractDto);
-    const expenses = (
-      await this.expenseRepository.find({
-        where: { userId: authUser.id, year },
-        order: { sortOrder: 'ASC', id: 'ASC' },
-      })
-    ).map(toExpenseItemDto);
-    const setting = entity ? toSettingDto(entity) : null;
+    const { setting, contracts, expenses, result } = await this.yearOf(authUser.id, year);
+    const previousYear = await this.yearOf(authUser.id, year - 1);
     return {
       year,
       occupations: Object.entries(OCCUPATIONS).map(([code, { label }]) => ({
@@ -81,15 +69,14 @@ export class TaxReserveService {
       setting,
       contracts,
       expenses,
-      result: setting
-        ? calculateTaxReserve(year, setting, contracts, expenses)
-        : null,
+      result,
+      previousYearEstimatedTax: previousYear.result?.determinedTax ?? null,
       financialIncome: await this.financialIncome(authUser, year),
     };
   }
 
   /**
-   * input.year의 설정 저장과 그 연도 월 지출 목록 통째 교체, 계약 목록(연도 무관) 통째 교체 (한 트랜잭션).
+   * input.year의 설정 저장과 그 연도 계약·월 지출 목록 통째 교체 (다른 연도는 그대로, 한 트랜잭션).
    * 응답은 input.year 기준 GET과 같다
    */
   @Transactional()
@@ -99,16 +86,7 @@ export class TaxReserveService {
   ): Promise<TaxReserveResponse> {
     const { year, contracts, expenses, ...setting } = input;
     await this.settingRepository.save({ id: authUser.id, year, ...setting });
-    await this.contractRepository.delete({ userId: authUser.id });
-    await this.contractRepository.insert(
-      contracts.map((contract, index) => ({
-        userId: authUser.id,
-        start: contract.start,
-        end: contract.end,
-        monthlyAmount: contract.monthlyAmount,
-        sortOrder: index,
-      })),
-    );
+    await this.contractWriter.replaceYear(authUser.id, year, contracts);
     await this.expenseRepository.delete({ userId: authUser.id, year });
     if (expenses.length > 0) {
       await this.expenseRepository.insert(
@@ -123,6 +101,30 @@ export class TaxReserveService {
       );
     }
     return this.getTaxReserve(authUser, { year });
+  }
+
+  /** (userId, year)에 저장한 설정·계약·월 지출과 그것으로 계산한 결과 (설정이 없거나 그 해 계약이 없으면 result null) */
+  private async yearOf(userId: number, year: number) {
+    const entity = await this.settingRepository.findOneBy({ id: userId, year });
+    const contracts = (
+      await this.contractRepository.find({
+        where: { userId, year },
+        order: { start: 'ASC', id: 'ASC' },
+      })
+    ).map(toContractDto);
+    const expenses = (
+      await this.expenseRepository.find({
+        where: { userId, year },
+        order: { sortOrder: 'ASC', id: 'ASC' },
+      })
+    ).map(toExpenseItemDto);
+    const setting = entity ? toSettingDto(entity) : null;
+    return {
+      setting,
+      contracts,
+      expenses,
+      result: setting ? calculateTaxReserve(year, setting, contracts, expenses) : null,
+    };
   }
 
   /**

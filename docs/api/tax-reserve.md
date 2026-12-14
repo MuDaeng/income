@@ -5,14 +5,17 @@
 Code: `apps/api/src/tax/` (`TaxModule`).
 
 - `tax-tables.ts`: 직종·업종 경비율·연도별 세율과 한도 상수 표.
-- `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, expenses, tables?)`, a pure function.
+- `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, contracts, expenses, tables?)`, a pure function.
+- `tax-reserve-contract.writer.ts`: `TaxReserveContractWriter`, replaces one year's contracts and fills `year` on old contract rows at boot.
 - `restapi/`: controller, service and DTOs.
 
 Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` and `MonthlyExpenseItem` (`userId`, `year`).
 
-Settings and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations and expenses change every year. Contracts stay one list per user: their `YYYY-MM` periods already place them in years. A year with nothing saved does not borrow another year's values.
+Settings, contracts and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations, contracts and expenses change every year. Each year's screen shows and saves only that year's rows. A year with nothing saved does not borrow another year's values.
 
-Rows saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column. The old FK `id → user.id` used `PRIMARY(id)` as its index, so `DROP PRIMARY KEY` would have failed; the relation therefore has an explicit `foreignKeyConstraintName` (`FK_tax_reserve_setting_user`). With a new name, `synchronize` drops the old FK first, changes the PK to (`id`, `year`), then creates the FK again, all in one boot.
+Rows saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column. Contracts saved before per-year storage cannot use a column default, because each row belongs to the year of its own `start`. `TaxReserveContract.year` is therefore nullable: `synchronize` adds it as NULL, and `TaxReserveContractWriter.onApplicationBootstrap` sets `year` = the year of `start` on every row where it is still null (repository `find` + `update` per year, so it is a no-op once filled). A contract that crosses a year (e.g. `2025-10`~`2026-03`) belongs to its start year and is clipped to that year in the calculation; saving that year again needs its `end` moved into the year. Only rows from before this change can be null; new rows always get `year`.
+
+The old FK `id → user.id` used `PRIMARY(id)` as its index, so `DROP PRIMARY KEY` would have failed; the relation therefore has an explicit `foreignKeyConstraintName` (`FK_tax_reserve_setting_user`). With a new name, `synchronize` drops the old FK first, changes the PK to (`id`, `year`), then creates the FK again, all in one boot.
 
 ## `GET /tax-reserve?year=YYYY`
 
@@ -21,23 +24,25 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `year`: the year asked for.
 - `occupations`: `{ code, label }[]`, read from the `OCCUPATIONS` table.
 - `setting`: `TaxReserveSettingDto | null`, the setting saved for `year`. Null when nothing was saved for that year.
-- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), all of the user's contracts whatever the year, in `start` order.
+- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), the contracts saved for `year`, in `start` order. Empty when nothing was saved for that year.
 - `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in `sortOrder` order. Empty when nothing was saved for that year.
-- `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`.
+- `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`. It uses only `year`'s setting, contracts and expenses.
+- `previousYearEstimatedTax`: `string | null`, the `determinedTax` of the result computed from the setting, contracts and expenses saved for `year − 1`. Null when there is no setting for `year − 1` or its result is null. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearTax` field, and the user then saves. `determinedTax` does not depend on `previousYearTax` (that only feeds `interimPrepayment`), so the previous year needs no further lookback.
 - `financialIncome`: `FinancialIncomeDto`.
 
 Amounts are decimal strings in whole won, truncated; only each period's `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
 
 ## `PUT /tax-reserve`
 
-JWT. The body has `year` (required integer, 1900–2999, the same range as the GET query), every setting field for that year, plus `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
+JWT. The body has `year` (required integer, 1900–2999, the same range as the GET query), every setting field for that year, plus that year's `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
 
-- Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet.
-- One `@Transactional()` method saves the setting for (`user`, `year`), deletes all of the user's contracts and that year's expense items (other years' items stay), and inserts both lists again with `sortOrder` = array index.
+- Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet, i.e. through December of `year`.
+- One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year` and `sortOrder` = array index.
 - It returns the same response as GET for the body's `year`.
 - Validation:
   - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`).
   - `contracts` holds 1 to 20 items. Months are `YYYY-MM`; `end ≥ start`, otherwise the error is on `['contracts', i, 'end']`.
+  - Each contract's `start` and `end` (when not null) must be a month of the body `year` (`YYYY` = `year`). Otherwise the error is on `['contracts', i, 'start']` or `['contracts', i, 'end']` with the message `'<year>년 안의 월이어야 합니다.'` (e.g. `'2025년 안의 월이어야 합니다.'`). This check is on the whole body, so its issues come with the field issues.
   - Contracts may not overlap by even one month (`end` null = open-ended). The later contract in array order gets the error on `['contracts', i, 'start']`.
   - `startupReductionRate` is one of 0, 50, 75 or 100; `dependents` is at least 1.
   - `occupation` is a key of `OCCUPATIONS`.
@@ -88,7 +93,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 9. **Tax.** `determinedTax = max(0, calculatedTax − reduction − credits) + penalty`, and `localTax = determinedTax × 10%`.
 10. **Already paid.**
     - FREELANCER: `withheldTax = revenue × 3%` and `withheldLocalTax = revenue × 0.3%`. VAT_INVOICE: 0.
-    - `interimPrepayment = previousYearTax / 2`, or 0 when not given. It is also 0 when the half is under 500,000 won: 소득세법 §86 4호 does not collect a 중간예납 that small (소액부징수), so the amount is paid with the May return instead.
+    - `interimPrepayment = previousYearTax / 2`, or 0 when not given. Only the entered `previousYearTax` is used; `previousYearEstimatedTax` is not substituted. It is also 0 when the half is under 500,000 won: 소득세법 §86 4호 does not collect a 중간예납 that small (소액부징수), so the amount is paid with the May return instead.
 11. **May payment.** `mayPayment = determinedTax − withheldTax − interimPrepayment` and `mayLocalPayment = localTax − withheldLocalTax`. A negative value is an expected refund and is returned as is.
 12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `reserveRate = reserveTotal / revenue` (6 decimals, truncated; 0 when revenue is 0).
 13. **Monthly cash flow, per period** (`periods[]`: `start`, `end`, `months`, `monthlyAmount` and the fields below). The reserve is split by revenue share, so a month with a bigger contract sets aside more.

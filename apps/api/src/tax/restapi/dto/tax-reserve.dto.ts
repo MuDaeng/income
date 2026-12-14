@@ -78,7 +78,7 @@ export class ContractDto {
   @ApiProperty({ description: '계약 시작 월 YYYY-MM' })
   start: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '계약 종료 월 YYYY-MM. null = 종료 미정 (연말까지)' })
+  @ApiProperty({ type: String, nullable: true, description: '계약 종료 월 YYYY-MM. null = 종료 미정 (그해 12월까지)' })
   end: string | null;
 
   @ApiProperty({ description: '월 계약금 (공급가액, 원)' })
@@ -309,7 +309,7 @@ export class TaxReserveResponse {
   @ApiProperty({ type: TaxReserveSettingDto, nullable: true, description: 'year에 저장된 설정. 그 연도에 저장한 적 없으면 null (다른 연도 값을 복사하지 않음)' })
   setting: TaxReserveSettingDto | null;
 
-  @ApiProperty({ type: [ContractDto], description: '계약 목록 (연도 무관 사용자 전체, start 순)' })
+  @ApiProperty({ type: [ContractDto], description: 'year의 계약 목록 (start 순). 그 연도에 저장한 적 없으면 빈 배열' })
   contracts: ContractDto[];
 
   @ApiProperty({ type: [ExpenseItemDto], description: 'year의 월 지출 항목 (sortOrder 순). 그 연도에 저장한 적 없으면 빈 배열' })
@@ -317,6 +317,9 @@ export class TaxReserveResponse {
 
   @ApiProperty({ type: TaxReserveResultDto, nullable: true, description: '계산 결과 (추정치). 설정이 없거나 조회 연도와 겹치는 계약이 없으면 null' })
   result: TaxReserveResultDto | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '전년도(year − 1)에 저장한 설정·계약·월 지출로 계산한 그해 결정세액(determinedTax, 원). 전년도 설정이 없거나 그해 계산 결과가 null이면 null. 계산에는 쓰지 않으며, 설정 previousYearTax 칸을 채우는 버튼용' })
+  previousYearEstimatedTax: string | null;
 
   @ApiProperty({ type: FinancialIncomeDto, description: '금융소득(배당) 종합과세 경고용 합계' })
   financialIncome: FinancialIncomeDto;

@@ -89,11 +89,12 @@ const contractsSchema = z
     });
   });
 
-/**
- * PUT /tax-reserve 본문: 귀속연도 + 그 연도 설정 필드 전체 + 계약 목록(사용자 전체) + 그 연도 월 지출 목록
- * (목록은 통째로 교체, 배열 순서 = sortOrder). 기본값이 있는 필드는 생략할 수 있다
- */
-export const updateTaxReserveSchema = z.object({
+/** 'YYYY-MM'이 year 안의 월인지 (형식이 틀린 값은 필드 검증이 잡으므로 통과) */
+const isMonthOfYear = (month: string, year: number): boolean =>
+  !isYearMonth(month) || month.startsWith(`${year}-`);
+
+/** PUT /tax-reserve 본문의 필드 (연도와 계약 월의 관계는 updateTaxReserveSchema가 검사) */
+const updateTaxReserveFields = z.object({
   year,
   businessType: z.enum(BusinessType),
   occupation: z.enum(OCCUPATION_CODES),
@@ -124,6 +125,28 @@ export const updateTaxReserveSchema = z.object({
   contracts: contractsSchema,
   expenses: z.array(monthlyExpenseSchema).max(100).default([]),
 });
+
+/**
+ * PUT /tax-reserve 본문: 귀속연도 + 그 연도 설정 필드 전체 + 그 연도 계약 목록 + 그 연도 월 지출 목록
+ * (목록은 통째로 교체, 배열 순서 = sortOrder). 기본값이 있는 필드는 생략할 수 있다.
+ * 계약의 start·end(있으면)는 year 안의 월이어야 한다 (end null = 그해 12월까지)
+ */
+export const updateTaxReserveSchema = updateTaxReserveFields.superRefine(
+  ({ year, contracts }, ctx) => {
+    contracts.forEach((contract, index) => {
+      for (const field of ['start', 'end'] as const) {
+        const month = contract[field];
+        if (month !== null && !isMonthOfYear(month, year)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${year}년 안의 월이어야 합니다.`,
+            path: ['contracts', index, field],
+          });
+        }
+      }
+    });
+  },
+);
 
 export type TaxReserveQuery = z.infer<typeof taxReserveQuerySchema>;
 export type UpdateTaxReserveRequest = z.infer<typeof updateTaxReserveSchema>;
