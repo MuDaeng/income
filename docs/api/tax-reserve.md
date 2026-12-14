@@ -8,7 +8,7 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, expenses, tables?)`, a pure function.
 - `restapi/`: controller, service and DTOs.
 
-Entities are in `libs/common/src/user/`: `TaxReserveSetting` (PK `id` = User id) and `MonthlyExpenseItem`.
+Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id) and `MonthlyExpenseItem`.
 
 ## `GET /tax-reserve?year=YYYY`
 

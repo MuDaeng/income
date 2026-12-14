@@ -3,7 +3,7 @@ import {BaseTimeEntity} from "../base/base-time.entity.js";
 import {decimalColumn} from "../base/decimal-column.js";
 import {BusinessType} from "./business-type.enum.js";
 import {ExpenseMode} from "./expense-mode.enum.js";
-import {User} from "./user.entity.js";
+import {User} from "../user/user.entity.js";
 
 /**
  * 사용자별 세금 적립 설정 (한 사용자당 한 행, PK = User id).
