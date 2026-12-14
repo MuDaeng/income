@@ -20,6 +20,7 @@ describe('AdminService.getBatchHistories', () => {
     {} as Repository<SecuritySearch>,
     {} as Repository<Security>,
     {} as Repository<ClientToken>,
+    {} as Repository<TaxFreeDividend>,
   );
 
   beforeEach(() => {
@@ -60,6 +61,7 @@ describe('AdminService.getPriceSearches', () => {
     { find: findSearches } as unknown as Repository<SecuritySearch>,
     { find: findSecurities } as unknown as Repository<Security>,
     {} as Repository<ClientToken>,
+    {} as Repository<TaxFreeDividend>,
   );
   const createdAt = new Date('2026-11-01T00:00:00Z');
   const updatedAt = new Date('2026-11-17T07:00:00Z');
@@ -114,6 +116,7 @@ describe('AdminService.getClientTokens', () => {
     {} as Repository<SecuritySearch>,
     {} as Repository<Security>,
     { find } as unknown as Repository<ClientToken>,
+    {} as Repository<TaxFreeDividend>,
   );
 
   beforeEach(() => {

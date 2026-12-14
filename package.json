@@ -19,6 +19,7 @@
     "start:batch:dev": "nest start batch --watch",
     "start:batch:prod": "node dist/apps/batch/main",
     "lint": "oxlint --type-aware apps/ libs/",
+    "typecheck": "tsc --noEmit -p tsconfig.spec.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",

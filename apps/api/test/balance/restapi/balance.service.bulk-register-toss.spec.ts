@@ -186,7 +186,7 @@ describe('BalanceService.bulkRegisterToss', () => {
       }),
     );
     const dates = purchaseWriter.append.mock.calls.map(
-      ([arg]: [{ purchaseDate: string }]) => arg.purchaseDate,
+      ([arg]) => (arg as { purchaseDate: string }).purchaseDate,
     );
     // 10-20 → 10-19, 10-15 / 10-21 → 10-20, 10-19 (날짜 오름차순으로 등록)
     expect(dates).toEqual(['2026-10-15', '2026-10-19']);

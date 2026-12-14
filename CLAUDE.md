@@ -25,6 +25,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `npm run build`: build to `dist/apps/api`; `npm run start:prod` runs the built output.
 - `npm run build:batch` / `start:batch` / `start:batch:dev` / `start:batch:prod`: the `batch` app. One job now: `node dist/apps/batch/main --run=<job>` (job names in `docs/api/batch.md`).
 - `npm run lint`: oxlint, type-aware. `typescript/no-floating-promises` is an error, so await repository calls.
+- `npm run typecheck`: `tsc` over `tsconfig.spec.json` (all of `apps/` and `libs/`, `src` and `test`). The root `tsconfig.json` has `"files": []`, so `tsc -p tsconfig.json` checks nothing.
 - `npm test`: Vitest unit tests. Single file: `npx vitest run apps/api/test/balance/restapi/balance.service.spec.ts`; single test: add `-t "<name>"`.
 - `npm run test:e2e`: `vitest.config.e2e.ts` (`**/*.e2e-spec.ts`, none yet). E2E boots the real `ApiModule`, so it needs a reachable MySQL.
 
