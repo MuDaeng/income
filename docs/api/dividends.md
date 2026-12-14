@@ -49,6 +49,8 @@ First refreshes each security the user has held (`SecurityRefresher.refresh`), e
 
 `/balance/returns` and `/balance/monthly` pass the unfiltered `PurchaseReader.findByUser(userId, accountId)` result they already read (same `accountId` as `input`), so purchases are queried once per request. Without it (`/balance/dividends`) the calculator queries them itself.
 
+The fourth argument `refresh` (default true) skips the `SecurityRefresher` step when false; the tax reserve financial-income sum uses it to read only stored data (see `tax-reserve.md`).
+
 Other services that need dividend history use `DividendHistoryCalculator`, not `DividendHistoryService` (a service does not inject another service).
 
 ## `GET /balance/dividend-metrics?accountId`

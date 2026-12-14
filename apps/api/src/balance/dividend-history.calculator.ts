@@ -68,12 +68,14 @@ export class DividendHistoryCalculator {
    *    (기간 수익률·월별 잔고는 months만 쓰므로 지급 예정 배당은 들어가지 않는다)
    *
    * purchases: 호출한 쪽이 이미 읽은 PurchaseReader.findByUser(authUser.id, input.accountId) 결과(거르지 않은 그대로).
-   * 주면 같은 조회를 다시 하지 않고, 없으면 여기서 조회한다
+   * 주면 같은 조회를 다시 하지 않고, 없으면 여기서 조회한다.
+   * refresh: false면 1의 원천 갱신을 건너뛰고 저장된 배당·환율만 쓴다 (세금 적립의 금융소득 합계처럼 외부 API 호출이 필요 없는 경우)
    */
   async calculate(
     authUser: AuthUser,
     input: DividendHistoryRequest,
     purchases?: PurchaseDateBalance[],
+    refresh = true,
   ): Promise<DividendHistoryResponse> {
     const from = input.from ?? null;
     const to = input.to ?? null;
@@ -117,7 +119,7 @@ export class DividendHistoryCalculator {
     // 전량 매도 후 오래된 종목은 새 배당·시세가 필요 없으니 저장분만 쓴다
     const today = todayInSeoul();
     for (const security of securityById.values()) {
-      if (needsRefresh(purchasesBySecurity.get(security.id) ?? [], today)) {
+      if (refresh && needsRefresh(purchasesBySecurity.get(security.id) ?? [], today)) {
         await this.securityRefresher.refresh(security);
       }
     }

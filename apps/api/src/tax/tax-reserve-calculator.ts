@@ -1,0 +1,433 @@
+import { Decimal } from 'decimal.js';
+import {
+  BusinessType,
+  ExpenseMode,
+  MonthlyExpenseKind,
+  monthCount,
+  toKrw,
+} from '@app/common';
+import { sumDecimals } from '../balance/money.js';
+import {
+  DEFAULT_TAX_TABLES,
+  type IncomeTaxRule,
+  type TaxTables,
+  valueForYear,
+} from './tax-tables.js';
+
+/** 필요경비 계산 방식 */
+export enum ExpenseMethod {
+  /** 단순경비율 */
+  SIMPLE = 'SIMPLE',
+  /** 기준경비율 (주요경비 0 가정) */
+  STANDARD = 'STANDARD',
+  /** 장부 (실제 경비) */
+  BOOK = 'BOOK',
+}
+
+/** 경비 계산 방식을 고른 이유 */
+export enum ExpenseMethodReason {
+  /** 개업 연도이고 수입이 복식부기의무 기준 미만 → 단순경비율 */
+  NEW_BUSINESS = 'NEW_BUSINESS',
+  /** 직전연도 수입이 단순경비율 기준 미만 → 단순경비율 */
+  PREV_REVENUE_BELOW = 'PREV_REVENUE_BELOW',
+  /** 직전연도 수입을 입력하지 않았고 신규도 아님 → 기준경비율 */
+  PREV_REVENUE_MISSING = 'PREV_REVENUE_MISSING',
+  /** 직전연도 수입이 단순경비율 기준 이상 → 기준경비율 */
+  PREV_REVENUE_ABOVE = 'PREV_REVENUE_ABOVE',
+  /** 단순경비율 요건은 맞지만 해당연도 수입이 복식부기의무 기준 이상 → 기준경비율 */
+  CURRENT_REVENUE_ABOVE = 'CURRENT_REVENUE_ABOVE',
+  /** 장부 경비 (expenseMode BOOK) */
+  BOOK = 'BOOK',
+}
+
+/** 계산에 필요한 설정 값 (TaxReserveSetting과 같은 이름, 금액은 decimal 문자열) */
+export interface TaxReserveSettingInput {
+  businessType: BusinessType;
+  monthlyAmount: string;
+  contractStart: string;
+  contractEnd: string | null;
+  occupation: string;
+  businessStartYear: number;
+  previousYearRevenue: string | null;
+  expenseMode: ExpenseMode;
+  bookExpenses: string;
+  dependents: number;
+  yellowUmbrella: string;
+  otherDeductions: string;
+  startupReductionRate: number;
+  startupReductionStartYear: number | null;
+  pensionSavings: string;
+  irpContribution: string;
+  doubleEntryBookkeeping: boolean;
+  electronicFiling: boolean;
+  otherTaxCredits: string;
+  previousYearTax: string | null;
+}
+
+export interface MonthlyExpenseInput {
+  kind: MonthlyExpenseKind;
+  monthlyAmount: string;
+}
+
+/** 종류별 월 지출 합계 */
+export interface ExpenseKindSum {
+  kind: MonthlyExpenseKind;
+  amount: string;
+}
+
+/** 계산 결과. 금액은 원 단위 정수 문자열(버림, monthlyReserve만 올림), 비율은 소수 문자열 */
+export interface TaxReserveResult {
+  months: number;
+  revenue: string;
+  industryCode: string;
+  expenseMethod: ExpenseMethod;
+  expenseMethodReason: ExpenseMethodReason;
+  simpleRate: string;
+  excessRate: string | null;
+  standardRate: string;
+  multiplier: string | null;
+  simpleThreshold: string;
+  bookkeepingThreshold: string;
+  necessaryExpenses: string;
+  incomeAmount: string;
+  pensionYear: string;
+  healthYear: string;
+  basicDeduction: string;
+  pensionDeduction: string;
+  yellowUmbrellaLimit: string;
+  yellowUmbrellaDeduction: string;
+  otherDeductions: string;
+  totalDeductions: string;
+  taxBase: string;
+  taxRate: string;
+  progressiveDeduction: string;
+  calculatedTax: string;
+  startupReductionApplied: boolean;
+  startupReduction: string;
+  pensionCreditRate: string;
+  pensionCredit: string;
+  bookkeepingCredit: string;
+  standardCredit: string;
+  electronicFilingCredit: string;
+  otherTaxCredits: string;
+  totalTaxCredits: string;
+  appliedTaxCredits: string;
+  noBookkeepingPenalty: string;
+  determinedTax: string;
+  localTax: string;
+  withheldTax: string;
+  withheldLocalTax: string;
+  interimPrepayment: string;
+  mayPayment: string;
+  mayLocalPayment: string;
+  reserveTotal: string;
+  monthlyReserve: string;
+  monthlyDeposit: string;
+  monthlyVat: string;
+  monthlyExpenses: string;
+  expensesByKind: ExpenseKindSum[];
+  monthlyRemaining: string;
+}
+
+/** 소수 비율 문자열 (뒤 0 제거, '0.24') */
+const rate = (value: Decimal.Value): string => new Decimal(value).toString();
+
+const min = (a: Decimal.Value, b: Decimal.Value): Decimal => Decimal.min(a, b);
+const max0 = (value: Decimal.Value): Decimal => Decimal.max(0, value);
+
+/** 계약 기간('YYYY-MM' ~ 'YYYY-MM', 종료 null = 연말까지)과 year가 겹치는 개월 수 */
+export const overlapMonths = (
+  year: number,
+  contractStart: string,
+  contractEnd: string | null,
+): number => {
+  const yearStart = `${year}-01`;
+  const yearEnd = `${year}-12`;
+  const from = contractStart > yearStart ? contractStart : yearStart;
+  const to = contractEnd === null || contractEnd > yearEnd ? yearEnd : contractEnd;
+  return from > to ? 0 : monthCount(from, to);
+};
+
+/** 연간 지출 = 종류별 월 합계 × 12 */
+const yearlyOf = (sums: ExpenseKindSum[], kind: MonthlyExpenseKind): string =>
+  toKrw(
+    new Decimal(sums.find((sum) => sum.kind === kind)?.amount ?? 0).times(12),
+  );
+
+/** 노란우산공제 소득공제 한도 (사업소득금액 구간) */
+const yellowUmbrellaLimitOf = (rule: IncomeTaxRule, incomeAmount: Decimal): string =>
+  (
+    rule.yellowUmbrellaLimits.find(
+      ({ upTo }) => upTo === null || incomeAmount.lte(upTo),
+    ) ?? rule.yellowUmbrellaLimits[rule.yellowUmbrellaLimits.length - 1]
+  ).limit;
+
+/** 과세표준이 속한 누진세율 구간 */
+const bracketOf = (rule: IncomeTaxRule, taxBase: Decimal) =>
+  rule.brackets.find(({ upTo }) => upTo === null || taxBase.lte(upTo)) ??
+  rule.brackets[rule.brackets.length - 1];
+
+/**
+ * 한 해의 세금 적립액과 월 남는 돈 (추정치). 계약 기간이 year와 겹치지 않으면 null.
+ * 직종·경비율·세율은 tables에서만 읽으므로 특정 직종을 모른다. 단계별 식은 docs/api/tax-reserve.md
+ */
+export const calculateTaxReserve = (
+  year: number,
+  setting: TaxReserveSettingInput,
+  expenses: MonthlyExpenseInput[],
+  tables: TaxTables = DEFAULT_TAX_TABLES,
+): TaxReserveResult | null => {
+  // 1. 수입
+  const months = overlapMonths(year, setting.contractStart, setting.contractEnd);
+  if (months === 0) {
+    return null;
+  }
+  const rule = valueForYear(tables.incomeTaxRules, year);
+  const revenue = new Decimal(toKrw(new Decimal(setting.monthlyAmount).times(months)));
+
+  // 2. 월 지출 (종류별 합계, 국민연금·건강보험 연액)
+  const expensesByKind: ExpenseKindSum[] = Object.values(MonthlyExpenseKind).map(
+    (kind) => ({
+      kind,
+      amount: toKrw(
+        sumDecimals(
+          expenses.filter((e) => e.kind === kind).map((e) => e.monthlyAmount),
+        ),
+      ),
+    }),
+  );
+  const monthlyExpenses = toKrw(sumDecimals(expensesByKind.map((e) => e.amount)));
+  const pensionYear = yearlyOf(expensesByKind, MonthlyExpenseKind.NATIONAL_PENSION);
+  const healthYear = yearlyOf(expensesByKind, MonthlyExpenseKind.HEALTH_INSURANCE);
+
+  // 3. 소득금액
+  const occupation = tables.occupations[setting.occupation];
+  if (!occupation) {
+    throw new Error(`직종 표에 없는 직종입니다: ${setting.occupation}`);
+  }
+  const industryCode = occupation.industryCode[setting.businessType];
+  const industryRate = valueForYear(tables.industryRates, year)[industryCode];
+  if (!industryRate) {
+    throw new Error(`경비율 표에 없는 업종코드입니다: ${industryCode}`);
+  }
+  const previousYearRevenue =
+    setting.previousYearRevenue === null ? null : new Decimal(setting.previousYearRevenue);
+  const isNewBusiness = setting.businessStartYear === year;
+
+  let expenseMethod: ExpenseMethod;
+  let reason: ExpenseMethodReason;
+  let multiplier: string | null = null;
+  let incomeAmount: Decimal;
+  if (setting.expenseMode === ExpenseMode.BOOK) {
+    expenseMethod = ExpenseMethod.BOOK;
+    reason = ExpenseMethodReason.BOOK;
+    incomeAmount = revenue.minus(setting.bookExpenses).minus(healthYear);
+  } else {
+    const belowBookkeeping = revenue.lt(industryRate.bookkeepingThreshold);
+    if (isNewBusiness) {
+      reason = belowBookkeeping
+        ? ExpenseMethodReason.NEW_BUSINESS
+        : ExpenseMethodReason.CURRENT_REVENUE_ABOVE;
+    } else if (previousYearRevenue === null) {
+      reason = ExpenseMethodReason.PREV_REVENUE_MISSING;
+    } else if (previousYearRevenue.lt(industryRate.simpleThreshold)) {
+      reason = belowBookkeeping
+        ? ExpenseMethodReason.PREV_REVENUE_BELOW
+        : ExpenseMethodReason.CURRENT_REVENUE_ABOVE;
+    } else {
+      reason = ExpenseMethodReason.PREV_REVENUE_ABOVE;
+    }
+    const simple =
+      reason === ExpenseMethodReason.NEW_BUSINESS ||
+      reason === ExpenseMethodReason.PREV_REVENUE_BELOW;
+    if (simple) {
+      expenseMethod = ExpenseMethod.SIMPLE;
+      // 초과율이 있는 업종(인적용역)은 4,000만 원 초과분에 초과율, 없으면 전액 기본율
+      const base =
+        industryRate.excessRate === null
+          ? revenue
+          : min(revenue, rule.simpleRateExcessBase);
+      const expense = base
+        .times(industryRate.simpleRate)
+        .plus(
+          industryRate.excessRate === null
+            ? 0
+            : max0(revenue.minus(rule.simpleRateExcessBase)).times(industryRate.excessRate),
+        );
+      incomeAmount = revenue.minus(toKrw(expense));
+    } else {
+      expenseMethod = ExpenseMethod.STANDARD;
+      const doubleEntry =
+        previousYearRevenue !== null &&
+        previousYearRevenue.gte(industryRate.bookkeepingThreshold);
+      multiplier = doubleEntry
+        ? rule.doubleEntryStandardMultiplier
+        : rule.standardMultiplier;
+      incomeAmount = min(
+        revenue.times(new Decimal(1).minus(industryRate.standardRate)),
+        revenue
+          .times(new Decimal(1).minus(industryRate.simpleRate))
+          .times(multiplier),
+      );
+    }
+  }
+  incomeAmount = new Decimal(toKrw(max0(incomeAmount)));
+  const necessaryExpenses = toKrw(revenue.minus(incomeAmount));
+
+  // 4. 소득공제·과세표준
+  const basicDeduction = toKrw(
+    new Decimal(rule.basicDeductionPerPerson).times(setting.dependents),
+  );
+  const yellowUmbrellaLimit = yellowUmbrellaLimitOf(rule, incomeAmount);
+  const yellowUmbrellaDeduction = toKrw(min(setting.yellowUmbrella, yellowUmbrellaLimit));
+  const otherDeductions = toKrw(setting.otherDeductions);
+  const totalDeductions = toKrw(
+    sumDecimals([basicDeduction, pensionYear, yellowUmbrellaDeduction, otherDeductions]),
+  );
+  const taxBase = new Decimal(toKrw(max0(incomeAmount.minus(totalDeductions))));
+
+  // 5. 산출세액
+  const bracket = bracketOf(rule, taxBase);
+  const calculatedTax = new Decimal(
+    toKrw(max0(taxBase.times(bracket.rate).minus(bracket.deduction))),
+  );
+
+  // 6. 청년창업 세액감면
+  const reductionStart = setting.startupReductionStartYear;
+  const startupReductionApplied =
+    setting.startupReductionRate > 0 &&
+    reductionStart !== null &&
+    reductionStart <= year &&
+    year <= reductionStart + rule.startupReductionYears - 1;
+  const startupReduction = startupReductionApplied
+    ? toKrw(calculatedTax.times(setting.startupReductionRate).div(100))
+    : '0';
+
+  // 7. 세액공제 (감면 후 세액 한도)
+  const pensionBase = min(
+    min(setting.pensionSavings, rule.pensionSavingsLimit).plus(setting.irpContribution),
+    rule.pensionTotalLimit,
+  );
+  const pensionCreditRate = incomeAmount.lte(rule.pensionCreditIncomeThreshold)
+    ? rule.pensionCreditHighRate
+    : rule.pensionCreditLowRate;
+  const pensionCredit = toKrw(pensionBase.times(pensionCreditRate));
+  const bookkeepingCredit =
+    setting.expenseMode === ExpenseMode.BOOK && setting.doubleEntryBookkeeping
+      ? toKrw(
+          min(calculatedTax.times(rule.bookkeepingCreditRate), rule.bookkeepingCreditLimit),
+        )
+      : '0';
+  const standardCredit = rule.standardCredit;
+  const electronicFilingCredit = setting.electronicFiling
+    ? rule.electronicFilingCredit
+    : '0';
+  const otherTaxCredits = toKrw(setting.otherTaxCredits);
+  const totalTaxCredits = sumDecimals([
+    pensionCredit,
+    bookkeepingCredit,
+    standardCredit,
+    electronicFilingCredit,
+    otherTaxCredits,
+  ]);
+  const taxAfterReduction = calculatedTax.minus(startupReduction);
+  const appliedTaxCredits = min(totalTaxCredits, taxAfterReduction);
+
+  // 무기장가산세: 경비율(추계)이고 소규모사업자(신규, 직전연도 수입 4,800만 원 미만)가 아니면 산출세액 × 20%
+  const smallBusiness =
+    isNewBusiness ||
+    (previousYearRevenue !== null &&
+      previousYearRevenue.lt(rule.smallBusinessThreshold));
+  const noBookkeepingPenalty =
+    setting.expenseMode === ExpenseMode.RATE && !smallBusiness
+      ? toKrw(calculatedTax.times(rule.noBookkeepingPenaltyRate))
+      : '0';
+
+  const determinedTax = new Decimal(
+    toKrw(max0(taxAfterReduction.minus(appliedTaxCredits)).plus(noBookkeepingPenalty)),
+  );
+  const localTax = toKrw(determinedTax.times(rule.localTaxRate));
+
+  // 8. 기납부
+  const freelancer = setting.businessType === BusinessType.FREELANCER;
+  const withheldTax = freelancer ? toKrw(revenue.times(rule.withholdingRate)) : '0';
+  const withheldLocalTax = freelancer
+    ? toKrw(revenue.times(rule.withholdingLocalRate))
+    : '0';
+  const interimPrepayment =
+    setting.previousYearTax === null ? '0' : toKrw(new Decimal(setting.previousYearTax).div(2));
+
+  // 9~10. 5월 납부(음수 = 환급)와 적립액
+  const mayPayment = determinedTax.minus(withheldTax).minus(interimPrepayment);
+  const mayLocalPayment = new Decimal(localTax).minus(withheldLocalTax);
+  const reserveTotal = max0(mayPayment.plus(mayLocalPayment)).plus(interimPrepayment);
+  const monthlyReserve = reserveTotal.div(months).ceil();
+
+  // 11. 월 현금흐름
+  const monthlyAmount = new Decimal(setting.monthlyAmount);
+  const monthlyDeposit = toKrw(
+    freelancer
+      ? monthlyAmount.times(
+          new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
+        )
+      : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
+  );
+  const monthlyVat = freelancer ? '0' : toKrw(monthlyAmount.times(rule.vatRate));
+  const monthlyRemaining = new Decimal(monthlyDeposit)
+    .minus(monthlyReserve)
+    .minus(monthlyVat)
+    .minus(monthlyExpenses);
+
+  return {
+    months,
+    revenue: revenue.toFixed(0),
+    industryCode,
+    expenseMethod,
+    expenseMethodReason: reason,
+    simpleRate: rate(industryRate.simpleRate),
+    excessRate: industryRate.excessRate === null ? null : rate(industryRate.excessRate),
+    standardRate: rate(industryRate.standardRate),
+    multiplier,
+    simpleThreshold: toKrw(industryRate.simpleThreshold),
+    bookkeepingThreshold: toKrw(industryRate.bookkeepingThreshold),
+    necessaryExpenses,
+    incomeAmount: incomeAmount.toFixed(0),
+    pensionYear,
+    healthYear,
+    basicDeduction,
+    pensionDeduction: pensionYear,
+    yellowUmbrellaLimit: toKrw(yellowUmbrellaLimit),
+    yellowUmbrellaDeduction,
+    otherDeductions,
+    totalDeductions,
+    taxBase: taxBase.toFixed(0),
+    taxRate: rate(bracket.rate),
+    progressiveDeduction: toKrw(bracket.deduction),
+    calculatedTax: calculatedTax.toFixed(0),
+    startupReductionApplied,
+    startupReduction,
+    pensionCreditRate: rate(pensionCreditRate),
+    pensionCredit,
+    bookkeepingCredit,
+    standardCredit: toKrw(standardCredit),
+    electronicFilingCredit: toKrw(electronicFilingCredit),
+    otherTaxCredits,
+    totalTaxCredits: toKrw(totalTaxCredits),
+    appliedTaxCredits: toKrw(appliedTaxCredits),
+    noBookkeepingPenalty,
+    determinedTax: determinedTax.toFixed(0),
+    localTax,
+    withheldTax,
+    withheldLocalTax,
+    interimPrepayment,
+    mayPayment: mayPayment.toFixed(0),
+    mayLocalPayment: mayLocalPayment.toFixed(0),
+    reserveTotal: reserveTotal.toFixed(0),
+    monthlyReserve: monthlyReserve.toFixed(0),
+    monthlyDeposit,
+    monthlyVat,
+    monthlyExpenses,
+    expensesByKind,
+    monthlyRemaining: monthlyRemaining.toFixed(0),
+  };
+};

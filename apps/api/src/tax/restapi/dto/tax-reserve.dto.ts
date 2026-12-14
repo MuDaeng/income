@@ -1,0 +1,286 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
+import { ExpenseMethod, ExpenseMethodReason } from '../../tax-reserve-calculator.js';
+import { OCCUPATION_CODES } from '../../tax-tables.js';
+
+/**
+ * 세금 적립 응답 DTO. 금액은 원 단위 정수 decimal 문자열(버림, monthlyReserve만 올림), 비율은 소수 문자열('0.752' = 75.2%).
+ * 모두 추정치 (세무 신고 아님)
+ */
+export class OccupationDto {
+  @ApiProperty({ enum: OCCUPATION_CODES, description: '직종 코드' })
+  code: string;
+
+  @ApiProperty({ description: '직종 이름 (예: 개발자)' })
+  label: string;
+}
+
+export class TaxReserveSettingDto {
+  @ApiProperty({ enum: BusinessType, description: 'FREELANCER = 3.3% 원천징수, VAT_INVOICE = 세금계산서 발행 일반과세자' })
+  businessType: BusinessType;
+
+  @ApiProperty({ description: '월 계약금 (공급가액, 원)' })
+  monthlyAmount: string;
+
+  @ApiProperty({ description: '계약 시작 월 YYYY-MM' })
+  contractStart: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '계약 종료 월 YYYY-MM. null = 종료 미정 (연말까지)' })
+  contractEnd: string | null;
+
+  @ApiProperty({ enum: OCCUPATION_CODES, description: '직종 코드 (occupations 중 하나)' })
+  occupation: string;
+
+  @ApiProperty({ description: '개업 연도' })
+  businessStartYear: number;
+
+  @ApiProperty({ type: String, nullable: true, description: '직전연도 수입금액 (원). null = 입력 안 함' })
+  previousYearRevenue: string | null;
+
+  @ApiProperty({ enum: ExpenseMode, description: 'RATE = 직종 경비율 자동, BOOK = 장부 (실제 경비)' })
+  expenseMode: ExpenseMode;
+
+  @ApiProperty({ description: '연 실제 경비 (BOOK일 때 사용, 원)' })
+  bookExpenses: string;
+
+  @ApiProperty({ description: '기본공제 인원 (본인 포함, 1 이상)' })
+  dependents: number;
+
+  @ApiProperty({ description: '노란우산공제 연 납입액 (원)' })
+  yellowUmbrella: string;
+
+  @ApiProperty({ description: '기타 소득공제 합계 (원)' })
+  otherDeductions: string;
+
+  @ApiProperty({ enum: [0, 50, 75, 100], description: '청년창업중소기업 세액감면율 (%)' })
+  startupReductionRate: number;
+
+  @ApiProperty({ type: Number, nullable: true, description: '감면 시작 과세연도 (그 해부터 5년). null = 없음' })
+  startupReductionStartYear: number | null;
+
+  @ApiProperty({ description: '연금저축 연 납입액 (원)' })
+  pensionSavings: string;
+
+  @ApiProperty({ description: 'IRP 연 납입액 (원)' })
+  irpContribution: string;
+
+  @ApiProperty({ description: '복식부기 기장세액공제 대상 여부 (BOOK일 때만 반영)' })
+  doubleEntryBookkeeping: boolean;
+
+  @ApiProperty({ description: '전자신고세액공제 (2만 원) 여부' })
+  electronicFiling: boolean;
+
+  @ApiProperty({ description: '기타 세액공제 합계 (원)' })
+  otherTaxCredits: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '전년도 종합소득세 결정세액 (원, 중간예납 추정). null = 없음' })
+  previousYearTax: string | null;
+}
+
+export class ExpenseItemDto {
+  @ApiProperty({ description: '항목 이름' })
+  name: string;
+
+  @ApiProperty({ enum: MonthlyExpenseKind, description: '종류. NATIONAL_PENSION은 소득공제, HEALTH_INSURANCE는 BOOK 경비에 들어간다' })
+  kind: MonthlyExpenseKind;
+
+  @ApiProperty({ description: '월 금액 (원)' })
+  monthlyAmount: string;
+
+  @ApiProperty({ description: '순서 (0부터, PUT 배열 순서)' })
+  sortOrder: number;
+}
+
+export class ExpenseKindSumDto {
+  @ApiProperty({ enum: MonthlyExpenseKind, description: '종류' })
+  kind: MonthlyExpenseKind;
+
+  @ApiProperty({ description: '그 종류의 월 합계 (원)' })
+  amount: string;
+}
+
+export class TaxReserveResultDto {
+  @ApiProperty({ description: '계약 기간과 조회 연도가 겹치는 개월 수 (1~12)' })
+  months: number;
+
+  @ApiProperty({ description: '연 수입금액 = 월 계약금 × months' })
+  revenue: string;
+
+  @ApiProperty({ description: '적용 업종코드 (직종 × 사업자 유형)' })
+  industryCode: string;
+
+  @ApiProperty({ enum: ExpenseMethod, description: '경비 계산 방식' })
+  expenseMethod: ExpenseMethod;
+
+  @ApiProperty({ enum: ExpenseMethodReason, description: '경비 계산 방식을 고른 이유' })
+  expenseMethodReason: ExpenseMethodReason;
+
+  @ApiProperty({ description: '업종 단순경비율 (기본율)' })
+  simpleRate: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '단순경비율 초과율 (4,000만 원 초과분). 고시에 초과율이 없는 업종은 null' })
+  excessRate: string | null;
+
+  @ApiProperty({ description: '업종 기준경비율' })
+  standardRate: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '기준경비율 소득금액 상한 배율 (STANDARD일 때 2.8 또는 복식부기의무자 3.4, 그 밖에는 null)' })
+  multiplier: string | null;
+
+  @ApiProperty({ description: '단순경비율 대상 직전연도 수입 기준 (미만)' })
+  simpleThreshold: string;
+
+  @ApiProperty({ description: '복식부기의무 수입 기준 (이상)' })
+  bookkeepingThreshold: string;
+
+  @ApiProperty({ description: '필요경비 = revenue − incomeAmount' })
+  necessaryExpenses: string;
+
+  @ApiProperty({ description: '사업소득금액 (0 미만이면 0)' })
+  incomeAmount: string;
+
+  @ApiProperty({ description: '국민연금 연액 = NATIONAL_PENSION 월 합계 × 12' })
+  pensionYear: string;
+
+  @ApiProperty({ description: '건강보험 연액 = HEALTH_INSURANCE 월 합계 × 12 (BOOK 경비에 포함)' })
+  healthYear: string;
+
+  @ApiProperty({ description: '기본공제 = 150만 원 × dependents' })
+  basicDeduction: string;
+
+  @ApiProperty({ description: '연금보험료 공제 = pensionYear' })
+  pensionDeduction: string;
+
+  @ApiProperty({ description: '노란우산공제 한도 (사업소득금액 구간)' })
+  yellowUmbrellaLimit: string;
+
+  @ApiProperty({ description: '노란우산공제 = min(납입액, 한도)' })
+  yellowUmbrellaDeduction: string;
+
+  @ApiProperty({ description: '기타 소득공제' })
+  otherDeductions: string;
+
+  @ApiProperty({ description: '소득공제 합계' })
+  totalDeductions: string;
+
+  @ApiProperty({ description: '과세표준 = max(0, incomeAmount − totalDeductions)' })
+  taxBase: string;
+
+  @ApiProperty({ description: '적용 누진세율 (예: 0.24)' })
+  taxRate: string;
+
+  @ApiProperty({ description: '누진공제액' })
+  progressiveDeduction: string;
+
+  @ApiProperty({ description: '산출세액 = taxBase × taxRate − progressiveDeduction' })
+  calculatedTax: string;
+
+  @ApiProperty({ description: '청년창업감면 기간(시작 연도부터 5년)에 들어가 감면했는지' })
+  startupReductionApplied: boolean;
+
+  @ApiProperty({ description: '청년창업 세액감면액 = calculatedTax × 감면율 (기간 밖이면 0)' })
+  startupReduction: string;
+
+  @ApiProperty({ description: '연금계좌 세액공제율 (incomeAmount 4,500만 원 이하 0.15, 초과 0.12)' })
+  pensionCreditRate: string;
+
+  @ApiProperty({ description: '연금계좌 세액공제 = min(min(연금저축, 600만) + IRP, 900만) × pensionCreditRate' })
+  pensionCredit: string;
+
+  @ApiProperty({ description: '기장세액공제 = BOOK이고 복식부기면 min(calculatedTax × 20%, 100만), 아니면 0' })
+  bookkeepingCredit: string;
+
+  @ApiProperty({ description: '표준세액공제 (7만 원)' })
+  standardCredit: string;
+
+  @ApiProperty({ description: '전자신고세액공제 (2만 원, electronicFiling false면 0)' })
+  electronicFilingCredit: string;
+
+  @ApiProperty({ description: '기타 세액공제' })
+  otherTaxCredits: string;
+
+  @ApiProperty({ description: '세액공제 합계 (한도 적용 전)' })
+  totalTaxCredits: string;
+
+  @ApiProperty({ description: '실제 적용한 세액공제 = min(totalTaxCredits, calculatedTax − startupReduction)' })
+  appliedTaxCredits: string;
+
+  @ApiProperty({ description: '무기장가산세 = 경비율(RATE)이고 소규모사업자가 아니면 calculatedTax × 20%, 아니면 0' })
+  noBookkeepingPenalty: string;
+
+  @ApiProperty({ description: '결정세액 = calculatedTax − startupReduction − appliedTaxCredits + noBookkeepingPenalty' })
+  determinedTax: string;
+
+  @ApiProperty({ description: '지방소득세 = determinedTax × 10%' })
+  localTax: string;
+
+  @ApiProperty({ description: '원천징수 소득세 (FREELANCER revenue × 3%, VAT_INVOICE 0)' })
+  withheldTax: string;
+
+  @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, VAT_INVOICE 0)' })
+  withheldLocalTax: string;
+
+  @ApiProperty({ description: '11월 중간예납 = previousYearTax / 2 (없으면 0)' })
+  interimPrepayment: string;
+
+  @ApiProperty({ description: '5월 종합소득세 납부액 = determinedTax − withheldTax − interimPrepayment (음수 = 환급 예상)' })
+  mayPayment: string;
+
+  @ApiProperty({ description: '5월 지방소득세 납부액 = localTax − withheldLocalTax (음수 = 환급 예상)' })
+  mayLocalPayment: string;
+
+  @ApiProperty({ description: '연 적립 총액 = max(0, mayPayment + mayLocalPayment) + interimPrepayment' })
+  reserveTotal: string;
+
+  @ApiProperty({ description: '월 적립액 = ceil(reserveTotal / months)' })
+  monthlyReserve: string;
+
+  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1)' })
+  monthlyDeposit: string;
+
+  @ApiProperty({ description: '월 부가세 적립 (VAT_INVOICE 월 계약금 × 10%, FREELANCER 0)' })
+  monthlyVat: string;
+
+  @ApiProperty({ description: '월 지출 합계' })
+  monthlyExpenses: string;
+
+  @ApiProperty({ type: [ExpenseKindSumDto], description: '종류별 월 지출 합계 (MonthlyExpenseKind 순서, 6개 모두, 없으면 0)' })
+  expensesByKind: ExpenseKindSumDto[];
+
+  @ApiProperty({ description: '월 남는 돈 = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses (음수 허용)' })
+  monthlyRemaining: string;
+}
+
+export class FinancialIncomeDto {
+  @ApiProperty({ description: '조회 연도에 지급(예정 포함)되는 과세 배당의 세전 원화 합계 (일반 계좌, 비과세 배당 제외, 환율 없는 건 제외)' })
+  krwAmount: string;
+
+  @ApiProperty({ description: '금융소득 종합과세 기준 금액 (20000000)' })
+  threshold: string;
+
+  @ApiProperty({ description: 'krwAmount > threshold' })
+  exceeds: boolean;
+
+  @ApiProperty({ description: '환율이 없어 원화 환산을 못 한 과세 배당이 있으면 true (krwAmount에 빠져 있음)' })
+  missingExchangeRate: boolean;
+}
+
+export class TaxReserveResponse {
+  @ApiProperty({ description: '조회 연도 (귀속연도)' })
+  year: number;
+
+  @ApiProperty({ type: [OccupationDto], description: '선택할 수 있는 직종 목록' })
+  occupations: OccupationDto[];
+
+  @ApiProperty({ type: TaxReserveSettingDto, nullable: true, description: '저장된 설정. 없으면 null' })
+  setting: TaxReserveSettingDto | null;
+
+  @ApiProperty({ type: [ExpenseItemDto], description: '월 지출 항목 (sortOrder 순)' })
+  expenses: ExpenseItemDto[];
+
+  @ApiProperty({ type: TaxReserveResultDto, nullable: true, description: '계산 결과 (추정치). 설정이 없거나 계약 기간이 조회 연도와 겹치지 않으면 null' })
+  result: TaxReserveResultDto | null;
+
+  @ApiProperty({ type: FinancialIncomeDto, description: '금융소득(배당) 종합과세 경고용 합계' })
+  financialIncome: FinancialIncomeDto;
+}

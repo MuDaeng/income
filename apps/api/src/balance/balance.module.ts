@@ -44,5 +44,6 @@ import { PurchaseWriter } from './purchase.writer.js';
     PurchaseWriter,
     DividendHistoryCalculator,
   ],
+  exports: [DividendHistoryCalculator],
 })
 export class BalanceModule {}

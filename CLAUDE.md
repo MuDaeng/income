@@ -17,6 +17,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `auth.md`: login flow, refresh-token context, OAuth state, user rules, JWT signing
 - `admin.md`: admin API
 - `rate-limit.md`: throttler settings
+- `tax-reserve.md`: `/tax-reserve` tax reserve estimate (income tax to set aside, money left each month), occupation/expense-rate/tax tables and their sources, financial income sum
 
 ## Commands
 

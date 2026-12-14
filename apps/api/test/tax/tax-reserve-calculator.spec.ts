@@ -1,0 +1,423 @@
+import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
+import {
+  calculateTaxReserve,
+  ExpenseMethod,
+  ExpenseMethodReason,
+  overlapMonths,
+  type TaxReserveSettingInput,
+} from '../../src/tax/tax-reserve-calculator.js';
+import { DEFAULT_TAX_TABLES, type TaxTables } from '../../src/tax/tax-tables.js';
+
+/** 개발자, 월 700만 × 12개월(2025), 직전연도 수입 8,400만, 2020년 개업, 경비율 자동 */
+const base: TaxReserveSettingInput = {
+  businessType: BusinessType.VAT_INVOICE,
+  monthlyAmount: '7000000',
+  contractStart: '2025-01',
+  contractEnd: null,
+  occupation: 'DEVELOPER',
+  businessStartYear: 2020,
+  previousYearRevenue: '84000000',
+  expenseMode: ExpenseMode.RATE,
+  bookExpenses: '0',
+  dependents: 1,
+  yellowUmbrella: '0',
+  otherDeductions: '0',
+  startupReductionRate: 0,
+  startupReductionStartYear: null,
+  pensionSavings: '0',
+  irpContribution: '0',
+  doubleEntryBookkeeping: false,
+  electronicFiling: true,
+  otherTaxCredits: '0',
+  previousYearTax: null,
+};
+
+const calc = (
+  overrides: Partial<TaxReserveSettingInput> = {},
+  expenses: { kind: MonthlyExpenseKind; monthlyAmount: string }[] = [],
+  year = 2025,
+) => {
+  const result = calculateTaxReserve(year, { ...base, ...overrides }, expenses);
+  if (!result) {
+    throw new Error('result is null');
+  }
+  return result;
+};
+
+describe('calculateTaxReserve', () => {
+  describe('경비율 판정과 소득금액', () => {
+    it('VAT_INVOICE(722000), 직전연도 8,400만 → 기준경비율, min(75.3%, 24.8% × 2.8)로 소득금액, 무기장가산세 포함', () => {
+      const result = calc();
+
+      expect(result).toMatchObject({
+        months: 12,
+        revenue: '84000000',
+        industryCode: '722000',
+        expenseMethod: ExpenseMethod.STANDARD,
+        expenseMethodReason: ExpenseMethodReason.PREV_REVENUE_ABOVE,
+        simpleRate: '0.752',
+        excessRate: null,
+        standardRate: '0.247',
+        multiplier: '2.8',
+        // 84,000,000 × 0.248 × 2.8 = 84,000,000 × 0.6944
+        incomeAmount: '58329600',
+        necessaryExpenses: '25670400',
+        basicDeduction: '1500000',
+        totalDeductions: '1500000',
+        taxBase: '56829600',
+        taxRate: '0.24',
+        progressiveDeduction: '5760000',
+        calculatedTax: '7879104',
+        standardCredit: '70000',
+        electronicFilingCredit: '20000',
+        totalTaxCredits: '90000',
+        appliedTaxCredits: '90000',
+        noBookkeepingPenalty: '1575820',
+        determinedTax: '9364924',
+        localTax: '936492',
+        withheldTax: '0',
+        withheldLocalTax: '0',
+        interimPrepayment: '0',
+        mayPayment: '9364924',
+        mayLocalPayment: '936492',
+        reserveTotal: '10301416',
+        monthlyReserve: '858452',
+        monthlyDeposit: '7700000',
+        monthlyVat: '700000',
+        monthlyExpenses: '0',
+        monthlyRemaining: '6141548',
+      });
+    });
+
+    it('같은 조건 FREELANCER(940909) → 940909 경비율, 복식부기의무자(직전 ≥ 7,500만) 배율 3.4, 3.3% 원천징수', () => {
+      const result = calc({ businessType: BusinessType.FREELANCER });
+
+      expect(result).toMatchObject({
+        industryCode: '940909',
+        expenseMethod: ExpenseMethod.STANDARD,
+        simpleRate: '0.641',
+        excessRate: '0.497',
+        standardRate: '0.174',
+        multiplier: '3.4',
+        // min(84,000,000 × 0.826, 84,000,000 × 0.359 × 3.4)
+        incomeAmount: '69384000',
+        taxBase: '67884000',
+        calculatedTax: '10532160',
+        noBookkeepingPenalty: '2106432',
+        determinedTax: '12548592',
+        localTax: '1254859',
+        withheldTax: '2520000',
+        withheldLocalTax: '252000',
+        mayPayment: '10028592',
+        mayLocalPayment: '1002859',
+        reserveTotal: '11031451',
+        monthlyReserve: '919288',
+        monthlyDeposit: '6769000',
+        monthlyVat: '0',
+        monthlyRemaining: '5849712',
+      });
+    });
+
+    it('개업 연도 → 단순경비율, 인적용역은 4,000만 초과분에 초과율, 무기장가산세 없음', () => {
+      const result = calc({
+        businessType: BusinessType.FREELANCER,
+        monthlyAmount: '5000000',
+        businessStartYear: 2025,
+        previousYearRevenue: null,
+      });
+
+      expect(result).toMatchObject({
+        revenue: '60000000',
+        expenseMethod: ExpenseMethod.SIMPLE,
+        expenseMethodReason: ExpenseMethodReason.NEW_BUSINESS,
+        multiplier: null,
+        // 40,000,000 × 0.641 + 20,000,000 × 0.497
+        necessaryExpenses: '35580000',
+        incomeAmount: '24420000',
+        taxBase: '22920000',
+        calculatedTax: '2178000',
+        noBookkeepingPenalty: '0',
+        determinedTax: '2088000',
+        localTax: '208800',
+        withheldTax: '1800000',
+        withheldLocalTax: '180000',
+        mayPayment: '288000',
+        mayLocalPayment: '28800',
+        reserveTotal: '316800',
+        monthlyReserve: '26400',
+      });
+    });
+
+    it('초과율이 없는 업종(722000)은 단순경비율을 전액에 적용', () => {
+      const result = calc({
+        monthlyAmount: '5000000',
+        businessStartYear: 2025,
+      });
+
+      expect(result.expenseMethod).toBe(ExpenseMethod.SIMPLE);
+      expect(result.necessaryExpenses).toBe('45120000');
+      expect(result.incomeAmount).toBe('14880000');
+    });
+
+    it('직전연도 수입 < 3,600만 → 단순경비율', () => {
+      const result = calc({ previousYearRevenue: '30000000' });
+
+      expect(result.expenseMethod).toBe(ExpenseMethod.SIMPLE);
+      expect(result.expenseMethodReason).toBe(ExpenseMethodReason.PREV_REVENUE_BELOW);
+      expect(result.incomeAmount).toBe('20832000');
+      expect(result.noBookkeepingPenalty).toBe('0');
+    });
+
+    it('직전연도 수입 미입력이고 신규도 아니면 기준경비율, 무기장가산세 포함', () => {
+      const result = calc({ previousYearRevenue: null });
+
+      expect(result.expenseMethod).toBe(ExpenseMethod.STANDARD);
+      expect(result.expenseMethodReason).toBe(ExpenseMethodReason.PREV_REVENUE_MISSING);
+      expect(result.multiplier).toBe('2.8');
+      expect(result.noBookkeepingPenalty).toBe('1575820');
+    });
+
+    it('직전연도 수입이 복식부기의무 기준 이상이면 배율 3.4', () => {
+      const result = calc({ previousYearRevenue: '200000000' });
+
+      expect(result.multiplier).toBe('3.4');
+      // min(84,000,000 × 0.753, 84,000,000 × 0.248 × 3.4)
+      expect(result.incomeAmount).toBe('63252000');
+    });
+
+    it('직전연도는 단순경비율 대상이어도 해당연도 수입이 복식부기의무 기준 이상이면 기준경비율, 소규모사업자라 가산세 없음', () => {
+      const result = calc({
+        businessType: BusinessType.FREELANCER,
+        previousYearRevenue: '30000000',
+      });
+
+      expect(result.expenseMethod).toBe(ExpenseMethod.STANDARD);
+      expect(result.expenseMethodReason).toBe(ExpenseMethodReason.CURRENT_REVENUE_ABOVE);
+      expect(result.multiplier).toBe('2.8');
+      expect(result.noBookkeepingPenalty).toBe('0');
+    });
+
+    it('직종 표에 가짜 직종을 넣으면 계산 코드 수정 없이 그 업종 경비율로 계산', () => {
+      const tables: TaxTables = {
+        ...DEFAULT_TAX_TABLES,
+        occupations: {
+          DESIGNER: {
+            label: '디자이너',
+            industryCode: {
+              [BusinessType.VAT_INVOICE]: '999999',
+              [BusinessType.FREELANCER]: '999998',
+            },
+          },
+        },
+        industryRates: {
+          2024: {
+            '999999': {
+              simpleRate: '0.5',
+              excessRate: null,
+              standardRate: '0.2',
+              simpleThreshold: '36000000',
+              bookkeepingThreshold: '150000000',
+            },
+          },
+        },
+      };
+
+      const result = calculateTaxReserve(
+        2025,
+        { ...base, occupation: 'DESIGNER', previousYearRevenue: '10000000' },
+        [],
+        tables,
+      );
+
+      expect(result).toMatchObject({
+        industryCode: '999999',
+        expenseMethod: ExpenseMethod.SIMPLE,
+        simpleRate: '0.5',
+        incomeAmount: '42000000',
+      });
+    });
+  });
+
+  describe('세액감면', () => {
+    it('청년창업감면 100% → 산출세액 전액 감면, 세액공제는 남은 세액(0)까지만', () => {
+      const result = calc({ startupReductionRate: 100, startupReductionStartYear: 2023 });
+
+      expect(result).toMatchObject({
+        startupReductionApplied: true,
+        startupReduction: '7879104',
+        appliedTaxCredits: '0',
+        determinedTax: '1575820',
+      });
+    });
+
+    it('청년창업감면 50%', () => {
+      const result = calc({ startupReductionRate: 50, startupReductionStartYear: 2021 });
+
+      expect(result.startupReduction).toBe('3939552');
+      expect(result.determinedTax).toBe('5425372');
+    });
+
+    it('감면 기간(시작 연도부터 5년) 밖이면 감면 없음', () => {
+      const result = calc({ startupReductionRate: 100, startupReductionStartYear: 2020 });
+
+      expect(result.startupReductionApplied).toBe(false);
+      expect(result.startupReduction).toBe('0');
+      expect(result.determinedTax).toBe('9364924');
+    });
+  });
+
+  describe('세액공제', () => {
+    const book = { expenseMode: ExpenseMode.BOOK };
+
+    it('연금저축 600만 한도·합계 900만 한도, 소득금액 4,500만 이하 15%', () => {
+      const result = calc({
+        ...book,
+        monthlyAmount: '3000000',
+        pensionSavings: '8000000',
+        irpContribution: '5000000',
+      });
+
+      expect(result.incomeAmount).toBe('36000000');
+      expect(result.pensionCreditRate).toBe('0.15');
+      expect(result.pensionCredit).toBe('1350000');
+    });
+
+    it('소득금액 4,500만 초과면 12%', () => {
+      const result = calc({
+        ...book,
+        monthlyAmount: '5000000',
+        pensionSavings: '3000000',
+        irpContribution: '2000000',
+      });
+
+      expect(result.pensionCreditRate).toBe('0.12');
+      expect(result.pensionCredit).toBe('600000');
+    });
+
+    it('BOOK이고 복식부기면 기장세액공제 산출세액 20%, 한도 100만', () => {
+      const result = calc({ ...book, doubleEntryBookkeeping: true });
+
+      expect(result.calculatedTax).toBe('14040000');
+      expect(result.bookkeepingCredit).toBe('1000000');
+      expect(result.noBookkeepingPenalty).toBe('0');
+    });
+
+    it('경비율(RATE)이면 복식부기를 체크해도 기장세액공제 없음', () => {
+      expect(calc({ doubleEntryBookkeeping: true }).bookkeepingCredit).toBe('0');
+    });
+
+    it('세액공제가 세액보다 크면 결정세액 0', () => {
+      const result = calc({
+        ...book,
+        monthlyAmount: '1000000',
+        pensionSavings: '6000000',
+      });
+
+      expect(result).toMatchObject({
+        calculatedTax: '630000',
+        totalTaxCredits: '990000',
+        appliedTaxCredits: '630000',
+        determinedTax: '0',
+        localTax: '0',
+        reserveTotal: '0',
+        monthlyReserve: '0',
+      });
+    });
+
+    it('전자신고를 끄면 전자신고세액공제 0', () => {
+      expect(calc({ electronicFiling: false }).electronicFilingCredit).toBe('0');
+    });
+  });
+
+  describe('계약 기간·납부', () => {
+    it('계약 기간 일부만 겹치는 연도는 겹치는 개월만 수입, 월 적립액도 그 개월로 나눈다', () => {
+      const contract = { contractStart: '2025-04', contractEnd: '2026-03' };
+
+      expect(calc(contract, [], 2025).months).toBe(9);
+      expect(calc(contract, [], 2025).revenue).toBe('63000000');
+      expect(calc(contract, [], 2026).months).toBe(3);
+      expect(overlapMonths(2025, '2025-10', null)).toBe(3);
+    });
+
+    it('계약 기간이 연도와 겹치지 않으면 null', () => {
+      expect(
+        calculateTaxReserve(2027, { ...base, contractEnd: '2026-03' }, []),
+      ).toBeNull();
+      expect(calculateTaxReserve(2024, base, [])).toBeNull();
+    });
+
+    it('원천징수가 결정세액보다 크면 5월 납부액은 음수(환급), 적립액은 0', () => {
+      const result = calc({
+        businessType: BusinessType.FREELANCER,
+        monthlyAmount: '1000000',
+        businessStartYear: 2025,
+      });
+
+      expect(result).toMatchObject({
+        incomeAmount: '4308000',
+        calculatedTax: '168480',
+        determinedTax: '78480',
+        localTax: '7848',
+        mayPayment: '-281520',
+        mayLocalPayment: '-28152',
+        reserveTotal: '0',
+        monthlyReserve: '0',
+      });
+    });
+
+    it('전년도 결정세액이 있으면 중간예납 = 절반, 5월 납부에서 빼고 적립 총액에는 더한다', () => {
+      const result = calc({ previousYearTax: '3000001' });
+
+      expect(result.interimPrepayment).toBe('1500000');
+      expect(result.mayPayment).toBe('7864924');
+      expect(result.reserveTotal).toBe('10301416');
+    });
+  });
+
+  describe('월 지출', () => {
+    const expenses = [
+      { kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000' },
+      { kind: MonthlyExpenseKind.HEALTH_INSURANCE, monthlyAmount: '150000' },
+      { kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000' },
+      { kind: MonthlyExpenseKind.LIVING, monthlyAmount: '500000' },
+    ];
+
+    it('국민연금은 소득공제, 건강보험은 BOOK 경비, 합계는 월 남는 돈에서 뺀다', () => {
+      const result = calc(
+        { expenseMode: ExpenseMode.BOOK, bookExpenses: '10000000' },
+        expenses,
+      );
+
+      expect(result).toMatchObject({
+        pensionYear: '2400000',
+        healthYear: '1800000',
+        pensionDeduction: '2400000',
+        // 84,000,000 − 10,000,000 − 1,800,000
+        incomeAmount: '72200000',
+        totalDeductions: '3900000',
+        taxBase: '68300000',
+        calculatedTax: '10632000',
+        determinedTax: '10542000',
+        localTax: '1054200',
+        reserveTotal: '11596200',
+        monthlyReserve: '966350',
+        monthlyDeposit: '7700000',
+        monthlyVat: '700000',
+        monthlyExpenses: '2850000',
+        monthlyRemaining: '3183650',
+      });
+      expect(result.expensesByKind).toEqual([
+        { kind: MonthlyExpenseKind.NATIONAL_PENSION, amount: '200000' },
+        { kind: MonthlyExpenseKind.HEALTH_INSURANCE, amount: '150000' },
+        { kind: MonthlyExpenseKind.LIVING, amount: '2500000' },
+        { kind: MonthlyExpenseKind.UTILITY, amount: '0' },
+        { kind: MonthlyExpenseKind.FIXED, amount: '0' },
+        { kind: MonthlyExpenseKind.OTHER, amount: '0' },
+      ]);
+    });
+
+    it('경비율(RATE)이면 건강보험은 경비에 들어가지 않는다', () => {
+      expect(calc({}, expenses).incomeAmount).toBe('58329600');
+    });
+  });
+});

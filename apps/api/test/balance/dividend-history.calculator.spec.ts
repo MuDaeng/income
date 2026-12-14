@@ -140,6 +140,25 @@ describe('DividendHistoryCalculator.calculate', () => {
     expect(passed.total.krwAmount).toBe('3610');
   });
 
+  it('refresh false면 원천 갱신 없이 저장된 배당으로 계산한다', async () => {
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      purchase(KRW_SECURITY.id, '2026-01-02', '10.000000'),
+    ]);
+    dividendRepository.find.mockResolvedValue([
+      { id: KRW_SECURITY.id, noticeDate: '2026-03-31', exDividendDate: '2026-03-30', paymentDate: '2026-04-20', amount: '361.000000', type: DividendType.MONEY },
+    ]);
+
+    const result = await service.calculate(
+      { id: 1, rules: [] },
+      { to: '2026-06-30' },
+      undefined,
+      false,
+    );
+
+    expect(securityRefresher.refresh).not.toHaveBeenCalled();
+    expect(result.total.krwAmount).toBe('3610');
+  });
+
   it('배당락일이 없는 예전 행은 기준일 보유 수량 × 주당 배당금으로 계산하고 USD는 지급일 이전 최근 환율로 환산해 월별로 묶는다', async () => {
     purchaseDateBalanceRepository.find.mockResolvedValue([
       // 기준일 당일 매수 → 포함
