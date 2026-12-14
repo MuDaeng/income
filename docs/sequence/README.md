@@ -71,7 +71,7 @@
 모든 요청은 아래 순서로 처리된다. **다이어그램은 레이어만 그린다**: `Client` → Controller → Service → 구현 계층(Reader/Writer/Fetcher/Refresher/Calculator, `TokenProvider` 등) → Repository(MySQL) / 외부 Client(`KisClient` 등)와 외부 시스템(KIS, Google). 1~5단계의 미들웨어·Guard·Strategy·Pipe는 여기에만 글로 적고 다이어그램에는 참여자로도, 분기로도 그리지 않는다. 각 엔드포인트 제목 아래에 `인증:` 한 줄(`JWT(Bearer)`, `JWT + 관리자`, `refresh token 쿠키`, `없음`)과, 기본이 아닌 경우 `요청 제한:` 한 줄로 어느 Guard를 거치는지 적는다.
 
 1. **Express 미들웨어** (`main.ts`, `AuthModule`)
-   - JSON body parser(한도 5mb), `cookie-parser`, CORS(`FRONTEND_URL1`·`FRONTEND_URL2`, credentials 허용)
+   - JSON body parser(한도 1mb), `cookie-parser`, CORS(`FRONTEND_URL1`·`FRONTEND_URL2`, credentials 허용)
    - `RefreshTokenContextMiddleware`: 모든 라우트(`*path`)에서 `AsyncLocalStorage` 컨텍스트를 열고 `res`를 넣는다. 서비스가 부르는 `RefreshTokenContext`가 이 컨텍스트로 refresh token cookie를 읽고 쓴다(이 서비스 호출은 다이어그램에 그린다).
 2. **전역 Guard: `ThrottlerGuard`** (`APP_GUARD`, `rate-limit.ts`)
    - 클라이언트 IP(`req.ip`, `trust proxy 1`)마다 1분 창. 기본 100회, `@Throttle(AUTH_THROTTLE)` 라우트(`/auth/google`, `/auth/google/callback`, `/auth/access`, `/auth/reissue`) 10회, `@Throttle(PRICE_THROTTLE)` 라우트(`GET /daily-securities`, `GET /dividends`) 30회. 넘으면 **429**.

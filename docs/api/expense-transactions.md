@@ -26,7 +26,7 @@ JWT, 200. Body (`restapi/dto/expense-transaction.schema.ts`):
 ```
 
 - `from` and `to` are required here (unlike the date-range query policy): they are the period being replaced. `from ≤ to`, otherwise the error is on `['from']`.
-- 0 to 10,000 transactions (`MAX_IMPORT_TRANSACTIONS`). Each `occurredAt` date must fall within `from`~`to`; otherwise the error is on `['transactions', i, 'occurredAt']`.
+- 0 to 3,000 transactions (`MAX_IMPORT_TRANSACTIONS`). Each `occurredAt` date must fall within `from`~`to`; otherwise the error is on `['transactions', i, 'occurredAt']`.
 - `occurredAt` is exactly `YYYY-MM-DDTHH:mm:ss` (a real date, no `Z`, offset or fractional seconds).
 - `amount` is a non-zero integer string, negative allowed (`/^-?[1-9]\d{0,14}$/`).
 - `category` 1–50 characters; `subcategory` up to 50 or null (empty becomes null); `content` up to 200; `paymentMethod` up to 100. Strings are trimmed.
@@ -36,7 +36,7 @@ One `@Transactional()` method deletes the user's transactions from `from` 00:00:
 
 Response `{ deletedCount, insertedCount }` (numbers).
 
-10,000 rows are about 3 MB of JSON, so the JSON body limit in `main.ts` and Nginx's `client_max_body_size` (`deploy/nginx/`) are 5 MB.
+The cap keeps a request under the 1 MB JSON body limit (`main.ts`, and Nginx `client_max_body_size` in `deploy/nginx/`): 3,000 rows are about 0.6 MB. A year of Banksalad spending is about 2,000 rows.
 
 ## `GET /expense-transactions?year=YYYY&month=M&kind=KIND`
 

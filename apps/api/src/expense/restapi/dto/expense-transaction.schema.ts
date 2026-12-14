@@ -7,7 +7,7 @@ import {
 } from '@app/common';
 
 /** 한 번에 등록할 수 있는 최대 거래 수 */
-export const MAX_IMPORT_TRANSACTIONS = 10_000;
+export const MAX_IMPORT_TRANSACTIONS = 3_000;
 
 /** KST 거래 일시 'YYYY-MM-DDTHH:mm:ss' (오프셋·소수 초 없음) */
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
