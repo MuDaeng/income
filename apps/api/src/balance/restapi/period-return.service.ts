@@ -4,6 +4,7 @@ import {
   addDays,
   Currency,
   type DailyExchangeRate,
+  groupBy,
   type PurchaseDateBalance,
   Security,
   todayInSeoul,
@@ -80,15 +81,10 @@ export class PeriodReturnService {
       authUser.id,
       accountId,
     );
-    const heldBySecurity = new Map<string, PurchaseDateBalance[]>();
-    for (const purchase of purchases) {
-      if (!isHeldOn(purchase, to)) {
-        continue;
-      }
-      const list = heldBySecurity.get(purchase.securityId) ?? [];
-      list.push(purchase);
-      heldBySecurity.set(purchase.securityId, list);
-    }
+    const heldBySecurity = groupBy(
+      purchases.filter((purchase) => isHeldOn(purchase, to)),
+      (purchase) => purchase.securityId,
+    );
 
     // 3. 처음(첫 매수일)부터 종료일까지 배당금을 한 번에 읽어 기간 배당금(지급일 >= 시작일)과
     //    종목별 세후 배당 누계로 나눈다 (계좌를 주면 그 계좌 보유 수량 기준)

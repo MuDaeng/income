@@ -4,6 +4,7 @@ import {
   Currency,
   type DailyExchangeRate,
   type DailySecurity,
+  groupBy,
   lastDayOfMonth,
   lastIndexOnOrBefore,
   monthsBetween,
@@ -92,18 +93,15 @@ export class MonthlyBalanceService {
       ...dividends.map((d) => d.securityId),
     ]);
 
-    const pricesById = new Map<string, DailySecurity[]>();
-    if (securities.length) {
-      const prices = await this.dailyPriceReader.findUpTo(
-        securities.map((s) => s.id),
-        lastDate,
-      );
-      for (const price of prices) {
-        const list = pricesById.get(price.id) ?? [];
-        list.push(price);
-        pricesById.set(price.id, list);
-      }
-    }
+    const pricesById = securities.length
+      ? groupBy(
+          await this.dailyPriceReader.findUpTo(
+            securities.map((s) => s.id),
+            lastDate,
+          ),
+          (price) => price.id,
+        )
+      : new Map<string, DailySecurity[]>();
     const rates = securities.some((s) => s.currency === Currency.USD)
       ? await this.exchangeRateReader.findUsdUpTo(lastDate)
       : [];

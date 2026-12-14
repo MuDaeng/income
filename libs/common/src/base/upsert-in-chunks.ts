@@ -3,9 +3,10 @@ import type {
   QueryDeepPartialEntity,
   Repository,
 } from 'typeorm';
+import { DB_WRITE_CHUNK, forEachChunk } from './in-chunks.js';
 
-/** 한 번에 upsert할 최대 행 수 (MySQL placeholder·패킷 한도를 넘지 않도록) */
-export const UPSERT_CHUNK = 1_000;
+/** 한 번에 upsert할 최대 행 수 */
+export const UPSERT_CHUNK = DB_WRITE_CHUNK;
 
 /** rows를 UPSERT_CHUNK개씩 나눠 차례로 upsert한다. 비어 있으면 호출하지 않는다 */
 export async function upsertInChunks<T extends ObjectLiteral>(
@@ -13,7 +14,7 @@ export async function upsertInChunks<T extends ObjectLiteral>(
   rows: QueryDeepPartialEntity<T>[],
   conflictPaths: string[],
 ): Promise<void> {
-  for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
-    await repository.upsert(rows.slice(i, i + UPSERT_CHUNK), conflictPaths);
-  }
+  await forEachChunk(rows, UPSERT_CHUNK, (chunk) =>
+    repository.upsert(chunk, conflictPaths),
+  );
 }

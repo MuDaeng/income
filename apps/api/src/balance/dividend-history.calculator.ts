@@ -9,8 +9,8 @@ import {
   dateRangeFilter,
   Dividend,
   DividendType,
+  groupBy,
   type PurchaseDateBalance,
-  type TaxFreeDividend,
   todayInSeoul,
   toKrw,
   toUsd,
@@ -86,12 +86,10 @@ export class DividendHistoryCalculator {
     const userPurchases =
       purchases ??
       (await this.purchaseReader.findByUser(authUser.id, input.accountId));
-    const purchasesBySecurity = new Map<string, PurchaseDateBalance[]>();
-    for (const purchase of userPurchases) {
-      const list = purchasesBySecurity.get(purchase.securityId) ?? [];
-      list.push(purchase);
-      purchasesBySecurity.set(purchase.securityId, list);
-    }
+    const purchasesBySecurity = groupBy(
+      userPurchases,
+      (purchase) => purchase.securityId,
+    );
     const securityIds = [...purchasesBySecurity.keys()];
     if (securityIds.length === 0) {
       return {
@@ -135,10 +133,12 @@ export class DividendHistoryCalculator {
       order: { paymentDate: 'ASC', id: 'ASC' },
     });
 
-    const taxFreeRanges = groupBySecurity(
+    // 비과세 지정을 종목별로 묶는다
+    const taxFreeRanges = groupBy(
       await this.taxFreeDividendReader.findBySecurityIds([
         ...new Set(dividends.map((dividend) => dividend.id)),
       ]),
+      (range) => range.id,
     );
 
     // 3~4. 배당별 수령액
@@ -230,13 +230,7 @@ export class DividendHistoryCalculator {
     // 5. 지급분(지급일 <= 오늘)은 월별로, 지급 예정분(지급일 > 오늘)은 scheduled로 따로
     const paid = items.filter((item) => item.paymentDate <= today);
     const scheduled = items.filter((item) => item.paymentDate > today);
-    const byMonth = new Map<string, DividendItemDto[]>();
-    for (const item of paid) {
-      const month = item.paymentDate.slice(0, 7);
-      const list = byMonth.get(month) ?? [];
-      list.push(item);
-      byMonth.set(month, list);
-    }
+    const byMonth = groupBy(paid, (item) => item.paymentDate.slice(0, 7));
 
     return {
       from,
@@ -253,17 +247,6 @@ export class DividendHistoryCalculator {
     };
   }
 }
-
-/** 비과세 지정을 종목별로 묶는다 */
-const groupBySecurity = (
-  ranges: TaxFreeDividend[],
-): Map<string, TaxFreeDividend[]> => {
-  const bySecurity = new Map<string, TaxFreeDividend[]>();
-  for (const range of ranges) {
-    bySecurity.set(range.id, [...(bySecurity.get(range.id) ?? []), range]);
-  }
-  return bySecurity;
-};
 
 /** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
 const MIN_USD_DIVIDEND = '0.01';

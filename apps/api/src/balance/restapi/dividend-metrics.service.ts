@@ -9,6 +9,7 @@ import {
   type DailyExchangeRate,
   Dividend,
   DividendType,
+  groupBy,
   type PurchaseDateBalance,
   Security,
   todayInSeoul,
@@ -68,12 +69,7 @@ export class DividendMetricsService {
     const held = (
       await this.purchaseReader.findByUser(authUser.id, input.accountId)
     ).filter((p) => p.saleDate === null && p.purchaseDate <= today);
-    const heldBySecurity = new Map<string, PurchaseDateBalance[]>();
-    for (const purchase of held) {
-      const list = heldBySecurity.get(purchase.securityId) ?? [];
-      list.push(purchase);
-      heldBySecurity.set(purchase.securityId, list);
-    }
+    const heldBySecurity = groupBy(held, (purchase) => purchase.securityId);
     const securities = await this.securityReader.findSupportedByIds(
       heldBySecurity.keys(),
     );

@@ -1,5 +1,5 @@
 import { Decimal } from 'decimal.js';
-import { MonthlyExpenseKind, toKrw } from '@app/common';
+import { groupBy, MonthlyExpenseKind, toKrw } from '@app/common';
 import { sumDecimals } from '../balance/money.js';
 import { EXPENSE_ITEM_NAME_MAX_LENGTH } from '../tax/restapi/dto/tax-reserve.schema.js';
 import type {
@@ -34,20 +34,6 @@ const KIND_NAMES: Partial<Record<MonthlyExpenseKind, string>> = {
 
 /** 뱅크샐러드가 소분류 없는 거래에 넣는 값 */
 const UNCLASSIFIED = '미분류';
-
-const groupBy = <T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> => {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const key = keyOf(row);
-    const group = groups.get(key);
-    if (group) {
-      group.push(row);
-    } else {
-      groups.set(key, [row]);
-    }
-  }
-  return groups;
-};
 
 const sumAmounts = (rows: ExpenseSummaryRow[]): Decimal =>
   sumDecimals(rows.map((row) => row.amount));
