@@ -40,7 +40,7 @@ JWT. The body has every setting field plus `contracts: { start, end, monthlyAmou
 - Fields with a default may be left out:
   - A contract's `end`, `previousYearRevenue`, `startupReductionStartYear` and `previousYearTax` default to null.
   - Amounts default to `'0'`, `dependents` to 1 and `startupReductionRate` to 0.
-  - `doubleEntryBookkeeping` defaults to false and `electronicFiling` to true.
+  - `doubleEntryBookkeeping` and `excludeNoBookkeepingPenalty` default to false, and `electronicFiling` to true. `hometownDonation` defaults to `'0'`.
   - `expenses` defaults to `[]`.
 
 `occupation` is stored as `varchar` instead of a DB enum. A new occupation is then just one more line in `OCCUPATIONS` (and its industry code in `INDUSTRY_RATES`), with no schema change.
@@ -77,8 +77,10 @@ Each step truncates to whole won, and later steps use the truncated values, so t
    - 기장세액공제: only when BOOK and `doubleEntryBookkeeping`: `min(calculatedTax × 20%, 1M)`.
    - 표준세액공제 70,000.
    - 전자신고 20,000 when `electronicFiling` is on.
+   - 고향사랑기부금 (`hometownDonationCredit`): `min(donation, 100,000) × 100/110`, truncated, plus each tier rate × the donated amount above 100,000 that falls in that tier, up to the yearly donation cap. For 2023–2025 that is 15% on everything above 100,000; 2026 onwards is 40% for 100,000–200,000 and 15% above. The cap is 5M through 2024 and 20M from 2025. Because local income tax is 10% of `determinedTax`, a 100,000 donation lowers the two together by about 100,000 (90,909 + 9,091).
+   - General donations (기부금) are not included: a filer with only business income who files on an estimate (경비율) gets no donation credit.
    - `otherTaxCredits`.
-8. **무기장가산세** (`noBookkeepingPenalty`): RATE and not a small business gives `calculatedTax × 20%`. A small business started this year, or had `previousYearRevenue < 48M`.
+8. **무기장가산세** (`noBookkeepingPenalty`): RATE and not a small business gives `calculatedTax × 20%`. A small business started this year, or had `previousYearRevenue < 48M`. `excludeNoBookkeepingPenalty: true` forces it to 0. This is a switch for a user who judges that no penalty applies, for example because they are a small business in a way the estimate cannot see.
 9. **Tax.** `determinedTax = max(0, calculatedTax − reduction − credits) + penalty`, and `localTax = determinedTax × 10%`.
 10. **Already paid.**
     - FREELANCER: `withheldTax = revenue × 3%` and `withheldLocalTax = revenue × 0.3%`. VAT_INVOICE: 0.
@@ -116,6 +118,7 @@ A warning for 금융소득 종합과세 (2,000만 원 threshold). It does not co
 | 무기장가산세 = calculated tax × 20%, small business threshold 48M | 소득세법 §81의5, 시행령 §147의2 — the 20% is confirmed; the 48M is 확인 필요. `revenue × 0.07%` is the 복식부기의무자 무신고가산세 floor, not the 무기장가산세, so it is not used. When a 복식부기의무자 files on an estimate it counts as not filing, and a larger penalty may apply; that is not computed |
 | 노란우산 limit (2025~): ≤40M 6M / ≤100M 4M / above 2M (2023–2024: 5M / 3M / 2M) | 조세특례제한법 §86의3 — 확인 필요: some sources give four tiers (≤40M 6M, ≤60M 5M, ≤100M 4M, above 2M) |
 | 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
+| 고향사랑기부금: cap 5M → 20M from 2025; up to 100,000 credited 100/110; above it 15%; 2026~ 100,000–200,000 at 40% | 조세특례제한법 §58. The MOIS page (https://mois.go.kr/frt/sub/a06/b06/hometownLovedonation/screen.do) confirms the 20M cap from 2025-01-01, "full credit up to 100,000", 44% for 100,000–200,000 and 16.5% above 200,000. Those rates include local income tax, so national tax is 40% / 15%. That the 40% tier starts with 2026 donations comes from news on the 2025 tax reform — 확인 필요. Disaster-area local governments (33%) are not modelled |
 | Progressive rates (2023~), 연금계좌 credit (6M / 9M, 15% / 12%, 45M), 기장세액공제 20% capped at 1M, 표준세액공제 70,000, 전자신고 20,000, 청년창업 reduction 5 years | 소득세법, 조세특례제한법 — general rules, not checked against a notice |
 
 - Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year. `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well.

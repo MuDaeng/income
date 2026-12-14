@@ -28,6 +28,8 @@ const base: TaxReserveSettingInput = {
   electronicFiling: true,
   otherTaxCredits: '0',
   previousYearTax: null,
+  hometownDonation: '0',
+  excludeNoBookkeepingPenalty: false,
 };
 
 /** 계약 하나 (2025-01부터 종료 미정, 월 700만) */
@@ -198,6 +200,15 @@ describe('calculateTaxReserve', () => {
       expect(result.noBookkeepingPenalty).toBe('0');
     });
 
+    it('무기장가산세 제외 스위치를 켜면 가산세 0, 끄면 그대로', () => {
+      const on = calc({ excludeNoBookkeepingPenalty: true });
+      expect(on.noBookkeepingPenalty).toBe('0');
+      // 9,364,924 − 1,575,820
+      expect(on.determinedTax).toBe('7789104');
+
+      expect(calc({ excludeNoBookkeepingPenalty: false }).noBookkeepingPenalty).toBe('1575820');
+    });
+
     it('직전연도 수입 미입력이고 신규도 아니면 기준경비율, 무기장가산세 포함', () => {
       const result = calc({ previousYearRevenue: null });
 
@@ -354,6 +365,50 @@ describe('calculateTaxReserve', () => {
         reserveRate: '0',
       });
       expect(result.periods[0].monthlyReserve).toBe('0');
+    });
+
+    it('고향사랑기부 10만 원: 100/110 = 90,909, 세액공제 합계에 들어가 지방소득세까지 합쳐 약 10만 원 줄어든다', () => {
+      const result = calc({ hometownDonation: '100000' });
+
+      expect(result.hometownDonationCredit).toBe('90909');
+      expect(result.totalTaxCredits).toBe('180909');
+      // 9,364,924 − 90,909, 지방소득세 936,492 → 927,401
+      expect(result.determinedTax).toBe('9274015');
+      expect(result.localTax).toBe('927401');
+    });
+
+    it('고향사랑기부 15만 원 (2025): 90,909 + 5만 × 15%', () => {
+      expect(calc({ hometownDonation: '150000' }).hometownDonationCredit).toBe('98409');
+    });
+
+    it('고향사랑기부 연 상한(2025~ 2,000만) 초과분은 공제 없음', () => {
+      // 90,909 + (20,000,000 − 100,000) × 15%
+      expect(calc({ hometownDonation: '30000000' }).hometownDonationCredit).toBe('3075909');
+      expect(calc({ hometownDonation: '20000000' }).hometownDonationCredit).toBe('3075909');
+    });
+
+    it('2026년부터는 10만 초과 20만 이하 구간 40%, 그 위 15%', () => {
+      const in2026 = (donation: string) =>
+        calc(
+          { hometownDonation: donation, contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000' }] },
+          [],
+          2026,
+        ).hometownDonationCredit;
+
+      expect(in2026('150000')).toBe('110909');
+      // 90,909 + 10만 × 40% + 10만 × 15%
+      expect(in2026('300000')).toBe('145909');
+    });
+
+    it('고향사랑기부금 공제도 감면 후 세액을 넘지 못한다', () => {
+      const result = calc({
+        expenseMode: ExpenseMode.BOOK,
+        monthlyAmount: '1000000',
+        hometownDonation: '20000000',
+      });
+
+      expect(result.appliedTaxCredits).toBe(result.calculatedTax);
+      expect(result.determinedTax).toBe('0');
     });
 
     it('전자신고를 끄면 전자신고세액공제 0', () => {

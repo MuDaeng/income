@@ -42,6 +42,8 @@ const SETTING_ROW = {
   electronicFiling: true,
   otherTaxCredits: '0.000000',
   previousYearTax: null,
+  hometownDonation: '0.000000',
+  excludeNoBookkeepingPenalty: false,
 };
 
 /** DB에서 읽은 계약 (start 순으로 조회) */
@@ -156,6 +158,8 @@ describe('TaxReserveService', () => {
       previousYearRevenue: '84000000',
       bookExpenses: '0',
       previousYearTax: null,
+      hometownDonation: '0',
+      excludeNoBookkeepingPenalty: false,
     });
     expect(response.expenses).toEqual([
       { name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000', sortOrder: 0 },
@@ -193,6 +197,7 @@ describe('TaxReserveService', () => {
       pensionSavings: '0',
       irpContribution: '0',
       otherTaxCredits: '0',
+      hometownDonation: '0',
       occupation: 'DEVELOPER',
       contracts: [
         { start: '2025-07', end: null, monthlyAmount: '4500000' },

@@ -35,6 +35,8 @@ describe('updateTaxReserveSchema', () => {
       electronicFiling: true,
       otherTaxCredits: '0',
       previousYearTax: null,
+      hometownDonation: '0',
+      excludeNoBookkeepingPenalty: false,
       contracts: [{ start: '2025-01', end: null, monthlyAmount: '7000000' }],
       expenses: [],
     });
@@ -54,6 +56,8 @@ describe('updateTaxReserveSchema', () => {
     ['계약 금액 음수', withContracts([{ start: '2025-01', monthlyAmount: '-1' }])],
     ['계약 금액 소수', withContracts([{ start: '2025-01', monthlyAmount: '1.5' }])],
     ['숫자가 아닌 금액', { yellowUmbrella: 'abc' }],
+    ['고향사랑기부 음수', { hometownDonation: '-1' }],
+    ['가산세 스위치가 boolean 아님', { excludeNoBookkeepingPenalty: 'yes' }],
     ['감면율 30', { startupReductionRate: 30 }],
     ['기본공제 인원 0', { dependents: 0 }],
     ['모르는 직종', { occupation: 'PILOT' }],

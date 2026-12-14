@@ -60,6 +60,8 @@ export interface TaxReserveSettingInput {
   electronicFiling: boolean;
   otherTaxCredits: string;
   previousYearTax: string | null;
+  hometownDonation: string;
+  excludeNoBookkeepingPenalty: boolean;
 }
 
 /** 계약 하나: start~end('YYYY-MM', 둘 다 포함, end null = 종료 미정) 동안 매달 monthlyAmount(공급가액) */
@@ -126,6 +128,7 @@ export interface TaxReserveResult {
   bookkeepingCredit: string;
   standardCredit: string;
   electronicFilingCredit: string;
+  hometownDonationCredit: string;
   otherTaxCredits: string;
   totalTaxCredits: string;
   appliedTaxCredits: string;
@@ -179,6 +182,28 @@ const yellowUmbrellaLimitOf = (rule: IncomeTaxRule, incomeAmount: Decimal): stri
       ({ upTo }) => upTo === null || incomeAmount.lte(upTo),
     ) ?? rule.yellowUmbrellaLimits[rule.yellowUmbrellaLimits.length - 1]
   ).limit;
+
+/**
+ * 고향사랑기부금 세액공제. fullUpTo(10만 원)까지는 100/110(원 단위 버림), 그 위로 연 상한까지는
+ * 구간별 공제율 (구간 upTo는 기부액 기준, null = 상한까지)
+ */
+export const hometownDonationCreditOf = (
+  rule: IncomeTaxRule,
+  donation: Decimal.Value,
+): string => {
+  const capped = min(donation, rule.hometownDonationLimit);
+  const full = toKrw(min(capped, rule.hometownDonationFullCreditUpTo).times(100).div(110));
+  let from = new Decimal(rule.hometownDonationFullCreditUpTo);
+  let credit = new Decimal(full);
+  for (const tier of rule.hometownDonationTiers) {
+    const to = tier.upTo === null ? capped : min(capped, tier.upTo);
+    if (to.gt(from)) {
+      credit = credit.plus(new Decimal(toKrw(to.minus(from).times(tier.rate))));
+      from = to;
+    }
+  }
+  return credit.toFixed(0);
+};
 
 /** 과세표준이 속한 누진세율 구간 */
 const bracketOf = (rule: IncomeTaxRule, taxBase: Decimal) =>
@@ -349,8 +374,10 @@ export const calculateTaxReserve = (
   const electronicFilingCredit = setting.electronicFiling
     ? rule.electronicFilingCredit
     : '0';
+  const hometownDonationCredit = hometownDonationCreditOf(rule, setting.hometownDonation);
   const otherTaxCredits = toKrw(setting.otherTaxCredits);
   const totalTaxCredits = sumDecimals([
+    hometownDonationCredit,
     pensionCredit,
     bookkeepingCredit,
     standardCredit,
@@ -365,8 +392,11 @@ export const calculateTaxReserve = (
     isNewBusiness ||
     (previousYearRevenue !== null &&
       previousYearRevenue.lt(rule.smallBusinessThreshold));
+  // excludeNoBookkeepingPenalty: 사용자가 가산세가 없다고 판단해 끈 경우
   const noBookkeepingPenalty =
-    setting.expenseMode === ExpenseMode.RATE && !smallBusiness
+    setting.expenseMode === ExpenseMode.RATE &&
+    !smallBusiness &&
+    !setting.excludeNoBookkeepingPenalty
       ? toKrw(calculatedTax.times(rule.noBookkeepingPenaltyRate))
       : '0';
 
@@ -458,6 +488,7 @@ export const calculateTaxReserve = (
     bookkeepingCredit,
     standardCredit: toKrw(standardCredit),
     electronicFilingCredit: toKrw(electronicFilingCredit),
+    hometownDonationCredit,
     otherTaxCredits,
     totalTaxCredits: toKrw(totalTaxCredits),
     appliedTaxCredits: toKrw(appliedTaxCredits),

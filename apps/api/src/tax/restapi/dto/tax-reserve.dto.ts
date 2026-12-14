@@ -66,6 +66,12 @@ export class TaxReserveSettingDto {
 
   @ApiProperty({ type: String, nullable: true, description: '전년도 종합소득세 결정세액 (원, 중간예납 추정). null = 없음' })
   previousYearTax: string | null;
+
+  @ApiProperty({ description: '고향사랑기부금 연 기부액 (원)' })
+  hometownDonation: string;
+
+  @ApiProperty({ description: 'true면 무기장가산세를 0으로 (소규모사업자 등으로 가산세가 없다고 판단할 때)' })
+  excludeNoBookkeepingPenalty: boolean;
 }
 
 export class ContractDto {
@@ -224,6 +230,12 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '전자신고세액공제 (2만 원, electronicFiling false면 0)' })
   electronicFilingCredit: string;
 
+  @ApiProperty({
+    description:
+      '고향사랑기부금 세액공제 = min(기부액, 10만) × 100/110 + 10만 초과분(연 상한까지) × 15% (2026년부터 10만~20만 구간 40%)',
+  })
+  hometownDonationCredit: string;
+
   @ApiProperty({ description: '기타 세액공제' })
   otherTaxCredits: string;
 
@@ -233,7 +245,7 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '실제 적용한 세액공제 = min(totalTaxCredits, calculatedTax − startupReduction)' })
   appliedTaxCredits: string;
 
-  @ApiProperty({ description: '무기장가산세 = 경비율(RATE)이고 소규모사업자가 아니면 calculatedTax × 20%, 아니면 0' })
+  @ApiProperty({ description: '무기장가산세 = 경비율(RATE)이고 소규모사업자가 아니면 calculatedTax × 20%, 아니면 0. 설정 excludeNoBookkeepingPenalty true면 0' })
   noBookkeepingPenalty: string;
 
   @ApiProperty({ description: '결정세액 = calculatedTax − startupReduction − appliedTaxCredits + noBookkeepingPenalty' })

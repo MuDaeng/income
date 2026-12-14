@@ -77,6 +77,14 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @Column({...decimalColumn, default: 0})
     otherTaxCredits: string;
 
+    /** 고향사랑기부금 연 기부액 */
+    @Column({...decimalColumn, default: 0})
+    hometownDonation: string;
+
+    /** true면 무기장가산세를 계산하지 않는다 (사용자가 소규모사업자 등으로 가산세가 없다고 판단할 때) */
+    @Column({default: false})
+    excludeNoBookkeepingPenalty: boolean;
+
     /** 전년도 종합소득세 결정세액 (중간예납 추정). null = 없음 */
     @Column({...decimalColumn, nullable: true})
     previousYearTax: string | null;

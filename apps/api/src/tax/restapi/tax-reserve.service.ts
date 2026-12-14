@@ -174,6 +174,8 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   electronicFiling: entity.electronicFiling,
   otherTaxCredits: toKrw(entity.otherTaxCredits),
   previousYearTax: wonOrNull(entity.previousYearTax),
+  hometownDonation: toKrw(entity.hometownDonation),
+  excludeNoBookkeepingPenalty: entity.excludeNoBookkeepingPenalty,
 });
 
 const toContractDto = (entity: TaxReserveContract): ContractDto => ({

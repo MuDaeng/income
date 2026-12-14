@@ -115,6 +115,8 @@ export const updateTaxReserveSchema = z.object({
   electronicFiling: z.boolean().default(true),
   otherTaxCredits: wonAmount.default('0'),
   previousYearTax: wonAmount.nullable().default(null),
+  hometownDonation: wonAmount.default('0'),
+  excludeNoBookkeepingPenalty: z.boolean().default(false),
   contracts: contractsSchema,
   expenses: z.array(monthlyExpenseSchema).max(100).default([]),
 });
