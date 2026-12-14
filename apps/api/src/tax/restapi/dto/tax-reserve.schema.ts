@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
+import {
+  BusinessType,
+  ExpenseMode,
+  isYearMonth,
+  MonthlyExpenseKind,
+  YEAR_MONTH,
+} from '@app/common';
 import { OCCUPATION_CODES } from '../../tax-tables.js';
 
 /** 원 단위 0 이상 정수 문자열 (최대 15자리) */
@@ -10,7 +16,7 @@ const wonAmount = z
 /** 'YYYY-MM' */
 const yearMonth = z
   .string()
-  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM 형식이어야 합니다.');
+  .regex(YEAR_MONTH, 'YYYY-MM 형식이어야 합니다.');
 
 const year = z.number().int().min(1900).max(2999);
 
@@ -67,8 +73,8 @@ export const updateTaxReserveSchema = z
   .refine(
     ({ contractStart, contractEnd }) =>
       contractEnd === null ||
-      !yearMonth.safeParse(contractStart).success ||
-      !yearMonth.safeParse(contractEnd).success ||
+      !isYearMonth(contractStart) ||
+      !isYearMonth(contractEnd) ||
       contractEnd >= contractStart,
     {
       message: '계약 종료 월은 시작 월과 같거나 이후여야 합니다.',

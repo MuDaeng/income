@@ -11,6 +11,13 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const isIsoDate = (value: unknown): value is string =>
   typeof value === 'string' && ISO_DATE.test(value);
 
+/** 'YYYY-MM' 형식 (월 01~12). Zod 스키마의 .regex()에 쓴다 */
+export const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** 'YYYY-MM' 형식인지. 순서 비교 refine에서 형식이 틀린 값을 건너뛸 때 쓴다 ('YYYY-MM'은 문자열 비교가 순서와 같음) */
+export const isYearMonth = (value: unknown): value is string =>
+  typeof value === 'string' && YEAR_MONTH.test(value);
+
 /**
  * 날짜 구간(from/to 'YYYY-MM-DD', 둘 다 포함)의 TypeORM where 조건.
  * 한쪽만 있으면 그쪽만 제한하고, 둘 다 없으면 null(조건 없음)

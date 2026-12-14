@@ -4,6 +4,7 @@ import {
   dateRangeFilter,
   isIsoDate,
   isOrderedDateRange,
+  isYearMonth,
 } from '../../src/base/date-range.js';
 
 describe('isOrderedDateRange', () => {
@@ -38,6 +39,19 @@ describe('isIsoDate', () => {
     [20241231, false],
   ])('%s → %s', (value, expected) => {
     expect(isIsoDate(value)).toBe(expected);
+  });
+});
+
+describe('isYearMonth', () => {
+  it("'YYYY-MM'이고 월이 01~12일 때만 true", () => {
+    expect(isYearMonth('2026-01')).toBe(true);
+    expect(isYearMonth('2026-12')).toBe(true);
+    expect(isYearMonth('2026-00')).toBe(false);
+    expect(isYearMonth('2026-13')).toBe(false);
+    expect(isYearMonth('2026-1')).toBe(false);
+    expect(isYearMonth('2026-01-01')).toBe(false);
+    expect(isYearMonth(202601)).toBe(false);
+    expect(isYearMonth(undefined)).toBe(false);
   });
 });
 
