@@ -46,13 +46,19 @@ export class TaxReserveService {
     private readonly accountReader: AccountReader,
   ) {}
 
-  /** 세금 적립 설정·계약·월 지출과 year(생략 = 올해) 계산 결과, 그 해 과세 배당 합계 */
+  /**
+   * year(생략 = 올해)의 세금 적립 설정·월 지출과 계약 목록(연도 무관), 그 해 계산 결과와 과세 배당 합계.
+   * 그 연도에 저장한 설정이 없으면 다른 연도 값을 가져오지 않고 setting null
+   */
   async getTaxReserve(
     authUser: AuthUser,
     query: TaxReserveQuery,
   ): Promise<TaxReserveResponse> {
     const year = query.year ?? currentYear();
-    const entity = await this.settingRepository.findOneBy({ id: authUser.id });
+    const entity = await this.settingRepository.findOneBy({
+      id: authUser.id,
+      year,
+    });
     const contracts = (
       await this.contractRepository.find({
         where: { userId: authUser.id },
@@ -61,7 +67,7 @@ export class TaxReserveService {
     ).map(toContractDto);
     const expenses = (
       await this.expenseRepository.find({
-        where: { userId: authUser.id },
+        where: { userId: authUser.id, year },
         order: { sortOrder: 'ASC', id: 'ASC' },
       })
     ).map(toExpenseItemDto);
@@ -82,14 +88,17 @@ export class TaxReserveService {
     };
   }
 
-  /** 설정 저장과 계약·월 지출 목록 통째 교체 (한 트랜잭션). 응답은 올해 기준 */
+  /**
+   * input.year의 설정 저장과 그 연도 월 지출 목록 통째 교체, 계약 목록(연도 무관) 통째 교체 (한 트랜잭션).
+   * 응답은 input.year 기준 GET과 같다
+   */
   @Transactional()
   async updateTaxReserve(
     authUser: AuthUser,
     input: UpdateTaxReserveRequest,
   ): Promise<TaxReserveResponse> {
-    const { contracts, expenses, ...setting } = input;
-    await this.settingRepository.save({ id: authUser.id, ...setting });
+    const { year, contracts, expenses, ...setting } = input;
+    await this.settingRepository.save({ id: authUser.id, year, ...setting });
     await this.contractRepository.delete({ userId: authUser.id });
     await this.contractRepository.insert(
       contracts.map((contract, index) => ({
@@ -100,11 +109,12 @@ export class TaxReserveService {
         sortOrder: index,
       })),
     );
-    await this.expenseRepository.delete({ userId: authUser.id });
+    await this.expenseRepository.delete({ userId: authUser.id, year });
     if (expenses.length > 0) {
       await this.expenseRepository.insert(
         expenses.map((expense, index) => ({
           userId: authUser.id,
+          year,
           name: expense.name,
           kind: expense.kind,
           monthlyAmount: expense.monthlyAmount,
@@ -112,7 +122,7 @@ export class TaxReserveService {
         })),
       );
     }
-    return this.getTaxReserve(authUser, {});
+    return this.getTaxReserve(authUser, { year });
   }
 
   /**

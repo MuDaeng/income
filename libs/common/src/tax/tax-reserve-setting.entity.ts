@@ -6,7 +6,7 @@ import {ExpenseMode} from "./expense-mode.enum.js";
 import {User} from "../user/user.entity.js";
 
 /**
- * 사용자별 세금 적립 설정 (한 사용자당 한 행, PK = User id). 계약(월 계약금·기간)은 TaxReserveContract.
+ * 사용자·귀속연도별 세금 적립 설정 (PK = User id + year). 계약(월 계약금·기간)은 TaxReserveContract.
  * 금액은 원 단위 정수로 저장한다. 직종(occupation)은 api의 직종 표(OCCUPATIONS) 키라서
  * 새 직종이 표 한 줄로 추가되도록 DB enum이 아닌 문자열로 둔다
  */
@@ -14,6 +14,10 @@ import {User} from "../user/user.entity.js";
 export class TaxReserveSetting extends BaseTimeEntity {
     @PrimaryColumn()
     id: number;
+
+    /** 귀속연도. 기본값 2026: 연도별 저장 전에 있던 행이 synchronize로 2026년 설정이 된다 */
+    @PrimaryColumn({type: 'int', default: 2026})
+    year: number;
 
     @Column({type: 'enum', enum: BusinessType})
     businessType: BusinessType;
@@ -89,7 +93,11 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @Column({...decimalColumn, nullable: true})
     previousYearTax: string | null;
 
+    /**
+     * FK 이름을 직접 정한다. 기본 이름의 옛 FK가 PRIMARY(id)를 인덱스로 써서 PK에 year를 넣을 때
+     * DROP PRIMARY KEY가 막히는데, 이름이 다르면 synchronize가 옛 FK를 먼저 지우고 PK를 바꾼 뒤 새로 만든다
+     */
     @ManyToOne(() => User, {onDelete: 'CASCADE'})
-    @JoinColumn({name: 'id'})
+    @JoinColumn({name: 'id', foreignKeyConstraintName: 'FK_tax_reserve_setting_user'})
     user: User;
 }

@@ -87,10 +87,11 @@ const contractsSchema = z
   });
 
 /**
- * PUT /tax-reserve 본문: 설정 필드 전체 + 계약 목록 + 월 지출 목록(둘 다 통째로 교체, 배열 순서 = sortOrder).
- * 기본값이 있는 필드는 생략할 수 있다
+ * PUT /tax-reserve 본문: 귀속연도 + 그 연도 설정 필드 전체 + 계약 목록(사용자 전체) + 그 연도 월 지출 목록
+ * (목록은 통째로 교체, 배열 순서 = sortOrder). 기본값이 있는 필드는 생략할 수 있다
  */
 export const updateTaxReserveSchema = z.object({
+  year,
   businessType: z.enum(BusinessType),
   occupation: z.enum(OCCUPATION_CODES),
   businessStartYear: year,

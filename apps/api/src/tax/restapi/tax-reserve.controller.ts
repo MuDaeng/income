@@ -27,7 +27,7 @@ export class TaxReserveController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '세금 적립 설정·월 지출과 year(생략 = 올해) 종소세 적립·월 남는 돈 추정, 그 해 과세 배당 합계',
+      'year(생략 = 올해)의 세금 적립 설정·월 지출, 계약 목록과 그 해 종소세 적립·월 남는 돈 추정, 과세 배당 합계',
   })
   @ApiOkResponse({ type: TaxReserveResponse })
   getTaxReserve(
@@ -41,7 +41,8 @@ export class TaxReserveController {
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({
-    summary: '세금 적립 설정 저장과 월 지출 목록 통째 교체 (응답은 올해 기준 GET과 같음)',
+    summary:
+      'year의 세금 적립 설정 저장과 그 연도 월 지출 목록·계약 목록 통째 교체 (응답은 body year 기준 GET과 같음)',
   })
   @ApiOkResponse({ type: TaxReserveResponse })
   updateTaxReserve(

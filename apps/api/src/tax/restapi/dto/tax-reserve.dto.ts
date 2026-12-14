@@ -306,13 +306,13 @@ export class TaxReserveResponse {
   @ApiProperty({ type: [OccupationDto], description: '선택할 수 있는 직종 목록' })
   occupations: OccupationDto[];
 
-  @ApiProperty({ type: TaxReserveSettingDto, nullable: true, description: '저장된 설정. 없으면 null' })
+  @ApiProperty({ type: TaxReserveSettingDto, nullable: true, description: 'year에 저장된 설정. 그 연도에 저장한 적 없으면 null (다른 연도 값을 복사하지 않음)' })
   setting: TaxReserveSettingDto | null;
 
-  @ApiProperty({ type: [ContractDto], description: '계약 목록 (start 순)' })
+  @ApiProperty({ type: [ContractDto], description: '계약 목록 (연도 무관 사용자 전체, start 순)' })
   contracts: ContractDto[];
 
-  @ApiProperty({ type: [ExpenseItemDto], description: '월 지출 항목 (sortOrder 순)' })
+  @ApiProperty({ type: [ExpenseItemDto], description: 'year의 월 지출 항목 (sortOrder 순). 그 연도에 저장한 적 없으면 빈 배열' })
   expenses: ExpenseItemDto[];
 
   @ApiProperty({ type: TaxReserveResultDto, nullable: true, description: '계산 결과 (추정치). 설정이 없거나 조회 연도와 겹치는 계약이 없으면 null' })

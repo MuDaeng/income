@@ -25,6 +25,7 @@ const USER = { id: 1, rules: [] };
 /** DB에서 읽은 모양 (DECIMAL은 소수 6자리 문자열) */
 const SETTING_ROW = {
   id: 1,
+  year: 2025,
   businessType: BusinessType.VAT_INVOICE,
   occupation: 'DEVELOPER' as const,
   businessStartYear: 2020,
@@ -129,7 +130,7 @@ describe('TaxReserveService', () => {
         missingExchangeRate: false,
       },
     });
-    expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1 });
+    expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
   });
 
   it('저장된 설정·계약·지출을 원 단위로 돌려주고 그 해 결과를 계산한다', async () => {
@@ -143,7 +144,7 @@ describe('TaxReserveService', () => {
     const response = await service.getTaxReserve(USER, { year: 2025 });
 
     expect(expenseRepository.find).toHaveBeenCalledWith({
-      where: { userId: 1 },
+      where: { userId: 1, year: 2025 },
       order: { sortOrder: 'ASC', id: 'ASC' },
     });
     expect(contractRepository.find).toHaveBeenCalledWith({
@@ -184,7 +185,7 @@ describe('TaxReserveService', () => {
     expect((await service.getTaxReserve(USER, { year: 2024 })).result).toBeNull();
   });
 
-  it('PUT은 설정을 저장하고 계약·지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
+  it('PUT은 body year의 설정을 저장하고 계약 목록과 그 연도 지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
     settingRepository.findOneBy.mockResolvedValue(null);
     const service = await build();
     const { id: _id, ...fields } = SETTING_ROW;
@@ -221,10 +222,10 @@ describe('TaxReserveService', () => {
     expect(contractRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
       contractRepository.insert.mock.invocationCallOrder[0],
     );
-    expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1 });
+    expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2025 });
     expect(expenseRepository.insert).toHaveBeenCalledWith([
-      { userId: 1, name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000', sortOrder: 0 },
-      { userId: 1, name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000', sortOrder: 1 },
+      { userId: 1, year: 2025, name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000', sortOrder: 0 },
+      { userId: 1, year: 2025, name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000', sortOrder: 1 },
     ]);
     expect(expenseRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
       expenseRepository.insert.mock.invocationCallOrder[0],
@@ -242,8 +243,79 @@ describe('TaxReserveService', () => {
       expenses: [],
     });
 
-    expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1 });
+    expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2025 });
     expect(expenseRepository.insert).not.toHaveBeenCalled();
+  });
+
+  describe('연도별 설정·지출', () => {
+    /** DB 대신 쓰는 연도별 행. findOneBy·find는 where 조건(사용자·연도)으로 거른다 */
+    const SETTINGS = [
+      { ...SETTING_ROW, year: 2025, previousYearRevenue: '84000000.000000' },
+      { ...SETTING_ROW, year: 2026, previousYearRevenue: '90000000.000000' },
+    ];
+    const EXPENSES = [
+      { id: 1, userId: 1, year: 2025, name: '2025 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', sortOrder: 0 },
+      { id: 2, userId: 1, year: 2026, name: '2026 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2500000.000000', sortOrder: 0 },
+    ];
+    const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
+      Object.entries(where).every(([key, value]) => row[key] === value);
+
+    beforeEach(() => {
+      settingRepository.findOneBy.mockImplementation((where: Record<string, unknown>) =>
+        Promise.resolve(SETTINGS.find((row) => matches(row, where)) ?? null),
+      );
+      expenseRepository.find.mockImplementation(({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve(EXPENSES.filter((row) => matches(row, where))),
+      );
+      contractRepository.find.mockResolvedValue([
+        { id: 1, userId: 1, start: '2025-01', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
+      ]);
+    });
+
+    it('조회 연도의 설정·지출만 돌려주고 다른 연도 값은 섞지 않는다', async () => {
+      const service = await build();
+
+      const y2025 = await service.getTaxReserve(USER, { year: 2025 });
+      const y2026 = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(y2025.setting?.previousYearRevenue).toBe('84000000');
+      expect(y2025.expenses.map((e) => e.name)).toEqual(['2025 생활비']);
+      expect(y2025.result?.monthlyExpenses).toBe('2000000');
+      expect(y2026.setting?.previousYearRevenue).toBe('90000000');
+      expect(y2026.expenses.map((e) => e.name)).toEqual(['2026 생활비']);
+      expect(y2026.result?.monthlyExpenses).toBe('2500000');
+    });
+
+    it('저장한 적 없는 연도는 앞 연도를 복사하지 않고 setting null·expenses []·result null, 계약은 그대로', async () => {
+      const service = await build();
+
+      const response = await service.getTaxReserve(USER, { year: 2027 });
+
+      expect(response.year).toBe(2027);
+      expect(response.setting).toBeNull();
+      expect(response.expenses).toEqual([]);
+      expect(response.result).toBeNull();
+      expect(response.contracts).toEqual([{ start: '2025-01', end: null, monthlyAmount: '7000000' }]);
+    });
+
+    it('PUT 응답은 올해가 아니라 body year 기준이고, 지출 교체는 그 연도에만 적용한다', async () => {
+      const service = await build();
+      const { id: _id, ...fields } = SETTINGS[0];
+
+      const response = await service.updateTaxReserve(USER, {
+        ...fields,
+        year: 2025,
+        previousYearRevenue: '84000000',
+        contracts: [{ start: '2025-01', end: null, monthlyAmount: '7000000' }],
+        expenses: [],
+      });
+
+      expect(response.year).toBe(2025);
+      expect(response.setting?.previousYearRevenue).toBe('84000000');
+      expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
+      expect(expenseRepository.delete.mock.calls).toEqual([[{ userId: 1, year: 2025 }]]);
+      expect(contractRepository.delete.mock.calls).toEqual([[{ userId: 1 }]]);
+    });
   });
 
   it('금융소득: 일반 계좌마다 갱신 없이 그 해 배당을 계산해 비과세 지정분을 빼고 지급 예정분까지 더한다', async () => {

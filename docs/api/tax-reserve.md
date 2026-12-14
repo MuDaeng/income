@@ -8,7 +8,11 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, expenses, tables?)`, a pure function.
 - `restapi/`: controller, service and DTOs.
 
-Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id), `TaxReserveContract` and `MonthlyExpenseItem`.
+Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` and `MonthlyExpenseItem` (`userId`, `year`).
+
+Settings and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations and expenses change every year. Contracts stay one list per user: their `YYYY-MM` periods already place them in years. A year with nothing saved does not borrow another year's values.
+
+Rows saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column. The old FK `id → user.id` used `PRIMARY(id)` as its index, so `DROP PRIMARY KEY` would have failed; the relation therefore has an explicit `foreignKeyConstraintName` (`FK_tax_reserve_setting_user`). With a new name, `synchronize` drops the old FK first, changes the PK to (`id`, `year`), then creates the FK again, all in one boot.
 
 ## `GET /tax-reserve?year=YYYY`
 
@@ -16,9 +20,9 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 
 - `year`: the year asked for.
 - `occupations`: `{ code, label }[]`, read from the `OCCUPATIONS` table.
-- `setting`: `TaxReserveSettingDto | null`.
-- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), in `start` order.
-- `expenses`: `ExpenseItemDto[]`, in `sortOrder` order.
+- `setting`: `TaxReserveSettingDto | null`, the setting saved for `year`. Null when nothing was saved for that year.
+- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), all of the user's contracts whatever the year, in `start` order.
+- `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in `sortOrder` order. Empty when nothing was saved for that year.
 - `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`.
 - `financialIncome`: `FinancialIncomeDto`.
 
@@ -26,11 +30,11 @@ Amounts are decimal strings in whole won, truncated; only each period's `monthly
 
 ## `PUT /tax-reserve`
 
-JWT. The body has every setting field plus `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
+JWT. The body has `year` (required integer, 1900–2999, the same range as the GET query), every setting field for that year, plus `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
 
 - Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet.
-- One `@Transactional()` method saves the setting, deletes the user's contracts and expense items, and inserts both lists again with `sortOrder` = array index.
-- It returns the same response as GET for this year.
+- One `@Transactional()` method saves the setting for (`user`, `year`), deletes all of the user's contracts and that year's expense items (other years' items stay), and inserts both lists again with `sortOrder` = array index.
+- It returns the same response as GET for the body's `year`.
 - Validation:
   - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`).
   - `contracts` holds 1 to 20 items. Months are `YYYY-MM`; `end ≥ start`, otherwise the error is on `['contracts', i, 'end']`.

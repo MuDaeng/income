@@ -5,6 +5,7 @@ import {
 } from '../../../../src/tax/restapi/dto/tax-reserve.schema.js';
 
 const minimal = {
+  year: 2025,
   businessType: 'VAT_INVOICE',
   occupation: 'DEVELOPER',
   businessStartYear: 2020,
@@ -18,6 +19,7 @@ const withContracts = (contracts: unknown[]) => ({ ...minimal, contracts });
 describe('updateTaxReserveSchema', () => {
   it('생략한 필드는 기본값으로 채운다', () => {
     expect(updateTaxReserveSchema.parse(minimal)).toEqual({
+      year: 2025,
       businessType: BusinessType.VAT_INVOICE,
       occupation: 'DEVELOPER',
       businessStartYear: 2020,
@@ -65,6 +67,10 @@ describe('updateTaxReserveSchema', () => {
     ['계약 없음', withContracts([])],
     ['계약 21개', withContracts(Array.from({ length: 21 }, (_, i) => ({ start: `${2000 + i}-01`, end: `${2000 + i}-12`, monthlyAmount: '1' })))],
     ['contracts 생략', { ...minimal, contracts: undefined }],
+    ['year 생략', { ...minimal, year: undefined }],
+    ['year 문자열', { year: '2025' }],
+    ['year 소수', { year: 2025.5 }],
+    ['year 범위 밖', { year: 1899 }],
     ['지출 금액 음수', { expenses: [{ name: 'a', kind: 'LIVING', monthlyAmount: '-1' }] }],
     ['지출 이름 빈 값', { expenses: [{ name: ' ', kind: 'LIVING', monthlyAmount: '1' }] }],
   ])('%s는 거절한다', (_, override) => {
