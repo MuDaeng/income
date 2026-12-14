@@ -16,7 +16,7 @@ import { isTaxedAccount } from '../../balance/dividend-tax.js';
 import { sumDecimals } from '../../balance/money.js';
 import type { DividendItemDto } from '../../balance/restapi/dto/dividend-history.dto.js';
 import { AccountReader } from '../../user/account.reader.js';
-import { calculateTaxReserve } from '../tax-reserve-calculator.js';
+import { calculateTaxReserve, contractRevenueOf } from '../tax-reserve-calculator.js';
 import { TaxReserveContractWriter } from '../tax-reserve-contract.writer.js';
 import { OCCUPATIONS } from '../tax-tables.js';
 import type {
@@ -50,7 +50,7 @@ export class TaxReserveService {
 
   /**
    * year(생략 = 올해)의 세금 적립 설정·계약·월 지출과 그 해 계산 결과, 과세 배당 합계,
-   * 전년도(year − 1) 저장값으로 계산한 결정세액(previousYearEstimatedTax).
+   * 전년도(year − 1) 저장값으로 계산한 결정세액(previousYearEstimatedTax)과 전년도 계약 수입(previousYearContractRevenue).
    * 그 연도에 저장한 값이 없으면 다른 연도 값을 가져오지 않는다 (setting null, contracts·expenses [])
    */
   async getTaxReserve(
@@ -71,6 +71,7 @@ export class TaxReserveService {
       expenses,
       result,
       previousYearEstimatedTax: previousYear.result?.determinedTax ?? null,
+      previousYearContractRevenue: previousYear.revenue,
       financialIncome: await this.financialIncome(authUser, year),
     };
   }
@@ -103,7 +104,10 @@ export class TaxReserveService {
     return this.getTaxReserve(authUser, { year });
   }
 
-  /** (userId, year)에 저장한 설정·계약·월 지출과 그것으로 계산한 결과 (설정이 없거나 그 해 계약이 없으면 result null) */
+  /**
+   * (userId, year)에 저장한 설정·계약·월 지출과 그것으로 계산한 결과 (설정이 없거나 그 해 계약이 없으면 result null).
+   * revenue는 그 해 계약 수입: result가 있으면 result.revenue, 설정이 없으면 계약만으로 계산 (겹치는 계약이 없으면 null)
+   */
   private async yearOf(userId: number, year: number) {
     const entity = await this.settingRepository.findOneBy({ id: userId, year });
     const contracts = (
@@ -119,11 +123,13 @@ export class TaxReserveService {
       })
     ).map(toExpenseItemDto);
     const setting = entity ? toSettingDto(entity) : null;
+    const result = setting ? calculateTaxReserve(year, setting, contracts, expenses) : null;
     return {
       setting,
       contracts,
       expenses,
-      result: setting ? calculateTaxReserve(year, setting, contracts, expenses) : null,
+      result,
+      revenue: result?.revenue ?? contractRevenueOf(year, contracts)?.revenue.toFixed(0) ?? null,
     };
   }
 

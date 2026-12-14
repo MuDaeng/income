@@ -126,6 +126,7 @@ describe('TaxReserveService', () => {
       expenses: [],
       result: null,
       previousYearEstimatedTax: null,
+      previousYearContractRevenue: null,
       financialIncome: {
         krwAmount: '0',
         threshold: '20000000',
@@ -333,6 +334,44 @@ describe('TaxReserveService', () => {
 
       expect(response.result).not.toBeNull();
       expect(response.previousYearEstimatedTax).toBeNull();
+    });
+
+    it('previousYearContractRevenue는 전년도 계약으로 계산한 그해 수입(result.revenue)이고, 전년도 계약이 없으면 null', async () => {
+      const service = await build();
+
+      const y2025 = await service.getTaxReserve(USER, { year: 2025 });
+      const y2026 = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(y2025.previousYearContractRevenue).toBeNull();
+      // 2025-01 ~ (end null = 12월) × 7,000,000
+      expect(y2026.previousYearContractRevenue).toBe('84000000');
+      expect(y2026.previousYearContractRevenue).toBe(y2025.result?.revenue);
+    });
+
+    it('전년도 설정 없이 계약만 있어도 previousYearContractRevenue는 계약만으로 계산한다 (previousYearEstimatedTax는 null)', async () => {
+      settingRepository.findOneBy.mockImplementation((where: Record<string, unknown>) =>
+        Promise.resolve(SETTINGS.find((row) => row.year === 2026 && matches(row, where)) ?? null),
+      );
+      const service = await build();
+
+      const response = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(response.previousYearEstimatedTax).toBeNull();
+      expect(response.previousYearContractRevenue).toBe('84000000');
+    });
+
+    it('경비율 판정은 입력한 previousYearRevenue만 쓴다: 비면 전년도 계약 수입이 있어도 PREV_REVENUE_MISSING', async () => {
+      const original = SETTINGS[1];
+      SETTINGS[1] = { ...original, previousYearRevenue: null as never };
+      const service = await build();
+
+      const empty = await service.getTaxReserve(USER, { year: 2026 });
+      expect(empty.previousYearContractRevenue).toBe('84000000');
+      expect(empty.result?.expenseMethodReason).toBe('PREV_REVENUE_MISSING');
+
+      SETTINGS[1] = { ...original, previousYearRevenue: '30000000.000000' };
+      expect((await service.getTaxReserve(USER, { year: 2026 })).result?.expenseMethodReason).toBe('PREV_REVENUE_BELOW');
+      SETTINGS[1] = original;
     });
 
     it('중간예납은 입력한 previousYearTax만 쓴다: 비면 전년도 추정값이 있어도 0, 입력하면 그 절반 (50만 원 미만은 0)', async () => {

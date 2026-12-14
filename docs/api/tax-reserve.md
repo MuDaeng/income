@@ -28,6 +28,7 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in `sortOrder` order. Empty when nothing was saved for that year.
 - `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`. It uses only `year`'s setting, contracts and expenses.
 - `previousYearEstimatedTax`: `string | null`, the `determinedTax` of the result computed from the setting, contracts and expenses saved for `year − 1`. Null when there is no setting for `year − 1` or its result is null. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearTax` field, and the user then saves. `determinedTax` does not depend on `previousYearTax` (that only feeds `interimPrepayment`), so the previous year needs no further lookback.
+- `previousYearContractRevenue`: `string | null`, the revenue of `year − 1` from the contracts saved for `year − 1`: the same definition as `result.revenue` (step 1 of the calculation, `contractRevenueOf`), whole won. It is the `revenue` of that year's result when there is one; when `year − 1` has contracts but no setting (possible for contracts saved before per-year storage: they got `year` from their own `start`, while old settings all became 2026), it is computed from the contracts alone. Null when `year − 1` has no saved contract, or none overlaps `year − 1`. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearRevenue` field, and the user then saves. The expense-method choice uses only the entered `previousYearRevenue`.
 - `financialIncome`: `FinancialIncomeDto`.
 
 Amounts are decimal strings in whole won, truncated; only each period's `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
@@ -64,7 +65,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
    - BOOK: `revenue − bookExpenses − healthYear`.
    - RATE: the expense method comes from `expenseMethodReason`:
      - New business (`businessStartYear == year`): SIMPLE when `revenue < bookkeepingThreshold` (NEW_BUSINESS), else STANDARD (CURRENT_REVENUE_ABOVE).
-     - `previousYearRevenue` null: STANDARD (PREV_REVENUE_MISSING).
+     - `previousYearRevenue` null: STANDARD (PREV_REVENUE_MISSING). `previousYearContractRevenue` is not substituted.
      - `previousYearRevenue < simpleThreshold`: SIMPLE when `revenue < bookkeepingThreshold` (PREV_REVENUE_BELOW), else STANDARD (CURRENT_REVENUE_ABOVE).
      - Otherwise STANDARD (PREV_REVENUE_ABOVE).
      - CURRENT_REVENUE_ABOVE: since the 2018 amendment of 소득세법 시행령 §143④, an ongoing business also loses the simple rate when the current year's revenue is at or above the 복식부기 threshold.

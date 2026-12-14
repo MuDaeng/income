@@ -169,6 +169,29 @@ export const clipToYear = (
   return from > to ? null : { start: from, end: to, months: monthCount(from, to) };
 };
 
+/**
+ * 계약만으로 정해지는 year의 수입 (계산 1단계): year 안으로 자른 구간(시작 월 순), 개월 수 합계,
+ * revenue = Σ(월 계약금 × 구간 개월 수). 겹치는 계약이 없으면 null. 설정이 필요 없다
+ */
+export const contractRevenueOf = (year: number, contracts: ContractInput[]) => {
+  const periods = contracts
+    .flatMap((contract) => {
+      const period = clipToYear(year, contract.start, contract.end);
+      return period ? [{ ...period, monthlyAmount: toKrw(contract.monthlyAmount) }] : [];
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+  if (periods.length === 0) {
+    return null;
+  }
+  return {
+    periods,
+    months: periods.reduce((sum, period) => sum + period.months, 0),
+    revenue: sumDecimals(
+      periods.map((period) => toKrw(new Decimal(period.monthlyAmount).times(period.months))),
+    ),
+  };
+};
+
 /** 연간 지출 = 종류별 월 합계 × 12 */
 const yearlyOf = (sums: ExpenseKindSum[], kind: MonthlyExpenseKind): string =>
   toKrw(
@@ -222,20 +245,12 @@ export const calculateTaxReserve = (
   tables: TaxTables = DEFAULT_TAX_TABLES,
 ): TaxReserveResult | null => {
   // 1. 수입: year와 겹치는 계약 구간만 (시작 월 순)
-  const clipped = contracts
-    .flatMap((contract) => {
-      const period = clipToYear(year, contract.start, contract.end);
-      return period ? [{ ...period, monthlyAmount: toKrw(contract.monthlyAmount) }] : [];
-    })
-    .sort((a, b) => a.start.localeCompare(b.start));
-  if (clipped.length === 0) {
+  const contractRevenue = contractRevenueOf(year, contracts);
+  if (contractRevenue === null) {
     return null;
   }
-  const months = clipped.reduce((sum, period) => sum + period.months, 0);
+  const { periods: clipped, months, revenue } = contractRevenue;
   const rule = valueForYear(tables.incomeTaxRules, year);
-  const revenue = sumDecimals(
-    clipped.map((period) => toKrw(new Decimal(period.monthlyAmount).times(period.months))),
-  );
 
   // 2. 월 지출 (종류별 합계, 국민연금·건강보험 연액)
   const expensesByKind: ExpenseKindSum[] = Object.values(MonthlyExpenseKind).map(

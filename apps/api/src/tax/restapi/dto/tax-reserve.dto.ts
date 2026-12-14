@@ -321,6 +321,9 @@ export class TaxReserveResponse {
   @ApiProperty({ type: String, nullable: true, description: '전년도(year − 1)에 저장한 설정·계약·월 지출로 계산한 그해 결정세액(determinedTax, 원). 전년도 설정이 없거나 그해 계산 결과가 null이면 null. 계산에는 쓰지 않으며, 설정 previousYearTax 칸을 채우는 버튼용' })
   previousYearEstimatedTax: string | null;
 
+  @ApiProperty({ type: String, nullable: true, description: '전년도(year − 1)에 저장한 계약으로 계산한 그해 수입(result.revenue와 같은 정의: Σ 월 계약금 × 그해 개월 수, 원). 설정 없이 계약만 있어도 값을 준다. 전년도 계약이 없거나 그해와 겹치는 계약이 없으면 null. 계산에는 쓰지 않으며, 설정 previousYearRevenue 칸을 채우는 버튼용' })
+  previousYearContractRevenue: string | null;
+
   @ApiProperty({ type: FinancialIncomeDto, description: '금융소득(배당) 종합과세 경고용 합계' })
   financialIncome: FinancialIncomeDto;
 }
