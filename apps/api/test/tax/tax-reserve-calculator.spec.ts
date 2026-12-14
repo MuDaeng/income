@@ -372,6 +372,15 @@ describe('calculateTaxReserve', () => {
       expect(result.mayPayment).toBe('7864924');
       expect(result.reserveTotal).toBe('10301416');
     });
+
+    it('중간예납이 50만 원 미만이면 걷지 않아 0, 그만큼 5월 납부액에 남는다 (50만 원이면 걷는다)', () => {
+      const below = calc({ previousYearTax: '999999' });
+      expect(below.interimPrepayment).toBe('0');
+      expect(below.mayPayment).toBe('9364924');
+      expect(below.reserveTotal).toBe('10301416');
+
+      expect(calc({ previousYearTax: '1000000' }).interimPrepayment).toBe('500000');
+    });
   });
 
   describe('월 지출', () => {

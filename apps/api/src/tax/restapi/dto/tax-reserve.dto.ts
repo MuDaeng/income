@@ -220,7 +220,7 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, VAT_INVOICE 0)' })
   withheldLocalTax: string;
 
-  @ApiProperty({ description: '11월 중간예납 = previousYearTax / 2 (없으면 0)' })
+  @ApiProperty({ description: '11월 중간예납 = previousYearTax / 2. 없거나 50만 원 미만이면 0 (소액부징수, 5월에 합산 납부)' })
   interimPrepayment: string;
 
   @ApiProperty({ description: '5월 종합소득세 납부액 = determinedTax − withheldTax − interimPrepayment (음수 = 환급 예상)' })

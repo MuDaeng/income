@@ -112,6 +112,8 @@ export interface IncomeTaxRule {
   smallBusinessThreshold: string;
   /** 무기장가산세율 (산출세액 기준) */
   noBookkeepingPenaltyRate: string;
+  /** 중간예납 소액부징수 기준: 중간예납세액이 이 금액 미만이면 걷지 않는다 (5월 확정신고에 합산) */
+  interimPrepaymentMinimum: string;
   /** 청년창업 세액감면 기간 (감면 시작 연도 포함 연수) */
   startupReductionYears: number;
   /** 지방소득세율 (종합소득세의 비율) */
@@ -157,6 +159,7 @@ const RULE_2023: IncomeTaxRule = {
   doubleEntryStandardMultiplier: '3.4',
   smallBusinessThreshold: '48000000',
   noBookkeepingPenaltyRate: '0.2',
+  interimPrepaymentMinimum: '500000',
   startupReductionYears: 5,
   localTaxRate: '0.1',
   withholdingRate: '0.03',

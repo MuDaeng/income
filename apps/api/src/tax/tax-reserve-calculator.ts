@@ -354,8 +354,12 @@ export const calculateTaxReserve = (
   const withheldLocalTax = freelancer
     ? toKrw(revenue.times(rule.withholdingLocalRate))
     : '0';
-  const interimPrepayment =
+  // 중간예납 = 전년도 결정세액의 1/2. 50만 원 미만이면 걷지 않아 5월에 한꺼번에 낸다 (소액부징수)
+  const halfOfPreviousTax =
     setting.previousYearTax === null ? '0' : toKrw(new Decimal(setting.previousYearTax).div(2));
+  const interimPrepayment = new Decimal(halfOfPreviousTax).lt(rule.interimPrepaymentMinimum)
+    ? '0'
+    : halfOfPreviousTax;
 
   // 9~10. 5월 납부(음수 = 환급)와 적립액
   const mayPayment = determinedTax.minus(withheldTax).minus(interimPrepayment);

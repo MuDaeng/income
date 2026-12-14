@@ -79,7 +79,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 9. **Tax.** `determinedTax = max(0, calculatedTax − reduction − credits) + penalty`, and `localTax = determinedTax × 10%`.
 10. **Already paid.**
     - FREELANCER: `withheldTax = revenue × 3%` and `withheldLocalTax = revenue × 0.3%`. VAT_INVOICE: 0.
-    - `interimPrepayment = previousYearTax / 2`, or 0 when not given.
+    - `interimPrepayment = previousYearTax / 2`, or 0 when not given. It is also 0 when the half is under 500,000 won: 소득세법 §86 4호 does not collect a 중간예납 that small (소액부징수), so the amount is paid with the May return instead.
 11. **May payment.** `mayPayment = determinedTax − withheldTax − interimPrepayment` and `mayLocalPayment = localTax − withheldLocalTax`. A negative value is an expected refund and is returned as is.
 12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `monthlyReserve = ceil(reserveTotal / months)`.
 13. **Monthly cash flow.**
@@ -111,11 +111,11 @@ A warning for 금융소득 종합과세 (2,000만 원 threshold). It does not co
 | STANDARD multiplier 2.8 / 3.4 | 소득세법 시행령 §143③ — 확인 필요 (not found in a search) |
 | 무기장가산세 = calculated tax × 20%, small business threshold 48M | 소득세법 §81의5, 시행령 §147의2 — the 20% is confirmed; the 48M is 확인 필요. `revenue × 0.07%` is the 복식부기의무자 무신고가산세 floor, not the 무기장가산세, so it is not used. When a 복식부기의무자 files on an estimate it counts as not filing, and a larger penalty may apply; that is not computed |
 | 노란우산 limit (2025~): ≤40M 6M / ≤100M 4M / above 2M (2023–2024: 5M / 3M / 2M) | 조세특례제한법 §86의3 — 확인 필요: some sources give four tiers (≤40M 6M, ≤60M 5M, ≤100M 4M, above 2M) |
+| 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
 | Progressive rates (2023~), 연금계좌 credit (6M / 9M, 15% / 12%, 45M), 기장세액공제 20% capped at 1M, 표준세액공제 70,000, 전자신고 20,000, 청년창업 reduction 5 years | 소득세법, 조세특례제한법 — general rules, not checked against a notice |
 
 - Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year. `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well.
 - Not modelled:
-  - The 중간예납 small-amount exemption (no collection under 500,000 won).
   - 최저한세.
   - 주요경비 (STANDARD).
   - 성실신고확인 thresholds.
