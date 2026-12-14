@@ -5,6 +5,7 @@ import {
   MonthlyExpenseKind,
   monthCount,
   toKrw,
+  truncateRate,
 } from '@app/common';
 import { sumDecimals } from '../balance/money.js';
 import {
@@ -43,9 +44,6 @@ export enum ExpenseMethodReason {
 /** 계산에 필요한 설정 값 (TaxReserveSetting과 같은 이름, 금액은 decimal 문자열) */
 export interface TaxReserveSettingInput {
   businessType: BusinessType;
-  monthlyAmount: string;
-  contractStart: string;
-  contractEnd: string | null;
   occupation: string;
   businessStartYear: number;
   previousYearRevenue: string | null;
@@ -64,6 +62,13 @@ export interface TaxReserveSettingInput {
   previousYearTax: string | null;
 }
 
+/** 계약 하나: start~end('YYYY-MM', 둘 다 포함, end null = 종료 미정) 동안 매달 monthlyAmount(공급가액) */
+export interface ContractInput {
+  start: string;
+  end: string | null;
+  monthlyAmount: string;
+}
+
 export interface MonthlyExpenseInput {
   kind: MonthlyExpenseKind;
   monthlyAmount: string;
@@ -75,7 +80,19 @@ export interface ExpenseKindSum {
   amount: string;
 }
 
-/** 계산 결과. 금액은 원 단위 정수 문자열(버림, monthlyReserve만 올림), 비율은 소수 문자열 */
+/** 조회 연도 안으로 자른 계약 구간 하나의 월 현금흐름 */
+export interface TaxReservePeriod {
+  start: string;
+  end: string;
+  months: number;
+  monthlyAmount: string;
+  monthlyDeposit: string;
+  monthlyReserve: string;
+  monthlyVat: string;
+  monthlyRemaining: string;
+}
+
+/** 계산 결과. 금액은 원 단위 정수 문자열(버림, 구간 monthlyReserve만 올림), 비율은 소수 문자열 */
 export interface TaxReserveResult {
   months: number;
   revenue: string;
@@ -121,12 +138,10 @@ export interface TaxReserveResult {
   mayPayment: string;
   mayLocalPayment: string;
   reserveTotal: string;
-  monthlyReserve: string;
-  monthlyDeposit: string;
-  monthlyVat: string;
+  reserveRate: string;
   monthlyExpenses: string;
   expensesByKind: ExpenseKindSum[];
-  monthlyRemaining: string;
+  periods: TaxReservePeriod[];
 }
 
 /** 소수 비율 문자열 (뒤 0 제거, '0.24') */
@@ -135,17 +150,20 @@ const rate = (value: Decimal.Value): string => new Decimal(value).toString();
 const min = (a: Decimal.Value, b: Decimal.Value): Decimal => Decimal.min(a, b);
 const max0 = (value: Decimal.Value): Decimal => Decimal.max(0, value);
 
-/** 계약 기간('YYYY-MM' ~ 'YYYY-MM', 종료 null = 연말까지)과 year가 겹치는 개월 수 */
-export const overlapMonths = (
+/**
+ * 계약 기간('YYYY-MM' ~ 'YYYY-MM', 종료 null = 끝 없음)을 year 안으로 자른 구간과 개월 수.
+ * 겹치지 않으면 null
+ */
+export const clipToYear = (
   year: number,
-  contractStart: string,
-  contractEnd: string | null,
-): number => {
+  start: string,
+  end: string | null,
+): { start: string; end: string; months: number } | null => {
   const yearStart = `${year}-01`;
   const yearEnd = `${year}-12`;
-  const from = contractStart > yearStart ? contractStart : yearStart;
-  const to = contractEnd === null || contractEnd > yearEnd ? yearEnd : contractEnd;
-  return from > to ? 0 : monthCount(from, to);
+  const from = start > yearStart ? start : yearStart;
+  const to = end === null || end > yearEnd ? yearEnd : end;
+  return from > to ? null : { start: from, end: to, months: monthCount(from, to) };
 };
 
 /** 연간 지출 = 종류별 월 합계 × 12 */
@@ -168,22 +186,31 @@ const bracketOf = (rule: IncomeTaxRule, taxBase: Decimal) =>
   rule.brackets[rule.brackets.length - 1];
 
 /**
- * 한 해의 세금 적립액과 월 남는 돈 (추정치). 계약 기간이 year와 겹치지 않으면 null.
+ * 한 해의 세금 적립액과 계약 구간별 월 남는 돈 (추정치). year와 겹치는 계약이 없으면 null.
  * 직종·경비율·세율은 tables에서만 읽으므로 특정 직종을 모른다. 단계별 식은 docs/api/tax-reserve.md
  */
 export const calculateTaxReserve = (
   year: number,
   setting: TaxReserveSettingInput,
+  contracts: ContractInput[],
   expenses: MonthlyExpenseInput[],
   tables: TaxTables = DEFAULT_TAX_TABLES,
 ): TaxReserveResult | null => {
-  // 1. 수입
-  const months = overlapMonths(year, setting.contractStart, setting.contractEnd);
-  if (months === 0) {
+  // 1. 수입: year와 겹치는 계약 구간만 (시작 월 순)
+  const clipped = contracts
+    .flatMap((contract) => {
+      const period = clipToYear(year, contract.start, contract.end);
+      return period ? [{ ...period, monthlyAmount: toKrw(contract.monthlyAmount) }] : [];
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+  if (clipped.length === 0) {
     return null;
   }
+  const months = clipped.reduce((sum, period) => sum + period.months, 0);
   const rule = valueForYear(tables.incomeTaxRules, year);
-  const revenue = new Decimal(toKrw(new Decimal(setting.monthlyAmount).times(months)));
+  const revenue = sumDecimals(
+    clipped.map((period) => toKrw(new Decimal(period.monthlyAmount).times(period.months))),
+  );
 
   // 2. 월 지출 (종류별 합계, 국민연금·건강보험 연액)
   const expensesByKind: ExpenseKindSum[] = Object.values(MonthlyExpenseKind).map(
@@ -365,22 +392,38 @@ export const calculateTaxReserve = (
   const mayPayment = determinedTax.minus(withheldTax).minus(interimPrepayment);
   const mayLocalPayment = new Decimal(localTax).minus(withheldLocalTax);
   const reserveTotal = max0(mayPayment.plus(mayLocalPayment)).plus(interimPrepayment);
-  const monthlyReserve = reserveTotal.div(months).ceil();
+  // 적립을 수입 비율로 나눈다 (수입 0이면 0)
+  const reserveRate = revenue.isZero() ? new Decimal(0) : reserveTotal.div(revenue);
 
-  // 11. 월 현금흐름
-  const monthlyAmount = new Decimal(setting.monthlyAmount);
-  const monthlyDeposit = toKrw(
-    freelancer
-      ? monthlyAmount.times(
-          new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
-        )
-      : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
-  );
-  const monthlyVat = freelancer ? '0' : toKrw(monthlyAmount.times(rule.vatRate));
-  const monthlyRemaining = new Decimal(monthlyDeposit)
-    .minus(monthlyReserve)
-    .minus(monthlyVat)
-    .minus(monthlyExpenses);
+  // 11. 계약 구간별 월 현금흐름
+  const periods: TaxReservePeriod[] = clipped.map((period) => {
+    const monthlyAmount = new Decimal(period.monthlyAmount);
+    const monthlyReserve = revenue.isZero()
+      ? new Decimal(0)
+      : monthlyAmount.times(reserveTotal).div(revenue).ceil();
+    const monthlyDeposit = toKrw(
+      freelancer
+        ? monthlyAmount.times(
+            new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
+          )
+        : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
+    );
+    const monthlyVat = freelancer ? '0' : toKrw(monthlyAmount.times(rule.vatRate));
+    return {
+      start: period.start,
+      end: period.end,
+      months: period.months,
+      monthlyAmount: period.monthlyAmount,
+      monthlyDeposit,
+      monthlyReserve: monthlyReserve.toFixed(0),
+      monthlyVat,
+      monthlyRemaining: new Decimal(monthlyDeposit)
+        .minus(monthlyReserve)
+        .minus(monthlyVat)
+        .minus(monthlyExpenses)
+        .toFixed(0),
+    };
+  });
 
   return {
     months,
@@ -427,11 +470,9 @@ export const calculateTaxReserve = (
     mayPayment: mayPayment.toFixed(0),
     mayLocalPayment: mayLocalPayment.toFixed(0),
     reserveTotal: reserveTotal.toFixed(0),
-    monthlyReserve: monthlyReserve.toFixed(0),
-    monthlyDeposit,
-    monthlyVat,
+    reserveRate: rate(truncateRate(reserveRate)),
     monthlyExpenses,
     expensesByKind,
-    monthlyRemaining: monthlyRemaining.toFixed(0),
+    periods,
   };
 };

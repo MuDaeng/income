@@ -1,6 +1,11 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { MonthlyExpenseItem, TaxReserveSetting, User } from '@app/common';
+import {
+  MonthlyExpenseItem,
+  TaxReserveContract,
+  TaxReserveSetting,
+  User,
+} from '@app/common';
 import { BalanceModule } from '../balance/balance.module.js';
 import { UserModule } from '../user/user.module.js';
 import { TaxReserveController } from './restapi/tax-reserve.controller.js';
@@ -11,7 +16,12 @@ import { TaxReserveService } from './restapi/tax-reserve.service.js';
   imports: [
     BalanceModule,
     UserModule,
-    TypeOrmModule.forFeature([TaxReserveSetting, MonthlyExpenseItem, User]),
+    TypeOrmModule.forFeature([
+      TaxReserveSetting,
+      TaxReserveContract,
+      MonthlyExpenseItem,
+      User,
+    ]),
   ],
   controllers: [TaxReserveController],
   providers: [TaxReserveService],

@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { Transactional } from 'typeorm-transactional';
 import {
   MonthlyExpenseItem,
+  TaxReserveContract,
   TaxReserveSetting,
   todayInSeoul,
   toKrw,
@@ -18,6 +19,7 @@ import { AccountReader } from '../../user/account.reader.js';
 import { calculateTaxReserve } from '../tax-reserve-calculator.js';
 import { OCCUPATIONS } from '../tax-tables.js';
 import type {
+  ContractDto,
   ExpenseItemDto,
   FinancialIncomeDto,
   TaxReserveResponse,
@@ -38,17 +40,25 @@ export class TaxReserveService {
     private readonly settingRepository: Repository<TaxReserveSetting>,
     @InjectRepository(MonthlyExpenseItem)
     private readonly expenseRepository: Repository<MonthlyExpenseItem>,
+    @InjectRepository(TaxReserveContract)
+    private readonly contractRepository: Repository<TaxReserveContract>,
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
     private readonly accountReader: AccountReader,
   ) {}
 
-  /** 세금 적립 설정·월 지출과 year(생략 = 올해) 계산 결과, 그 해 과세 배당 합계 */
+  /** 세금 적립 설정·계약·월 지출과 year(생략 = 올해) 계산 결과, 그 해 과세 배당 합계 */
   async getTaxReserve(
     authUser: AuthUser,
     query: TaxReserveQuery,
   ): Promise<TaxReserveResponse> {
     const year = query.year ?? currentYear();
     const entity = await this.settingRepository.findOneBy({ id: authUser.id });
+    const contracts = (
+      await this.contractRepository.find({
+        where: { userId: authUser.id },
+        order: { start: 'ASC', id: 'ASC' },
+      })
+    ).map(toContractDto);
     const expenses = (
       await this.expenseRepository.find({
         where: { userId: authUser.id },
@@ -63,20 +73,33 @@ export class TaxReserveService {
         label,
       })),
       setting,
+      contracts,
       expenses,
-      result: setting ? calculateTaxReserve(year, setting, expenses) : null,
+      result: setting
+        ? calculateTaxReserve(year, setting, contracts, expenses)
+        : null,
       financialIncome: await this.financialIncome(authUser, year),
     };
   }
 
-  /** 설정 저장과 월 지출 목록 통째 교체 (한 트랜잭션). 응답은 올해 기준 */
+  /** 설정 저장과 계약·월 지출 목록 통째 교체 (한 트랜잭션). 응답은 올해 기준 */
   @Transactional()
   async updateTaxReserve(
     authUser: AuthUser,
     input: UpdateTaxReserveRequest,
   ): Promise<TaxReserveResponse> {
-    const { expenses, ...setting } = input;
+    const { contracts, expenses, ...setting } = input;
     await this.settingRepository.save({ id: authUser.id, ...setting });
+    await this.contractRepository.delete({ userId: authUser.id });
+    await this.contractRepository.insert(
+      contracts.map((contract, index) => ({
+        userId: authUser.id,
+        start: contract.start,
+        end: contract.end,
+        monthlyAmount: contract.monthlyAmount,
+        sortOrder: index,
+      })),
+    );
     await this.expenseRepository.delete({ userId: authUser.id });
     if (expenses.length > 0) {
       await this.expenseRepository.insert(
@@ -135,9 +158,6 @@ const wonOrNull = (value: string | null): string | null =>
 
 const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   businessType: entity.businessType,
-  monthlyAmount: toKrw(entity.monthlyAmount),
-  contractStart: entity.contractStart,
-  contractEnd: entity.contractEnd,
   occupation: entity.occupation,
   businessStartYear: entity.businessStartYear,
   previousYearRevenue: wonOrNull(entity.previousYearRevenue),
@@ -154,6 +174,12 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   electronicFiling: entity.electronicFiling,
   otherTaxCredits: toKrw(entity.otherTaxCredits),
   previousYearTax: wonOrNull(entity.previousYearTax),
+});
+
+const toContractDto = (entity: TaxReserveContract): ContractDto => ({
+  start: entity.start,
+  end: entity.end,
+  monthlyAmount: toKrw(entity.monthlyAmount),
 });
 
 const toExpenseItemDto = (entity: MonthlyExpenseItem): ExpenseItemDto => ({

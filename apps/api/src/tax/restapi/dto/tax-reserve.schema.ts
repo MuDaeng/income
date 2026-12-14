@@ -14,9 +14,7 @@ const wonAmount = z
   .regex(/^\d{1,15}$/, '0 이상 정수 문자열이어야 합니다. (예: "7000000")');
 
 /** 'YYYY-MM' */
-const yearMonth = z
-  .string()
-  .regex(YEAR_MONTH, 'YYYY-MM 형식이어야 합니다.');
+const yearMonth = z.string().regex(YEAR_MONTH, 'YYYY-MM 형식이어야 합니다.');
 
 const year = z.number().int().min(1900).max(2999);
 
@@ -34,53 +32,92 @@ export const monthlyExpenseSchema = z.object({
   monthlyAmount: wonAmount,
 });
 
-/**
- * PUT /tax-reserve 본문: 설정 필드 전체 + 월 지출 목록(통째로 교체, 배열 순서 = sortOrder).
- * 기본값이 있는 필드는 생략할 수 있다
- */
-export const updateTaxReserveSchema = z
+/** 형식이 맞고 end가 없거나 start 이후인 계약 기간인지 ('YYYY-MM'은 문자열 비교가 순서와 같다) */
+const isValidPeriod = (start: unknown, end: unknown): boolean =>
+  isYearMonth(start) && (end === null || (isYearMonth(end) && end >= start));
+
+/** 두 계약 기간이 한 달이라도 겹치는지 (end null = 끝 없음) */
+const overlaps = (
+  a: { start: string; end: string | null },
+  b: { start: string; end: string | null },
+): boolean =>
+  (b.end === null || a.start <= b.end) && (a.end === null || b.start <= a.end);
+
+export const contractSchema = z
   .object({
-    businessType: z.enum(BusinessType),
+    start: yearMonth,
+    end: yearMonth.nullable().default(null),
     monthlyAmount: wonAmount,
-    contractStart: yearMonth,
-    contractEnd: yearMonth.nullable().default(null),
-    occupation: z.enum(OCCUPATION_CODES),
-    businessStartYear: year,
-    previousYearRevenue: wonAmount.nullable().default(null),
-    expenseMode: z.enum(ExpenseMode),
-    bookExpenses: wonAmount.default('0'),
-    dependents: z.number().int().min(1).max(99).default(1),
-    yellowUmbrella: wonAmount.default('0'),
-    otherDeductions: wonAmount.default('0'),
-    startupReductionRate: z
-      .number()
-      .int()
-      .refine(
-        (rate) => STARTUP_REDUCTION_RATES.includes(rate),
-        '0, 50, 75, 100 중 하나여야 합니다.',
-      )
-      .default(0),
-    startupReductionStartYear: year.nullable().default(null),
-    pensionSavings: wonAmount.default('0'),
-    irpContribution: wonAmount.default('0'),
-    doubleEntryBookkeeping: z.boolean().default(false),
-    electronicFiling: z.boolean().default(true),
-    otherTaxCredits: wonAmount.default('0'),
-    previousYearTax: wonAmount.nullable().default(null),
-    expenses: z.array(monthlyExpenseSchema).max(100).default([]),
   })
-  // 'YYYY-MM'은 문자열 비교가 순서와 같다. 형식이 틀린 값은 필드 검증이 잡으므로 건너뛴다
+  // 형식이 틀린 값은 필드 검증이 잡으므로 건너뛴다
   .refine(
-    ({ contractStart, contractEnd }) =>
-      contractEnd === null ||
-      !isYearMonth(contractStart) ||
-      !isYearMonth(contractEnd) ||
-      contractEnd >= contractStart,
+    ({ start, end }) =>
+      end === null || !isYearMonth(start) || !isYearMonth(end) || end >= start,
     {
       message: '계약 종료 월은 시작 월과 같거나 이후여야 합니다.',
-      path: ['contractEnd'],
+      path: ['end'],
     },
   );
+
+/** 계약 목록 1~20개. 기간이 앞 계약과 겹치는 계약은 그 계약의 start에 오류 */
+const contractsSchema = z
+  .array(contractSchema)
+  .min(1)
+  .max(20)
+  .superRefine((contracts, ctx) => {
+    contracts.forEach((contract, index) => {
+      if (!isValidPeriod(contract.start, contract.end)) {
+        return;
+      }
+      const overlapped = contracts
+        .slice(0, index)
+        .some(
+          (earlier) =>
+            isValidPeriod(earlier.start, earlier.end) &&
+            overlaps(earlier, contract),
+        );
+      if (overlapped) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '다른 계약과 기간이 겹칩니다.',
+          path: [index, 'start'],
+        });
+      }
+    });
+  });
+
+/**
+ * PUT /tax-reserve 본문: 설정 필드 전체 + 계약 목록 + 월 지출 목록(둘 다 통째로 교체, 배열 순서 = sortOrder).
+ * 기본값이 있는 필드는 생략할 수 있다
+ */
+export const updateTaxReserveSchema = z.object({
+  businessType: z.enum(BusinessType),
+  occupation: z.enum(OCCUPATION_CODES),
+  businessStartYear: year,
+  previousYearRevenue: wonAmount.nullable().default(null),
+  expenseMode: z.enum(ExpenseMode),
+  bookExpenses: wonAmount.default('0'),
+  dependents: z.number().int().min(1).max(99).default(1),
+  yellowUmbrella: wonAmount.default('0'),
+  otherDeductions: wonAmount.default('0'),
+  startupReductionRate: z
+    .number()
+    .int()
+    .refine(
+      (rate) => STARTUP_REDUCTION_RATES.includes(rate),
+      '0, 50, 75, 100 중 하나여야 합니다.',
+    )
+    .default(0),
+  startupReductionStartYear: year.nullable().default(null),
+  pensionSavings: wonAmount.default('0'),
+  irpContribution: wonAmount.default('0'),
+  doubleEntryBookkeeping: z.boolean().default(false),
+  electronicFiling: z.boolean().default(true),
+  otherTaxCredits: wonAmount.default('0'),
+  previousYearTax: wonAmount.nullable().default(null),
+  contracts: contractsSchema,
+  expenses: z.array(monthlyExpenseSchema).max(100).default([]),
+});
 
 export type TaxReserveQuery = z.infer<typeof taxReserveQuerySchema>;
 export type UpdateTaxReserveRequest = z.infer<typeof updateTaxReserveSchema>;

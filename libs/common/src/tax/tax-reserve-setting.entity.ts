@@ -6,7 +6,7 @@ import {ExpenseMode} from "./expense-mode.enum.js";
 import {User} from "../user/user.entity.js";
 
 /**
- * 사용자별 세금 적립 설정 (한 사용자당 한 행, PK = User id).
+ * 사용자별 세금 적립 설정 (한 사용자당 한 행, PK = User id). 계약(월 계약금·기간)은 TaxReserveContract.
  * 금액은 원 단위 정수로 저장한다. 직종(occupation)은 api의 직종 표(OCCUPATIONS) 키라서
  * 새 직종이 표 한 줄로 추가되도록 DB enum이 아닌 문자열로 둔다
  */
@@ -17,18 +17,6 @@ export class TaxReserveSetting extends BaseTimeEntity {
 
     @Column({type: 'enum', enum: BusinessType})
     businessType: BusinessType;
-
-    /** 월 계약금 (공급가액, 원) */
-    @Column(decimalColumn)
-    monthlyAmount: string;
-
-    /** 계약 시작 월 'YYYY-MM' */
-    @Column({length: 7})
-    contractStart: string;
-
-    /** 계약 종료 월 'YYYY-MM'. null = 종료 미정 (연말까지) */
-    @Column({type: 'varchar', length: 7, nullable: true})
-    contractEnd: string | null;
 
     /** 직종 코드 (api tax-tables.ts OCCUPATIONS 키) */
     @Column({length: 30})

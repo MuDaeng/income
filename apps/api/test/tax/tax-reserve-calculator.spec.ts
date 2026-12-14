@@ -1,9 +1,10 @@
 import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
 import {
   calculateTaxReserve,
+  clipToYear,
+  type ContractInput,
   ExpenseMethod,
   ExpenseMethodReason,
-  overlapMonths,
   type TaxReserveSettingInput,
 } from '../../src/tax/tax-reserve-calculator.js';
 import { DEFAULT_TAX_TABLES, type TaxTables } from '../../src/tax/tax-tables.js';
@@ -11,9 +12,6 @@ import { DEFAULT_TAX_TABLES, type TaxTables } from '../../src/tax/tax-tables.js'
 /** 개발자, 월 700만 × 12개월(2025), 직전연도 수입 8,400만, 2020년 개업, 경비율 자동 */
 const base: TaxReserveSettingInput = {
   businessType: BusinessType.VAT_INVOICE,
-  monthlyAmount: '7000000',
-  contractStart: '2025-01',
-  contractEnd: null,
   occupation: 'DEVELOPER',
   businessStartYear: 2020,
   previousYearRevenue: '84000000',
@@ -32,12 +30,26 @@ const base: TaxReserveSettingInput = {
   previousYearTax: null,
 };
 
+/** 계약 하나 (2025-01부터 종료 미정, 월 700만) */
+const CONTRACT: ContractInput = { start: '2025-01', end: null, monthlyAmount: '7000000' };
+
+/** monthlyAmount를 주면 그 금액의 계약 하나, contracts를 주면 그 목록 */
+type Overrides = Partial<TaxReserveSettingInput> & {
+  monthlyAmount?: string;
+  contracts?: ContractInput[];
+};
+
 const calc = (
-  overrides: Partial<TaxReserveSettingInput> = {},
+  { monthlyAmount, contracts, ...overrides }: Overrides = {},
   expenses: { kind: MonthlyExpenseKind; monthlyAmount: string }[] = [],
   year = 2025,
 ) => {
-  const result = calculateTaxReserve(year, { ...base, ...overrides }, expenses);
+  const result = calculateTaxReserve(
+    year,
+    { ...base, ...overrides },
+    contracts ?? [{ ...CONTRACT, monthlyAmount: monthlyAmount ?? CONTRACT.monthlyAmount }],
+    expenses,
+  );
   if (!result) {
     throw new Error('result is null');
   }
@@ -81,11 +93,21 @@ describe('calculateTaxReserve', () => {
         mayPayment: '9364924',
         mayLocalPayment: '936492',
         reserveTotal: '10301416',
-        monthlyReserve: '858452',
-        monthlyDeposit: '7700000',
-        monthlyVat: '700000',
+        // 10,301,416 / 84,000,000 (소수 6자리 버림)
+        reserveRate: '0.122635',
         monthlyExpenses: '0',
-        monthlyRemaining: '6141548',
+        periods: [
+          {
+            start: '2025-01',
+            end: '2025-12',
+            months: 12,
+            monthlyAmount: '7000000',
+            monthlyDeposit: '7700000',
+            monthlyReserve: '858452',
+            monthlyVat: '700000',
+            monthlyRemaining: '6141548',
+          },
+        ],
       });
     });
 
@@ -111,11 +133,19 @@ describe('calculateTaxReserve', () => {
         mayPayment: '10028592',
         mayLocalPayment: '1002859',
         reserveTotal: '11031451',
-        monthlyReserve: '919288',
-        monthlyDeposit: '6769000',
-        monthlyVat: '0',
-        monthlyRemaining: '5849712',
       });
+      expect(result.periods).toEqual([
+        {
+          start: '2025-01',
+          end: '2025-12',
+          months: 12,
+          monthlyAmount: '7000000',
+          monthlyDeposit: '6769000',
+          monthlyReserve: '919288',
+          monthlyVat: '0',
+          monthlyRemaining: '5849712',
+        },
+      ]);
     });
 
     it('개업 연도 → 단순경비율, 인적용역은 4,000만 초과분에 초과율, 무기장가산세 없음', () => {
@@ -144,8 +174,8 @@ describe('calculateTaxReserve', () => {
         mayPayment: '288000',
         mayLocalPayment: '28800',
         reserveTotal: '316800',
-        monthlyReserve: '26400',
       });
+      expect(result.periods[0].monthlyReserve).toBe('26400');
     });
 
     it('초과율이 없는 업종(722000)은 단순경비율을 전액에 적용', () => {
@@ -225,6 +255,7 @@ describe('calculateTaxReserve', () => {
       const result = calculateTaxReserve(
         2025,
         { ...base, occupation: 'DESIGNER', previousYearRevenue: '10000000' },
+        [CONTRACT],
         [],
         tables,
       );
@@ -320,8 +351,9 @@ describe('calculateTaxReserve', () => {
         determinedTax: '0',
         localTax: '0',
         reserveTotal: '0',
-        monthlyReserve: '0',
+        reserveRate: '0',
       });
+      expect(result.periods[0].monthlyReserve).toBe('0');
     });
 
     it('전자신고를 끄면 전자신고세액공제 0', () => {
@@ -330,20 +362,84 @@ describe('calculateTaxReserve', () => {
   });
 
   describe('계약 기간·납부', () => {
-    it('계약 기간 일부만 겹치는 연도는 겹치는 개월만 수입, 월 적립액도 그 개월로 나눈다', () => {
-      const contract = { contractStart: '2025-04', contractEnd: '2026-03' };
+    it('계약 기간 일부만 겹치는 연도는 겹치는 개월만 수입, 구간도 연도 안으로 자른다', () => {
+      const contracts = [{ start: '2025-04', end: '2026-03', monthlyAmount: '7000000' }];
 
-      expect(calc(contract, [], 2025).months).toBe(9);
-      expect(calc(contract, [], 2025).revenue).toBe('63000000');
-      expect(calc(contract, [], 2026).months).toBe(3);
-      expect(overlapMonths(2025, '2025-10', null)).toBe(3);
+      const in2025 = calc({ contracts }, [], 2025);
+      expect(in2025.months).toBe(9);
+      expect(in2025.revenue).toBe('63000000');
+      expect(in2025.periods).toMatchObject([{ start: '2025-04', end: '2025-12', months: 9 }]);
+
+      const in2026 = calc({ contracts }, [], 2026);
+      expect(in2026.months).toBe(3);
+      expect(in2026.periods).toMatchObject([{ start: '2026-01', end: '2026-03', months: 3 }]);
+
+      expect(clipToYear(2025, '2025-10', null)).toEqual({ start: '2025-10', end: '2025-12', months: 3 });
+      expect(clipToYear(2025, '2026-01', null)).toBeNull();
     });
 
-    it('계약 기간이 연도와 겹치지 않으면 null', () => {
-      expect(
-        calculateTaxReserve(2027, { ...base, contractEnd: '2026-03' }, []),
-      ).toBeNull();
-      expect(calculateTaxReserve(2024, base, [])).toBeNull();
+    it('연도와 겹치는 계약이 하나도 없으면 null', () => {
+      const contracts = [{ start: '2025-01', end: '2026-03', monthlyAmount: '7000000' }];
+      expect(calculateTaxReserve(2027, base, contracts, [])).toBeNull();
+      expect(calculateTaxReserve(2024, base, contracts, [])).toBeNull();
+      expect(calculateTaxReserve(2025, base, [], [])).toBeNull();
+    });
+
+    it('월 금액이 다른 계약 여러 개: 수입은 구간 합, 적립은 수입 비율로 나눠 구간별 월 현금흐름 (VAT_INVOICE, 2025 개업, 직전연도 미입력)', () => {
+      const result = calculateTaxReserve(
+        2026,
+        { ...base, businessStartYear: 2025, previousYearRevenue: null },
+        // 입력 순서와 상관없이 start 순
+        [
+          { start: '2026-07', end: '2026-12', monthlyAmount: '4500000' },
+          { start: '2026-01', end: '2026-06', monthlyAmount: '3700000' },
+          { start: '2027-01', end: null, monthlyAmount: '9000000' },
+        ],
+        [{ kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000' }],
+      );
+
+      expect(result).toMatchObject({
+        months: 12,
+        // 3,700,000 × 6 + 4,500,000 × 6
+        revenue: '49200000',
+        expenseMethod: ExpenseMethod.STANDARD,
+        expenseMethodReason: ExpenseMethodReason.PREV_REVENUE_MISSING,
+        multiplier: '2.8',
+        // min(49,200,000 × 0.753, 49,200,000 × 0.248 × 2.8)
+        incomeAmount: '34164480',
+        taxBase: '32664480',
+        calculatedTax: '3639672',
+        noBookkeepingPenalty: '727934',
+        determinedTax: '4277606',
+        localTax: '427760',
+        reserveTotal: '4705366',
+        reserveRate: '0.095637',
+        monthlyExpenses: '2000000',
+      });
+      expect(result?.periods).toEqual([
+        {
+          start: '2026-01',
+          end: '2026-06',
+          months: 6,
+          monthlyAmount: '3700000',
+          monthlyDeposit: '4070000',
+          // ceil(3,700,000 × 4,705,366 / 49,200,000)
+          monthlyReserve: '353859',
+          monthlyVat: '370000',
+          monthlyRemaining: '1346141',
+        },
+        {
+          start: '2026-07',
+          end: '2026-12',
+          months: 6,
+          monthlyAmount: '4500000',
+          monthlyDeposit: '4950000',
+          // ceil(4,500,000 × 4,705,366 / 49,200,000)
+          monthlyReserve: '430369',
+          monthlyVat: '450000',
+          monthlyRemaining: '2069631',
+        },
+      ]);
     });
 
     it('원천징수가 결정세액보다 크면 5월 납부액은 음수(환급), 적립액은 0', () => {
@@ -361,8 +457,8 @@ describe('calculateTaxReserve', () => {
         mayPayment: '-281520',
         mayLocalPayment: '-28152',
         reserveTotal: '0',
-        monthlyReserve: '0',
       });
+      expect(result.periods[0].monthlyReserve).toBe('0');
     });
 
     it('전년도 결정세액이 있으면 중간예납 = 절반, 5월 납부에서 빼고 적립 총액에는 더한다', () => {
@@ -409,12 +505,16 @@ describe('calculateTaxReserve', () => {
         determinedTax: '10542000',
         localTax: '1054200',
         reserveTotal: '11596200',
-        monthlyReserve: '966350',
-        monthlyDeposit: '7700000',
-        monthlyVat: '700000',
         monthlyExpenses: '2850000',
-        monthlyRemaining: '3183650',
       });
+      expect(result.periods).toMatchObject([
+        {
+          monthlyReserve: '966350',
+          monthlyDeposit: '7700000',
+          monthlyVat: '700000',
+          monthlyRemaining: '3183650',
+        },
+      ]);
       expect(result.expensesByKind).toEqual([
         { kind: MonthlyExpenseKind.NATIONAL_PENSION, amount: '200000' },
         { kind: MonthlyExpenseKind.HEALTH_INSURANCE, amount: '150000' },

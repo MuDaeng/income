@@ -7,6 +7,7 @@ import {
   ExpenseMode,
   MonthlyExpenseItem,
   MonthlyExpenseKind,
+  TaxReserveContract,
   TaxReserveSetting,
 } from '@app/common';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
@@ -25,10 +26,7 @@ const USER = { id: 1, rules: [] };
 const SETTING_ROW = {
   id: 1,
   businessType: BusinessType.VAT_INVOICE,
-  monthlyAmount: '7000000.000000',
-  contractStart: '2025-01',
-  contractEnd: null,
-  occupation: 'DEVELOPER',
+  occupation: 'DEVELOPER' as const,
   businessStartYear: 2020,
   previousYearRevenue: '84000000.000000',
   expenseMode: ExpenseMode.RATE,
@@ -45,6 +43,12 @@ const SETTING_ROW = {
   otherTaxCredits: '0.000000',
   previousYearTax: null,
 };
+
+/** DB에서 읽은 계약 (start 순으로 조회) */
+const CONTRACT_ROWS = [
+  { id: 2, userId: 1, start: '2025-01', end: '2025-06', monthlyAmount: '7000000.000000', sortOrder: 1 },
+  { id: 1, userId: 1, start: '2025-07', end: null, monthlyAmount: '7000000.000000', sortOrder: 0 },
+];
 
 const item = (overrides: Partial<DividendItemDto>): DividendItemDto => ({
   securityId: 'KR7005930003',
@@ -79,6 +83,7 @@ const history = (paid: DividendItemDto[], scheduled: DividendItemDto[] = []) => 
 describe('TaxReserveService', () => {
   const settingRepository = { findOneBy: vi.fn(), save: vi.fn() };
   const expenseRepository = { find: vi.fn(), delete: vi.fn(), insert: vi.fn() };
+  const contractRepository = { find: vi.fn(), delete: vi.fn(), insert: vi.fn() };
   const dividendHistoryCalculator = { calculate: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
@@ -87,6 +92,7 @@ describe('TaxReserveService', () => {
         TaxReserveService,
         { provide: getRepositoryToken(TaxReserveSetting), useValue: settingRepository },
         { provide: getRepositoryToken(MonthlyExpenseItem), useValue: expenseRepository },
+        { provide: getRepositoryToken(TaxReserveContract), useValue: contractRepository },
         { provide: DividendHistoryCalculator, useValue: dividendHistoryCalculator },
         ...accountProviders(accounts),
       ],
@@ -97,6 +103,7 @@ describe('TaxReserveService', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     expenseRepository.find.mockResolvedValue([]);
+    contractRepository.find.mockResolvedValue([]);
     dividendHistoryCalculator.calculate.mockResolvedValue(history([]));
   });
 
@@ -110,6 +117,7 @@ describe('TaxReserveService', () => {
       year: 2025,
       occupations: [{ code: 'DEVELOPER', label: '개발자' }],
       setting: null,
+      contracts: [],
       expenses: [],
       result: null,
       financialIncome: {
@@ -122,8 +130,9 @@ describe('TaxReserveService', () => {
     expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1 });
   });
 
-  it('저장된 설정·지출을 원 단위로 돌려주고 그 해 결과를 계산한다', async () => {
+  it('저장된 설정·계약·지출을 원 단위로 돌려주고 그 해 결과를 계산한다', async () => {
     settingRepository.findOneBy.mockResolvedValue(SETTING_ROW);
+    contractRepository.find.mockResolvedValue(CONTRACT_ROWS);
     expenseRepository.find.mockResolvedValue([
       { id: 3, userId: 1, name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', sortOrder: 0 },
     ]);
@@ -135,8 +144,15 @@ describe('TaxReserveService', () => {
       where: { userId: 1 },
       order: { sortOrder: 'ASC', id: 'ASC' },
     });
+    expect(contractRepository.find).toHaveBeenCalledWith({
+      where: { userId: 1 },
+      order: { start: 'ASC', id: 'ASC' },
+    });
+    expect(response.contracts).toEqual([
+      { start: '2025-01', end: '2025-06', monthlyAmount: '7000000' },
+      { start: '2025-07', end: null, monthlyAmount: '7000000' },
+    ]);
     expect(response.setting).toMatchObject({
-      monthlyAmount: '7000000',
       previousYearRevenue: '84000000',
       bookExpenses: '0',
       previousYearTax: null,
@@ -145,27 +161,31 @@ describe('TaxReserveService', () => {
       { name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000', sortOrder: 0 },
     ]);
     expect(response.result).toMatchObject({
-      monthlyReserve: '858452',
+      months: 12,
+      revenue: '84000000',
       monthlyExpenses: '2000000',
-      monthlyRemaining: '4141548',
+      periods: [
+        { start: '2025-01', end: '2025-06', monthlyReserve: '858452', monthlyRemaining: '4141548' },
+        { start: '2025-07', end: '2025-12', monthlyReserve: '858452', monthlyRemaining: '4141548' },
+      ],
     });
     expect(response.year).toBe(2025);
   });
 
   it('계약 기간과 겹치지 않는 연도는 result null', async () => {
     settingRepository.findOneBy.mockResolvedValue(SETTING_ROW);
+    contractRepository.find.mockResolvedValue(CONTRACT_ROWS);
     const service = await build();
 
     expect((await service.getTaxReserve(USER, { year: 2024 })).result).toBeNull();
   });
 
-  it('PUT은 설정을 저장하고 지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
+  it('PUT은 설정을 저장하고 계약·지출 목록을 지운 뒤 배열 순서대로 다시 넣는다', async () => {
     settingRepository.findOneBy.mockResolvedValue(null);
     const service = await build();
     const { id: _id, ...fields } = SETTING_ROW;
     const input: UpdateTaxReserveRequest = {
       ...fields,
-      monthlyAmount: '7000000',
       previousYearRevenue: '84000000',
       bookExpenses: '0',
       yellowUmbrella: '0',
@@ -174,6 +194,10 @@ describe('TaxReserveService', () => {
       irpContribution: '0',
       otherTaxCredits: '0',
       occupation: 'DEVELOPER',
+      contracts: [
+        { start: '2025-07', end: null, monthlyAmount: '4500000' },
+        { start: '2025-01', end: '2025-06', monthlyAmount: '3700000' },
+      ],
       expenses: [
         { name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000' },
         { name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000' },
@@ -182,8 +206,16 @@ describe('TaxReserveService', () => {
 
     await service.updateTaxReserve(USER, input);
 
-    const { expenses: _expenses, ...setting } = input;
+    const { expenses: _expenses, contracts: _contracts, ...setting } = input;
     expect(settingRepository.save).toHaveBeenCalledWith({ id: 1, ...setting });
+    expect(contractRepository.delete).toHaveBeenCalledWith({ userId: 1 });
+    expect(contractRepository.insert).toHaveBeenCalledWith([
+      { userId: 1, start: '2025-07', end: null, monthlyAmount: '4500000', sortOrder: 0 },
+      { userId: 1, start: '2025-01', end: '2025-06', monthlyAmount: '3700000', sortOrder: 1 },
+    ]);
+    expect(contractRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      contractRepository.insert.mock.invocationCallOrder[0],
+    );
     expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1 });
     expect(expenseRepository.insert).toHaveBeenCalledWith([
       { userId: 1, name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000', sortOrder: 0 },
@@ -199,7 +231,11 @@ describe('TaxReserveService', () => {
     const service = await build();
     const { id: _id, ...fields } = SETTING_ROW;
 
-    await service.updateTaxReserve(USER, { ...fields, expenses: [] });
+    await service.updateTaxReserve(USER, {
+      ...fields,
+      contracts: [{ start: '2025-01', end: null, monthlyAmount: '7000000' }],
+      expenses: [],
+    });
 
     expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1 });
     expect(expenseRepository.insert).not.toHaveBeenCalled();

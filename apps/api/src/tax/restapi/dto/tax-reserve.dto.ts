@@ -19,15 +19,6 @@ export class TaxReserveSettingDto {
   @ApiProperty({ enum: BusinessType, description: 'FREELANCER = 3.3% 원천징수, VAT_INVOICE = 세금계산서 발행 일반과세자' })
   businessType: BusinessType;
 
-  @ApiProperty({ description: '월 계약금 (공급가액, 원)' })
-  monthlyAmount: string;
-
-  @ApiProperty({ description: '계약 시작 월 YYYY-MM' })
-  contractStart: string;
-
-  @ApiProperty({ type: String, nullable: true, description: '계약 종료 월 YYYY-MM. null = 종료 미정 (연말까지)' })
-  contractEnd: string | null;
-
   @ApiProperty({ enum: OCCUPATION_CODES, description: '직종 코드 (occupations 중 하나)' })
   occupation: string;
 
@@ -77,6 +68,43 @@ export class TaxReserveSettingDto {
   previousYearTax: string | null;
 }
 
+export class ContractDto {
+  @ApiProperty({ description: '계약 시작 월 YYYY-MM' })
+  start: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '계약 종료 월 YYYY-MM. null = 종료 미정 (연말까지)' })
+  end: string | null;
+
+  @ApiProperty({ description: '월 계약금 (공급가액, 원)' })
+  monthlyAmount: string;
+}
+
+export class TaxReservePeriodDto {
+  @ApiProperty({ description: '구간 시작 월 YYYY-MM (조회 연도 안으로 자름)' })
+  start: string;
+
+  @ApiProperty({ description: '구간 종료 월 YYYY-MM (조회 연도 안으로 자름, 종료 미정이면 그해 12월)' })
+  end: string;
+
+  @ApiProperty({ description: '구간 개월 수' })
+  months: number;
+
+  @ApiProperty({ description: '월 계약금 (공급가액)' })
+  monthlyAmount: string;
+
+  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1)' })
+  monthlyDeposit: string;
+
+  @ApiProperty({ description: '월 적립액 = ceil(monthlyAmount × reserveTotal / revenue)' })
+  monthlyReserve: string;
+
+  @ApiProperty({ description: '월 부가세 적립 (VAT_INVOICE 월 계약금 × 10%, FREELANCER 0)' })
+  monthlyVat: string;
+
+  @ApiProperty({ description: '월 남는 돈 = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses (음수 허용)' })
+  monthlyRemaining: string;
+}
+
 export class ExpenseItemDto {
   @ApiProperty({ description: '항목 이름' })
   name: string;
@@ -100,10 +128,10 @@ export class ExpenseKindSumDto {
 }
 
 export class TaxReserveResultDto {
-  @ApiProperty({ description: '계약 기간과 조회 연도가 겹치는 개월 수 (1~12)' })
+  @ApiProperty({ description: '계약들이 조회 연도와 겹치는 개월 수 합' })
   months: number;
 
-  @ApiProperty({ description: '연 수입금액 = 월 계약금 × months' })
+  @ApiProperty({ description: '연 수입금액 = Σ(계약 월 계약금 × 겹치는 개월 수)' })
   revenue: string;
 
   @ApiProperty({ description: '적용 업종코드 (직종 × 사업자 유형)' })
@@ -232,14 +260,8 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '연 적립 총액 = max(0, mayPayment + mayLocalPayment) + interimPrepayment' })
   reserveTotal: string;
 
-  @ApiProperty({ description: '월 적립액 = ceil(reserveTotal / months)' })
-  monthlyReserve: string;
-
-  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1)' })
-  monthlyDeposit: string;
-
-  @ApiProperty({ description: '월 부가세 적립 (VAT_INVOICE 월 계약금 × 10%, FREELANCER 0)' })
-  monthlyVat: string;
+  @ApiProperty({ description: '적립 비율 = reserveTotal / revenue (소수 6자리 버림, revenue 0이면 0)' })
+  reserveRate: string;
 
   @ApiProperty({ description: '월 지출 합계' })
   monthlyExpenses: string;
@@ -247,8 +269,8 @@ export class TaxReserveResultDto {
   @ApiProperty({ type: [ExpenseKindSumDto], description: '종류별 월 지출 합계 (MonthlyExpenseKind 순서, 6개 모두, 없으면 0)' })
   expensesByKind: ExpenseKindSumDto[];
 
-  @ApiProperty({ description: '월 남는 돈 = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses (음수 허용)' })
-  monthlyRemaining: string;
+  @ApiProperty({ type: [TaxReservePeriodDto], description: '조회 연도 안 계약 구간별 월 현금흐름 (start 순)' })
+  periods: TaxReservePeriodDto[];
 }
 
 export class FinancialIncomeDto {
@@ -275,10 +297,13 @@ export class TaxReserveResponse {
   @ApiProperty({ type: TaxReserveSettingDto, nullable: true, description: '저장된 설정. 없으면 null' })
   setting: TaxReserveSettingDto | null;
 
+  @ApiProperty({ type: [ContractDto], description: '계약 목록 (start 순)' })
+  contracts: ContractDto[];
+
   @ApiProperty({ type: [ExpenseItemDto], description: '월 지출 항목 (sortOrder 순)' })
   expenses: ExpenseItemDto[];
 
-  @ApiProperty({ type: TaxReserveResultDto, nullable: true, description: '계산 결과 (추정치). 설정이 없거나 계약 기간이 조회 연도와 겹치지 않으면 null' })
+  @ApiProperty({ type: TaxReserveResultDto, nullable: true, description: '계산 결과 (추정치). 설정이 없거나 조회 연도와 겹치는 계약이 없으면 null' })
   result: TaxReserveResultDto | null;
 
   @ApiProperty({ type: FinancialIncomeDto, description: '금융소득(배당) 종합과세 경고용 합계' })

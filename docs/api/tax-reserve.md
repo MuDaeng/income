@@ -8,7 +8,7 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, expenses, tables?)`, a pure function.
 - `restapi/`: controller, service and DTOs.
 
-Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id) and `MonthlyExpenseItem`.
+Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id), `TaxReserveContract` and `MonthlyExpenseItem`.
 
 ## `GET /tax-reserve?year=YYYY`
 
@@ -17,25 +17,28 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `year`: the year asked for.
 - `occupations`: `{ code, label }[]`, read from the `OCCUPATIONS` table.
 - `setting`: `TaxReserveSettingDto | null`.
+- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), in `start` order.
 - `expenses`: `ExpenseItemDto[]`, in `sortOrder` order.
-- `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when the contract period does not overlap `year`.
+- `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`.
 - `financialIncome`: `FinancialIncomeDto`.
 
-Amounts are decimal strings in whole won, truncated; only `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
+Amounts are decimal strings in whole won, truncated; only each period's `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
 
 ## `PUT /tax-reserve`
 
-JWT. The body has every setting field plus `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
+JWT. The body has every setting field plus `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
 
-- One `@Transactional()` method saves the setting, deletes the user's expense items, and inserts the list again with `sortOrder` = array index.
+- Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet.
+- One `@Transactional()` method saves the setting, deletes the user's contracts and expense items, and inserts both lists again with `sortOrder` = array index.
 - It returns the same response as GET for this year.
 - Validation:
   - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`).
-  - Months are `YYYY-MM`, with `contractEnd ≥ contractStart`.
+  - `contracts` holds 1 to 20 items. Months are `YYYY-MM`; `end ≥ start`, otherwise the error is on `['contracts', i, 'end']`.
+  - Contracts may not overlap by even one month (`end` null = open-ended). The later contract in array order gets the error on `['contracts', i, 'start']`.
   - `startupReductionRate` is one of 0, 50, 75 or 100; `dependents` is at least 1.
   - `occupation` is a key of `OCCUPATIONS`.
 - Fields with a default may be left out:
-  - `contractEnd`, `previousYearRevenue`, `startupReductionStartYear` and `previousYearTax` default to null.
+  - A contract's `end`, `previousYearRevenue`, `startupReductionStartYear` and `previousYearTax` default to null.
   - Amounts default to `'0'`, `dependents` to 1 and `startupReductionRate` to 0.
   - `doubleEntryBookkeeping` defaults to false and `electronicFiling` to true.
   - `expenses` defaults to `[]`.
@@ -46,7 +49,7 @@ JWT. The body has every setting field plus `expenses: { name, kind, monthlyAmoun
 
 Each step truncates to whole won, and later steps use the truncated values, so the figures shown on screen add up.
 
-1. **Revenue.** `months` = the months the contract period (`contractEnd` null = to December) shares with `year`. If it is 0, the result is null. `revenue = monthlyAmount × months`.
+1. **Revenue.** Each contract is clipped to `year` (`end` null = to December). Contracts that do not overlap are dropped; the rest are the `periods`, in `start` order. With no periods the result is null. `months` = Σ period months and `revenue = Σ(monthlyAmount × period months)`.
 2. **Expenses.** `expensesByKind` holds the monthly sum for each of the six kinds, in enum order, 0 included. `pensionYear` = NATIONAL_PENSION × 12 and `healthYear` = HEALTH_INSURANCE × 12.
 3. **Income amount** (`incomeAmount`, at least 0). `industryCode = OCCUPATIONS[occupation].industryCode[businessType]`.
    - BOOK: `revenue − bookExpenses − healthYear`.
@@ -81,11 +84,12 @@ Each step truncates to whole won, and later steps use the truncated values, so t
     - FREELANCER: `withheldTax = revenue × 3%` and `withheldLocalTax = revenue × 0.3%`. VAT_INVOICE: 0.
     - `interimPrepayment = previousYearTax / 2`, or 0 when not given. It is also 0 when the half is under 500,000 won: 소득세법 §86 4호 does not collect a 중간예납 that small (소액부징수), so the amount is paid with the May return instead.
 11. **May payment.** `mayPayment = determinedTax − withheldTax − interimPrepayment` and `mayLocalPayment = localTax − withheldLocalTax`. A negative value is an expected refund and is returned as is.
-12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `monthlyReserve = ceil(reserveTotal / months)`.
-13. **Monthly cash flow.**
+12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `reserveRate = reserveTotal / revenue` (6 decimals, truncated; 0 when revenue is 0).
+13. **Monthly cash flow, per period** (`periods[]`: `start`, `end`, `months`, `monthlyAmount` and the fields below). The reserve is split by revenue share, so a month with a bigger contract sets aside more.
+    - `monthlyReserve = ceil(monthlyAmount × reserveTotal / revenue)`, computed from the exact ratio rather than the truncated `reserveRate`.
     - `monthlyDeposit` = FREELANCER `monthlyAmount × 0.967`, VAT_INVOICE `× 1.1`.
     - `monthlyVat` = VAT_INVOICE `monthlyAmount × 10%`, else 0.
-    - `monthlyRemaining = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses`. It may be negative.
+    - `monthlyRemaining = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses`. It may be negative. `monthlyExpenses` and `expensesByKind` stay at the top level of `result`.
 
 ## Financial income (`financialIncome`)
 

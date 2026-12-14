@@ -6,20 +6,19 @@ import {
 
 const minimal = {
   businessType: 'VAT_INVOICE',
-  monthlyAmount: '7000000',
-  contractStart: '2025-01',
   occupation: 'DEVELOPER',
   businessStartYear: 2020,
   expenseMode: 'RATE',
+  contracts: [{ start: '2025-01', monthlyAmount: '7000000' }],
 };
+
+/** 계약 목록만 바꾼 본문 */
+const withContracts = (contracts: unknown[]) => ({ ...minimal, contracts });
 
 describe('updateTaxReserveSchema', () => {
   it('생략한 필드는 기본값으로 채운다', () => {
     expect(updateTaxReserveSchema.parse(minimal)).toEqual({
       businessType: BusinessType.VAT_INVOICE,
-      monthlyAmount: '7000000',
-      contractStart: '2025-01',
-      contractEnd: null,
       occupation: 'DEVELOPER',
       businessStartYear: 2020,
       previousYearRevenue: null,
@@ -36,6 +35,7 @@ describe('updateTaxReserveSchema', () => {
       electronicFiling: true,
       otherTaxCredits: '0',
       previousYearTax: null,
+      contracts: [{ start: '2025-01', end: null, monthlyAmount: '7000000' }],
       expenses: [],
     });
   });
@@ -51,26 +51,60 @@ describe('updateTaxReserveSchema', () => {
   });
 
   it.each([
-    ['음수 금액', { monthlyAmount: '-1' }],
-    ['소수 금액', { monthlyAmount: '1.5' }],
+    ['계약 금액 음수', withContracts([{ start: '2025-01', monthlyAmount: '-1' }])],
+    ['계약 금액 소수', withContracts([{ start: '2025-01', monthlyAmount: '1.5' }])],
     ['숫자가 아닌 금액', { yellowUmbrella: 'abc' }],
     ['감면율 30', { startupReductionRate: 30 }],
     ['기본공제 인원 0', { dependents: 0 }],
     ['모르는 직종', { occupation: 'PILOT' }],
-    ['월 형식 오류', { contractStart: '2025-13' }],
+    ['월 형식 오류', withContracts([{ start: '2025-13', monthlyAmount: '1' }])],
+    ['계약 없음', withContracts([])],
+    ['계약 21개', withContracts(Array.from({ length: 21 }, (_, i) => ({ start: `${2000 + i}-01`, end: `${2000 + i}-12`, monthlyAmount: '1' })))],
+    ['contracts 생략', { ...minimal, contracts: undefined }],
     ['지출 금액 음수', { expenses: [{ name: 'a', kind: 'LIVING', monthlyAmount: '-1' }] }],
     ['지출 이름 빈 값', { expenses: [{ name: ' ', kind: 'LIVING', monthlyAmount: '1' }] }],
   ])('%s는 거절한다', (_, override) => {
     expect(updateTaxReserveSchema.safeParse({ ...minimal, ...override }).success).toBe(false);
   });
 
-  it('계약 종료 월이 시작 월보다 앞이면 contractEnd 오류, 같으면 통과', () => {
-    const result = updateTaxReserveSchema.safeParse({ ...minimal, contractEnd: '2024-12' });
+  it('계약 종료 월이 시작 월보다 앞이면 그 계약의 end 오류, 같으면 통과', () => {
+    const result = updateTaxReserveSchema.safeParse(
+      withContracts([{ start: '2025-01', end: '2024-12', monthlyAmount: '1' }]),
+    );
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0].path).toEqual(['contractEnd']);
+    expect(result.error?.issues[0].path).toEqual(['contracts', 0, 'end']);
     expect(
-      updateTaxReserveSchema.safeParse({ ...minimal, contractEnd: '2025-01' }).success,
+      updateTaxReserveSchema.safeParse(
+        withContracts([{ start: '2025-01', end: '2025-01', monthlyAmount: '1' }]),
+      ).success,
     ).toBe(true);
+  });
+
+  it('겹치지 않는 계약 여러 개는 받고 배열 순서를 유지한다', () => {
+    const parsed = updateTaxReserveSchema.parse(
+      withContracts([
+        { start: '2026-07', end: null, monthlyAmount: '4500000' },
+        { start: '2026-01', end: '2026-06', monthlyAmount: '3700000' },
+      ]),
+    );
+    expect(parsed.contracts.map((c) => c.start)).toEqual(['2026-07', '2026-01']);
+  });
+
+  type Period = { start: string; end: string | null };
+  const FIRST: Period = { start: '2026-01', end: '2026-06' };
+  it.each<[string, Period, Period]>([
+    ['한 달 겹침', FIRST, { start: '2026-06', end: '2026-12' }],
+    ['앞 계약이 종료 미정', { start: '2026-01', end: null }, { start: '2027-01', end: '2027-03' }],
+    ['뒤 계약이 종료 미정이고 앞 계약 시작 전부터', FIRST, { start: '2025-01', end: null }],
+  ])('계약 기간이 겹치면(%s) 뒤 계약의 start 오류', (_, first, second) => {
+    const result = updateTaxReserveSchema.safeParse(
+      withContracts([
+        { ...first, monthlyAmount: '1' },
+        { ...second, monthlyAmount: '1' },
+      ]),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['contracts', 1, 'start']]);
   });
 
   it('감면율 0·50·75·100은 받는다', () => {
