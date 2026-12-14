@@ -17,6 +17,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `auth.md`: login flow, refresh-token context, OAuth state, user rules, JWT signing
 - `admin.md`: admin API
 - `rate-limit.md`: throttler settings
+- `expense-transactions.md`: `/expense-transactions` Banksalad expense import (period replace), list, kind edit, monthly summary and tax-reserve fill items
 - `tax-reserve.md`: `/tax-reserve` tax reserve estimate (income tax to set aside, money left each month), occupation/expense-rate/tax tables and their sources, financial income sum
 
 ## Commands
@@ -67,7 +68,7 @@ Reuse these instead of writing a private copy in a feature file.
 - `libs/common/src/base/`:
   - `iso-date.ts`: all 'YYYY-MM-DD' / 'YYYY-MM' math (`addDays`, `addYears`, `formatIsoDate`, `parseIsoDate`, `nextMonthFirst`, `lastDayOfMonth`, `isWeekend`, `toYmd`/`fromYmd`, `normalizeIsoDate`, `lastIndexOnOrBefore`, `todayUtc`, `todayIn`, `todayInSeoul`, `monthCount`, `monthsBetween`) and the time zone names `SEOUL_TIME_ZONE`/`US_EASTERN_TIME_ZONE`. Time zone string literals elsewhere in `src/` fail `architecture.spec.ts`.
   - `date-range.ts`: `isOrderedDateRange`, `isIsoDate`, `dateRangeFilter`, `YEAR_MONTH`/`isYearMonth` ('YYYY-MM' check for schemas).
-  - `error-message.ts` (`errorMessage`), `sleep.ts`, `upsert-in-chunks.ts` (`upsertInChunks`, 1,000 rows per `upsert`).
+  - `error-message.ts` (`errorMessage`), `sleep.ts`, `upsert-in-chunks.ts` (`upsertInChunks`, 1,000 rows per `upsert`), `insert-in-chunks.ts` (`insertInChunks`, 1,000 rows per `insert`), `kst-date-time.ts` (`parseKstDateTime`/`formatKstDateTime`, KST wall-clock `YYYY-MM-DDTHH:mm:ss` ↔ `Date` for `DATETIME` columns).
 - `libs/common/src/security/`: `currency-decimal.ts` (`truncateByCurrency`, `toKrw`/`toUsd`, `truncateRate` = 6 decimals for exchange and percent rates, `parseKrwPrice`, `parseDecimalOrZero`) and `isSupportedCurrency` (`currency.enum.ts`, KRW·USD).
 - `apps/api`: `balance/holding.ts` `isHeldOn`, `balance/money.ts` `sumDecimals`, `balance/return-rate.ts` (`returnRate`, `percentOf`, `realReturn`), `security/price-date.ts` (`priceLookupDate`, `krwPriceDate`, `usdPriceDate`).
 

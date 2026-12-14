@@ -13,7 +13,7 @@ Each import rebuilds one account from the broker's trade list in one `@Transacti
 - Amount/price are truncated by currency with no daily-price/range check.
 - No `SecurityRefresher` call.
 - Enum fields in the schemas accept unknown strings (`lenientEnum`; brokers may add values).
-- A full Toss history exceeds Express's default 100kb JSON limit (413), so `main.ts` sets `app.useBodyParser('json', { limit: '1mb' })`.
+- A full Toss history exceeds Express's default 100kb JSON limit (413), so `main.ts` raises the JSON limit (now 5mb, for expense imports; see `expense-transactions.md`).
 
 ## Toss: `POST /balance/toss`
 

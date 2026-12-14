@@ -5,6 +5,7 @@ import { DatabaseModule } from '@app/common';
 import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BalanceModule } from './balance/balance.module.js';
+import { ExpenseModule } from './expense/expense.module.js';
 import { THROTTLER_OPTIONS } from './rate-limit.js';
 import { SecurityModule } from './security/security.module.js';
 import { TaxModule } from './tax/tax.module.js';
@@ -18,6 +19,7 @@ import { UserModule } from './user/user.module.js';
     AuthModule,
     AdminModule,
     BalanceModule,
+    ExpenseModule,
     SecurityModule,
     TaxModule,
     UserModule,

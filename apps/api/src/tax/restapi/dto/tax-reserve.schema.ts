@@ -26,8 +26,11 @@ export const taxReserveQuerySchema = z.object({
   year: z.coerce.number().int().min(1900).max(2999).optional(),
 });
 
+/** 월 지출 항목 이름 최대 길이 (MonthlyExpenseItem.name 컬럼 길이) */
+export const EXPENSE_ITEM_NAME_MAX_LENGTH = 50;
+
 export const monthlyExpenseSchema = z.object({
-  name: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(EXPENSE_ITEM_NAME_MAX_LENGTH),
   kind: z.enum(MonthlyExpenseKind),
   monthlyAmount: wonAmount,
 });
