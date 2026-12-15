@@ -15,8 +15,8 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @PrimaryColumn()
     id: number;
 
-    /** 귀속연도. 기본값 2026: 연도별 저장 전에 있던 행이 synchronize로 2026년 설정이 된다 */
-    @PrimaryColumn({type: 'int', default: 2026})
+    /** 귀속연도 */
+    @PrimaryColumn({type: 'int'})
     year: number;
 
     @Column({type: 'enum', enum: BusinessType})

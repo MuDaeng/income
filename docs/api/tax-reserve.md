@@ -13,7 +13,6 @@ Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) a
 
 Settings, contracts and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations, contracts and expenses change every year. Each year's screen shows and saves only that year's rows. A year with nothing saved does not borrow another year's values.
 
-Settings saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column.
 
 The old FK `id → user.id` used `PRIMARY(id)` as its index, so `DROP PRIMARY KEY` would have failed; the relation therefore has an explicit `foreignKeyConstraintName` (`FK_tax_reserve_setting_user`). With a new name, `synchronize` drops the old FK first, changes the PK to (`id`, `year`), then creates the FK again, all in one boot.
 
