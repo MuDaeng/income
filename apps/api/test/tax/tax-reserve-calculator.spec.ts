@@ -30,10 +30,14 @@ const base: TaxReserveSettingInput = {
   previousYearTax: null,
   hometownDonation: '0',
   excludeNoBookkeepingPenalty: false,
+  laborInsurance: false,
 };
 
+/** 고용·산재보험료 없는 계약 */
+const NO_INSURANCE = { employmentInsurance: '0', industrialAccidentInsurance: '0' };
+
 /** 계약 하나 (2025-01부터 종료 미정, 월 700만) */
-const CONTRACT: ContractInput = { start: '2025-01', end: null, monthlyAmount: '7000000' };
+const CONTRACT: ContractInput = { start: '2025-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE };
 
 /** monthlyAmount를 주면 그 금액의 계약 하나, contracts를 주면 그 목록 */
 type Overrides = Partial<TaxReserveSettingInput> & {
@@ -104,6 +108,7 @@ describe('calculateTaxReserve', () => {
             end: '2025-12',
             months: 12,
             monthlyAmount: '7000000',
+            monthlyLaborInsurance: '0',
             monthlyDeposit: '7700000',
             monthlyReserve: '858452',
             monthlyVat: '700000',
@@ -142,6 +147,7 @@ describe('calculateTaxReserve', () => {
           end: '2025-12',
           months: 12,
           monthlyAmount: '7000000',
+          monthlyLaborInsurance: '0',
           monthlyDeposit: '6769000',
           monthlyReserve: '919288',
           monthlyVat: '0',
@@ -390,7 +396,7 @@ describe('calculateTaxReserve', () => {
     it('2026년부터는 10만 초과 20만 이하 구간 40%, 그 위 15%', () => {
       const in2026 = (donation: string) =>
         calc(
-          { hometownDonation: donation, contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000' }] },
+          { hometownDonation: donation, contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE }] },
           [],
           2026,
         ).hometownDonationCredit;
@@ -418,7 +424,7 @@ describe('calculateTaxReserve', () => {
 
   describe('계약 기간·납부', () => {
     it('계약 기간 일부만 겹치는 연도는 겹치는 개월만 수입, 구간도 연도 안으로 자른다', () => {
-      const contracts = [{ start: '2025-04', end: '2026-03', monthlyAmount: '7000000' }];
+      const contracts = [{ start: '2025-04', end: '2026-03', monthlyAmount: '7000000', ...NO_INSURANCE }];
 
       const in2025 = calc({ contracts }, [], 2025);
       expect(in2025.months).toBe(9);
@@ -434,7 +440,7 @@ describe('calculateTaxReserve', () => {
     });
 
     it('연도와 겹치는 계약이 하나도 없으면 null', () => {
-      const contracts = [{ start: '2025-01', end: '2026-03', monthlyAmount: '7000000' }];
+      const contracts = [{ start: '2025-01', end: '2026-03', monthlyAmount: '7000000', ...NO_INSURANCE }];
       expect(calculateTaxReserve(2027, base, contracts, [])).toBeNull();
       expect(calculateTaxReserve(2024, base, contracts, [])).toBeNull();
       expect(calculateTaxReserve(2025, base, [], [])).toBeNull();
@@ -446,9 +452,9 @@ describe('calculateTaxReserve', () => {
         { ...base, businessStartYear: 2025, previousYearRevenue: null },
         // 입력 순서와 상관없이 start 순
         [
-          { start: '2026-07', end: '2026-12', monthlyAmount: '4500000' },
-          { start: '2026-01', end: '2026-06', monthlyAmount: '3700000' },
-          { start: '2027-01', end: null, monthlyAmount: '9000000' },
+          { start: '2026-07', end: '2026-12', monthlyAmount: '4500000', ...NO_INSURANCE },
+          { start: '2026-01', end: '2026-06', monthlyAmount: '3700000', ...NO_INSURANCE },
+          { start: '2027-01', end: null, monthlyAmount: '9000000', ...NO_INSURANCE },
         ],
         [{ kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000' }],
       );
@@ -477,6 +483,7 @@ describe('calculateTaxReserve', () => {
           end: '2026-06',
           months: 6,
           monthlyAmount: '3700000',
+          monthlyLaborInsurance: '0',
           monthlyDeposit: '4070000',
           // ceil(3,700,000 × 4,705,366 / 49,200,000)
           monthlyReserve: '353859',
@@ -488,6 +495,7 @@ describe('calculateTaxReserve', () => {
           end: '2026-12',
           months: 6,
           monthlyAmount: '4500000',
+          monthlyLaborInsurance: '0',
           monthlyDeposit: '4950000',
           // ceil(4,500,000 × 4,705,366 / 49,200,000)
           monthlyReserve: '430369',
@@ -531,6 +539,90 @@ describe('calculateTaxReserve', () => {
       expect(below.reserveTotal).toBe('10301416');
 
       expect(calc({ previousYearTax: '1000000' }).interimPrepayment).toBe('500000');
+    });
+  });
+
+  describe('특수고용 고용·산재보험 (laborInsurance)', () => {
+    /** 월 고용보험 56,000 + 산재보험 14,000 = 70,000을 떼는 계약 */
+    const INSURED: ContractInput = {
+      ...CONTRACT,
+      employmentInsurance: '56000',
+      industrialAccidentInsurance: '14000',
+    };
+
+    it('옵션이 꺼져 있으면 계약에 보험료가 있어도 결과가 지금과 같다 (구간 보험료·연액 0)', () => {
+      for (const overrides of [
+        {},
+        { businessType: BusinessType.FREELANCER },
+        { expenseMode: ExpenseMode.BOOK, bookExpenses: '10000000' },
+      ]) {
+        const off = calc({ ...overrides, contracts: [INSURED] });
+        expect(off).toEqual(calc(overrides));
+        expect(off.laborInsuranceYear).toBe('0');
+        expect(off.periods[0].monthlyLaborInsurance).toBe('0');
+      }
+    });
+
+    it('켜면 구간 월 입금액과 남는 돈이 보험료만큼 줄고, 경비율(RATE)이면 세금은 그대로', () => {
+      const off = calc({ businessType: BusinessType.FREELANCER });
+      const on = calc({ businessType: BusinessType.FREELANCER, laborInsurance: true, contracts: [INSURED] });
+
+      expect(on.laborInsuranceYear).toBe('840000');
+      expect(on.periods).toEqual([
+        {
+          ...off.periods[0],
+          monthlyLaborInsurance: '70000',
+          // 7,000,000 × 0.967 − 70,000
+          monthlyDeposit: '6699000',
+          monthlyRemaining: '5779712',
+        },
+      ]);
+      const { laborInsuranceYear: _on, periods: _onPeriods, ...onTax } = on;
+      const { laborInsuranceYear: _off, periods: _offPeriods, ...offTax } = off;
+      expect(onTax).toEqual(offTax);
+    });
+
+    it('BOOK이면 보험료 연액이 필요경비에 들어가 소득금액과 세액이 줄어든다', () => {
+      const book = { expenseMode: ExpenseMode.BOOK, bookExpenses: '10000000' };
+      const off = calc(book);
+      const on = calc({ ...book, laborInsurance: true, contracts: [INSURED] });
+
+      expect(off).toMatchObject({ incomeAmount: '74000000', calculatedTax: '11640000' });
+      expect(on).toMatchObject({
+        laborInsuranceYear: '840000',
+        // 84,000,000 − 10,000,000 − 840,000
+        incomeAmount: '73160000',
+        necessaryExpenses: '10840000',
+        taxBase: '71660000',
+        // 71,660,000 × 24% − 5,760,000
+        calculatedTax: '11438400',
+      });
+      expect(Number(on.determinedTax)).toBeLessThan(Number(off.determinedTax));
+      expect(Number(on.reserveTotal)).toBeLessThan(Number(off.reserveTotal));
+      // VAT_INVOICE 7,000,000 × 1.1 − 70,000
+      expect(on.periods[0]).toMatchObject({ monthlyLaborInsurance: '70000', monthlyDeposit: '7630000' });
+    });
+
+    it('구간이 여러 개면 연액 = Σ(구간 월 보험료 × 연도 안 개월 수), 구간마다 자기 계약의 보험료', () => {
+      const result = calculateTaxReserve(
+        2026,
+        { ...base, laborInsurance: true },
+        [
+          { start: '2026-04', end: null, monthlyAmount: '4500000', employmentInsurance: '45000', industrialAccidentInsurance: '5000' },
+          // 2026년 안으로 잘라 3개월 (2026-01~03)
+          { start: '2025-11', end: '2026-03', monthlyAmount: '3700000', employmentInsurance: '30000', industrialAccidentInsurance: '10000' },
+        ],
+        [],
+      );
+
+      // 40,000 × 3 + 50,000 × 9
+      expect(result?.laborInsuranceYear).toBe('570000');
+      expect(result?.periods).toMatchObject([
+        { start: '2026-01', end: '2026-03', months: 3, monthlyLaborInsurance: '40000', monthlyDeposit: '4030000' },
+        { start: '2026-04', end: '2026-12', months: 9, monthlyLaborInsurance: '50000', monthlyDeposit: '4900000' },
+      ]);
+      // 수입은 보험료와 상관없다
+      expect(result?.revenue).toBe('51600000');
     });
   });
 

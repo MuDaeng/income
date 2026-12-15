@@ -41,6 +41,8 @@ export class TaxReserveContractWriter implements OnApplicationBootstrap {
           start: contract.start,
           end: contract.end,
           monthlyAmount: contract.monthlyAmount,
+          employmentInsurance: contract.employmentInsurance,
+          industrialAccidentInsurance: contract.industrialAccidentInsurance,
           sortOrder: index,
         })),
       );

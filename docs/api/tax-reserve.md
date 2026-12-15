@@ -24,7 +24,7 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `year`: the year asked for.
 - `occupations`: `{ code, label }[]`, read from the `OCCUPATIONS` table.
 - `setting`: `TaxReserveSettingDto | null`, the setting saved for `year`. Null when nothing was saved for that year.
-- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount }`), the contracts saved for `year`, in `start` order. Empty when nothing was saved for that year.
+- `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount, employmentInsurance, industrialAccidentInsurance }`), the contracts saved for `year`, in `start` order. Empty when nothing was saved for that year.
 - `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in `sortOrder` order. Empty when nothing was saved for that year.
 - `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`. It uses only `year`'s setting, contracts and expenses.
 - `previousYearEstimatedTax`: `string | null`, the `determinedTax` of the result computed from the setting, contracts and expenses saved for `year − 1`. Null when there is no setting for `year − 1` or its result is null. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearTax` field, and the user then saves. `determinedTax` does not depend on `previousYearTax` (that only feeds `interimPrepayment`), so the previous year needs no further lookback.
@@ -35,13 +35,14 @@ Amounts are decimal strings in whole won, truncated; only each period's `monthly
 
 ## `PUT /tax-reserve`
 
-JWT. The body has `year` (required integer, 1900–2999, the same range as the GET query), every setting field for that year, plus that year's `contracts: { start, end, monthlyAmount }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
+JWT. The body has `year` (required integer, 1900–2999, the same range as the GET query), every setting field for that year, plus that year's `contracts: { start, end, monthlyAmount, employmentInsurance, industrialAccidentInsurance }[]` and `expenses: { name, kind, monthlyAmount }[]` (`restapi/dto/tax-reserve.schema.ts`).
 
 - Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet, i.e. through December of `year`.
+- 특수고용(노무제공자) insurance: the contractor deducts the worker's share of 고용보험 and 산재보험 before paying. The setting `laborInsurance` (boolean, per year) turns it on, and each contract carries the monthly amounts from its 지급명세서: `employmentInsurance` and `industrialAccidentInsurance` (whole won per month, `TaxReserveContract` decimal columns with default 0). The amounts are stored even while `laborInsurance` is false and are then ignored by the calculation. Rows saved before these columns existed got 0 from `synchronize` (column add only, no PK or FK change).
 - One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year` and `sortOrder` = array index.
 - It returns the same response as GET for the body's `year`.
 - Validation:
-  - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`).
+  - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`), including a contract's `employmentInsurance` and `industrialAccidentInsurance` (errors on `['contracts', i, '<field>']`, message `'0 이상 정수 문자열이어야 합니다. (예: "7000000")'`).
   - `contracts` holds 1 to 20 items. Months are `YYYY-MM`; `end ≥ start`, otherwise the error is on `['contracts', i, 'end']`.
   - Each contract's `start` and `end` (when not null) must be a month of the body `year` (`YYYY` = `year`). Otherwise the error is on `['contracts', i, 'start']` or `['contracts', i, 'end']` with the message `'<year>년 안의 월이어야 합니다.'` (e.g. `'2025년 안의 월이어야 합니다.'`). This check is on the whole body, so its issues come with the field issues.
   - Contracts may not overlap by even one month (`end` null = open-ended). The later contract in array order gets the error on `['contracts', i, 'start']`.
@@ -50,7 +51,8 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 - Fields with a default may be left out:
   - A contract's `end`, `previousYearRevenue`, `startupReductionStartYear` and `previousYearTax` default to null.
   - Amounts default to `'0'`, `dependents` to 1 and `startupReductionRate` to 0.
-  - `doubleEntryBookkeeping` and `excludeNoBookkeepingPenalty` default to false, and `electronicFiling` to true. `hometownDonation` defaults to `'0'`.
+  - A contract's `employmentInsurance` and `industrialAccidentInsurance` default to `'0'`.
+  - `doubleEntryBookkeeping`, `excludeNoBookkeepingPenalty` and `laborInsurance` default to false, and `electronicFiling` to true. `hometownDonation` defaults to `'0'`.
   - `expenses` defaults to `[]`.
 
 `occupation` is stored as `varchar` instead of a DB enum. A new occupation is then just one more line in `OCCUPATIONS` (and its industry code in `INDUSTRY_RATES`), with no schema change.
@@ -61,8 +63,9 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 
 1. **Revenue.** Each contract is clipped to `year` (`end` null = to December). Contracts that do not overlap are dropped; the rest are the `periods`, in `start` order. With no periods the result is null. `months` = Σ period months and `revenue = Σ(monthlyAmount × period months)`.
 2. **Expenses.** `expensesByKind` holds the monthly sum for each of the six kinds, in enum order, 0 included. `pensionYear` = NATIONAL_PENSION × 12 and `healthYear` = HEALTH_INSURANCE × 12.
+   - 고용·산재보험 (`laborInsurance`): each period's `monthlyLaborInsurance` = its contract's `employmentInsurance + industrialAccidentInsurance`, and `laborInsuranceYear = Σ(monthlyLaborInsurance × period months)`. Both are 0 when `laborInsurance` is false, and then the whole result is the same as without these fields. `contractRevenueOf` carries the amount on each clipped period, so a contract clipped to the year counts only its months in the year; revenue does not change.
 3. **Income amount** (`incomeAmount`, at least 0). `industryCode = OCCUPATIONS[occupation].industryCode[businessType]`.
-   - BOOK: `revenue − bookExpenses − healthYear`.
+   - BOOK: `revenue − bookExpenses − healthYear − laborInsuranceYear`.
    - RATE: the expense method comes from `expenseMethodReason`:
      - New business (`businessStartYear == year`): SIMPLE when `revenue < bookkeepingThreshold` (NEW_BUSINESS), else STANDARD (CURRENT_REVENUE_ABOVE).
      - `previousYearRevenue` null: STANDARD (PREV_REVENUE_MISSING). `previousYearContractRevenue` is not substituted.
@@ -71,6 +74,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
      - CURRENT_REVENUE_ABOVE: since the 2018 amendment of 소득세법 시행령 §143④, an ongoing business also loses the simple rate when the current year's revenue is at or above the 복식부기 threshold.
    - SIMPLE: expenses = `revenue × simpleRate`. Industries with an excess rate (`excessRate`, 940***) apply `min(revenue, 40M) × simpleRate + max(0, revenue − 40M) × excessRate`. `incomeAmount = revenue − expenses`.
    - STANDARD: `incomeAmount = min(revenue × (1 − standardRate), revenue × (1 − simpleRate) × multiplier)`. It assumes 주요경비 of 0. `multiplier` is 2.8, or 3.4 for a 복식부기의무자 (`previousYearRevenue ≥ bookkeepingThreshold`).
+   - RATE (SIMPLE and STANDARD) ignores `laborInsuranceYear`: the tax is the same with the option on or off.
 4. **Deductions.** `1,500,000 × dependents + pensionYear + min(yellowUmbrella, limit) + otherDeductions`. The 노란우산 limit depends on the business income amount. `taxBase = max(0, incomeAmount − deductions)`.
 5. **Calculated tax.** Progressive rates since 2023:
    - ≤ 14M: 6%.
@@ -99,7 +103,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `reserveRate = reserveTotal / revenue` (6 decimals, truncated; 0 when revenue is 0).
 13. **Monthly cash flow, per period** (`periods[]`: `start`, `end`, `months`, `monthlyAmount` and the fields below). The reserve is split by revenue share, so a month with a bigger contract sets aside more.
     - `monthlyReserve = ceil(monthlyAmount × reserveTotal / revenue)`, computed from the exact ratio rather than the truncated `reserveRate`.
-    - `monthlyDeposit` = FREELANCER `monthlyAmount × 0.967`, VAT_INVOICE `× 1.1`.
+    - `monthlyDeposit` = FREELANCER `monthlyAmount × 0.967`, VAT_INVOICE `× 1.1`, minus `monthlyLaborInsurance` (what the contractor actually pays in).
     - `monthlyVat` = VAT_INVOICE `monthlyAmount × 10%`, else 0.
     - `monthlyRemaining = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses`. It may be negative. `monthlyExpenses` and `expensesByKind` stay at the top level of `result`.
 
@@ -129,6 +133,7 @@ A warning for 금융소득 종합과세 (2,000만 원 threshold). It does not co
 | 노란우산 limit (2025~): ≤40M 6M / ≤100M 4M / above 2M (2023–2024: 5M / 3M / 2M) | 조세특례제한법 §86의3 — 확인 필요: some sources give four tiers (≤40M 6M, ≤60M 5M, ≤100M 4M, above 2M) |
 | 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
 | 고향사랑기부금: cap 5M → 20M from 2025; up to 100,000 credited 100/110; above it 15%; 2026~ 100,000–200,000 at 40% | 조세특례제한법 §58. The MOIS page (https://mois.go.kr/frt/sub/a06/b06/hometownLovedonation/screen.do) confirms the 20M cap from 2025-01-01, "full credit up to 100,000", 44% for 100,000–200,000 and 16.5% above 200,000. Those rates include local income tax, so national tax is 40% / 15%. That the 40% tier starts with 2026 donations comes from news on the 2025 tax reform — 확인 필요. Disaster-area local governments (33%) are not modelled |
+| 노무제공자 본인 부담 고용·산재보험료의 사업소득 필요경비 산입 (BOOK에서 `laborInsuranceYear`를 경비로) | 근거 조문 미확인 (소득세법 §27 필요경비 계산 일반 원칙으로 추정) — 확인 필요. RATE does not add it, because the expense rate already stands for all expenses |
 | Progressive rates (2023~), 연금계좌 credit (6M / 9M, 15% / 12%, 45M), 기장세액공제 20% capped at 1M, 표준세액공제 70,000, 전자신고 20,000, 청년창업 reduction 5 years | 소득세법, 조세특례제한법 — general rules, not checked against a notice |
 
 - Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year. `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well.

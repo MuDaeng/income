@@ -62,13 +62,20 @@ export interface TaxReserveSettingInput {
   previousYearTax: string | null;
   hometownDonation: string;
   excludeNoBookkeepingPenalty: boolean;
+  /** 노무제공자 고용·산재보험 본인 부담분 반영 (계약별 월 보험료) */
+  laborInsurance: boolean;
 }
 
-/** 계약 하나: start~end('YYYY-MM', 둘 다 포함, end null = 종료 미정) 동안 매달 monthlyAmount(공급가액) */
+/**
+ * 계약 하나: start~end('YYYY-MM', 둘 다 포함, end null = 종료 미정) 동안 매달 monthlyAmount(공급가액).
+ * employmentInsurance·industrialAccidentInsurance는 그 계약에서 떼는 노무제공자 본인 부담 월 보험료
+ */
 export interface ContractInput {
   start: string;
   end: string | null;
   monthlyAmount: string;
+  employmentInsurance: string;
+  industrialAccidentInsurance: string;
 }
 
 export interface MonthlyExpenseInput {
@@ -88,6 +95,7 @@ export interface TaxReservePeriod {
   end: string;
   months: number;
   monthlyAmount: string;
+  monthlyLaborInsurance: string;
   monthlyDeposit: string;
   monthlyReserve: string;
   monthlyVat: string;
@@ -111,6 +119,7 @@ export interface TaxReserveResult {
   incomeAmount: string;
   pensionYear: string;
   healthYear: string;
+  laborInsuranceYear: string;
   basicDeduction: string;
   pensionDeduction: string;
   yellowUmbrellaLimit: string;
@@ -171,13 +180,24 @@ export const clipToYear = (
 
 /**
  * 계약만으로 정해지는 year의 수입 (계산 1단계): year 안으로 자른 구간(시작 월 순), 개월 수 합계,
- * revenue = Σ(월 계약금 × 구간 개월 수). 겹치는 계약이 없으면 null. 설정이 필요 없다
+ * revenue = Σ(월 계약금 × 구간 개월 수). 겹치는 계약이 없으면 null. 설정이 필요 없다.
+ * 구간의 monthlyLaborInsurance는 그 계약의 고용 + 산재 월 보험료 (수입에는 영향 없음, 설정 laborInsurance가 켜졌을 때만 계산에 쓴다)
  */
 export const contractRevenueOf = (year: number, contracts: ContractInput[]) => {
   const periods = contracts
     .flatMap((contract) => {
       const period = clipToYear(year, contract.start, contract.end);
-      return period ? [{ ...period, monthlyAmount: toKrw(contract.monthlyAmount) }] : [];
+      return period
+        ? [
+            {
+              ...period,
+              monthlyAmount: toKrw(contract.monthlyAmount),
+              monthlyLaborInsurance: toKrw(
+                new Decimal(contract.employmentInsurance).plus(contract.industrialAccidentInsurance),
+              ),
+            },
+          ]
+        : [];
     })
     .sort((a, b) => a.start.localeCompare(b.start));
   if (periods.length === 0) {
@@ -266,6 +286,16 @@ export const calculateTaxReserve = (
   const monthlyExpenses = toKrw(sumDecimals(expensesByKind.map((e) => e.amount)));
   const pensionYear = yearlyOf(expensesByKind, MonthlyExpenseKind.NATIONAL_PENSION);
   const healthYear = yearlyOf(expensesByKind, MonthlyExpenseKind.HEALTH_INSURANCE);
+  // 노무제공자 고용·산재보험 본인 부담분 (옵션이 꺼져 있으면 0): 구간 월 보험료 × 구간 개월 수
+  const monthlyLaborInsuranceOf = (period: { monthlyLaborInsurance: string }): string =>
+    setting.laborInsurance ? period.monthlyLaborInsurance : '0';
+  const laborInsuranceYear = toKrw(
+    sumDecimals(
+      clipped.map((period) =>
+        toKrw(new Decimal(monthlyLaborInsuranceOf(period)).times(period.months)),
+      ),
+    ),
+  );
 
   // 3. 소득금액
   const occupation = tables.occupations[setting.occupation];
@@ -288,7 +318,10 @@ export const calculateTaxReserve = (
   if (setting.expenseMode === ExpenseMode.BOOK) {
     expenseMethod = ExpenseMethod.BOOK;
     reason = ExpenseMethodReason.BOOK;
-    incomeAmount = revenue.minus(setting.bookExpenses).minus(healthYear);
+    incomeAmount = revenue
+      .minus(setting.bookExpenses)
+      .minus(healthYear)
+      .minus(laborInsuranceYear);
   } else {
     const belowBookkeeping = revenue.lt(industryRate.bookkeepingThreshold);
     if (isNewBusiness) {
@@ -443,22 +476,28 @@ export const calculateTaxReserve = (
   // 11. 계약 구간별 월 현금흐름
   const periods: TaxReservePeriod[] = clipped.map((period) => {
     const monthlyAmount = new Decimal(period.monthlyAmount);
+    const monthlyLaborInsurance = monthlyLaborInsuranceOf(period);
     const monthlyReserve = revenue.isZero()
       ? new Decimal(0)
       : monthlyAmount.times(reserveTotal).div(revenue).ceil();
-    const monthlyDeposit = toKrw(
-      freelancer
-        ? monthlyAmount.times(
-            new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
-          )
-        : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
-    );
+    const monthlyDeposit = new Decimal(
+      toKrw(
+        freelancer
+          ? monthlyAmount.times(
+              new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
+            )
+          : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
+      ),
+    )
+      .minus(monthlyLaborInsurance)
+      .toFixed(0);
     const monthlyVat = freelancer ? '0' : toKrw(monthlyAmount.times(rule.vatRate));
     return {
       start: period.start,
       end: period.end,
       months: period.months,
       monthlyAmount: period.monthlyAmount,
+      monthlyLaborInsurance,
       monthlyDeposit,
       monthlyReserve: monthlyReserve.toFixed(0),
       monthlyVat,
@@ -486,6 +525,7 @@ export const calculateTaxReserve = (
     incomeAmount: incomeAmount.toFixed(0),
     pensionYear,
     healthYear,
+    laborInsuranceYear,
     basicDeduction,
     pensionDeduction: pensionYear,
     yellowUmbrellaLimit: toKrw(yellowUmbrellaLimit),

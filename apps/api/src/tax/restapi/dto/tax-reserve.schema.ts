@@ -51,6 +51,10 @@ export const contractSchema = z
     start: yearMonth,
     end: yearMonth.nullable().default(null),
     monthlyAmount: wonAmount,
+    /** 노무제공자 본인 부담 고용보험료 (월, 원) */
+    employmentInsurance: wonAmount.default('0'),
+    /** 노무제공자 본인 부담 산재보험료 (월, 원) */
+    industrialAccidentInsurance: wonAmount.default('0'),
   })
   // 형식이 틀린 값은 필드 검증이 잡으므로 건너뛴다
   .refine(
@@ -122,6 +126,7 @@ const updateTaxReserveFields = z.object({
   previousYearTax: wonAmount.nullable().default(null),
   hometownDonation: wonAmount.default('0'),
   excludeNoBookkeepingPenalty: z.boolean().default(false),
+  laborInsurance: z.boolean().default(false),
   contracts: contractsSchema,
   expenses: z.array(monthlyExpenseSchema).max(100).default([]),
 });

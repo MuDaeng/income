@@ -31,6 +31,14 @@ export class TaxReserveContract extends BaseTimeEntity {
     @Column(decimalColumn)
     monthlyAmount: string;
 
+    /** 노무제공자 본인 부담 고용보험료 (월, 원). 설정 laborInsurance가 켜졌을 때만 계산에 쓴다 */
+    @Column({...decimalColumn, default: 0})
+    employmentInsurance: string;
+
+    /** 노무제공자 본인 부담 산재보험료 (월, 원). 설정 laborInsurance가 켜졌을 때만 계산에 쓴다 */
+    @Column({...decimalColumn, default: 0})
+    industrialAccidentInsurance: string;
+
     /** 입력 순서 (요청 배열 순서, 0부터) */
     @Column({type: 'int'})
     sortOrder: number;

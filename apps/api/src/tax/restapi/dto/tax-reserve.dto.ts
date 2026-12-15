@@ -72,6 +72,9 @@ export class TaxReserveSettingDto {
 
   @ApiProperty({ description: 'true면 무기장가산세를 0으로 (소규모사업자 등으로 가산세가 없다고 판단할 때)' })
   excludeNoBookkeepingPenalty: boolean;
+
+  @ApiProperty({ description: 'true면 특수고용(노무제공자) 고용·산재보험 본인 부담분을 계약별로 월 입금액에서 빼고, BOOK이면 필요경비에 넣는다' })
+  laborInsurance: boolean;
 }
 
 export class ContractDto {
@@ -83,6 +86,12 @@ export class ContractDto {
 
   @ApiProperty({ description: '월 계약금 (공급가액, 원)' })
   monthlyAmount: string;
+
+  @ApiProperty({ description: '노무제공자 본인 부담 고용보험료 (월, 원). 설정 laborInsurance가 켜졌을 때만 계산에 쓴다' })
+  employmentInsurance: string;
+
+  @ApiProperty({ description: '노무제공자 본인 부담 산재보험료 (월, 원). 설정 laborInsurance가 켜졌을 때만 계산에 쓴다' })
+  industrialAccidentInsurance: string;
 }
 
 export class TaxReservePeriodDto {
@@ -98,7 +107,10 @@ export class TaxReservePeriodDto {
   @ApiProperty({ description: '월 계약금 (공급가액)' })
   monthlyAmount: string;
 
-  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1)' })
+  @ApiProperty({ description: '월 고용·산재보험료 = 계약의 employmentInsurance + industrialAccidentInsurance (설정 laborInsurance false면 0)' })
+  monthlyLaborInsurance: string;
+
+  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1) − monthlyLaborInsurance' })
   monthlyDeposit: string;
 
   @ApiProperty({ description: '월 적립액 = ceil(monthlyAmount × reserveTotal / revenue)' })
@@ -178,6 +190,9 @@ export class TaxReserveResultDto {
 
   @ApiProperty({ description: '건강보험 연액 = HEALTH_INSURANCE 월 합계 × 12 (BOOK 경비에 포함)' })
   healthYear: string;
+
+  @ApiProperty({ description: '고용·산재보험 연액 = Σ(구간 monthlyLaborInsurance × 구간 개월 수). 설정 laborInsurance false면 0. BOOK 경비에 포함' })
+  laborInsuranceYear: string;
 
   @ApiProperty({ description: '기본공제 = 150만 원 × dependents' })
   basicDeduction: string;

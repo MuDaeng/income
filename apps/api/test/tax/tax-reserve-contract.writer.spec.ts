@@ -4,6 +4,9 @@ import { In, IsNull } from 'typeorm';
 import { TaxReserveContract } from '@app/common';
 import { TaxReserveContractWriter } from '../../src/tax/tax-reserve-contract.writer.js';
 
+/** 고용·산재보험료 없는 계약 */
+const NO_INSURANCE = { employmentInsurance: '0', industrialAccidentInsurance: '0' };
+
 describe('TaxReserveContractWriter', () => {
   const contractRepository = {
     find: vi.fn(),
@@ -73,14 +76,14 @@ describe('TaxReserveContractWriter', () => {
       const writer = await build();
 
       await writer.replaceYear(1, 2026, [
-        { start: '2026-07', end: null, monthlyAmount: '4500000' },
-        { start: '2026-01', end: '2026-06', monthlyAmount: '3700000' },
+        { start: '2026-07', end: null, monthlyAmount: '4500000', ...NO_INSURANCE },
+        { start: '2026-01', end: '2026-06', monthlyAmount: '3700000', ...NO_INSURANCE },
       ]);
 
       expect(contractRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2026 });
       expect(contractRepository.insert).toHaveBeenCalledWith([
-        { userId: 1, year: 2026, start: '2026-07', end: null, monthlyAmount: '4500000', sortOrder: 0 },
-        { userId: 1, year: 2026, start: '2026-01', end: '2026-06', monthlyAmount: '3700000', sortOrder: 1 },
+        { userId: 1, year: 2026, start: '2026-07', end: null, monthlyAmount: '4500000', ...NO_INSURANCE, sortOrder: 0 },
+        { userId: 1, year: 2026, start: '2026-01', end: '2026-06', monthlyAmount: '3700000', ...NO_INSURANCE, sortOrder: 1 },
       ]);
     });
   });

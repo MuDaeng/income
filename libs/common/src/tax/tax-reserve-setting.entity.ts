@@ -89,6 +89,13 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @Column({default: false})
     excludeNoBookkeepingPenalty: boolean;
 
+    /**
+     * 특수고용(노무제공자) 고용·산재보험 본인 부담분 반영 여부. true면 계약별 보험료를 월 입금액에서 빼고,
+     * BOOK이면 필요경비에 넣는다
+     */
+    @Column({default: false})
+    laborInsurance: boolean;
+
     /** 전년도 종합소득세 결정세액 (중간예납 추정). null = 없음 */
     @Column({...decimalColumn, nullable: true})
     previousYearTax: string | null;

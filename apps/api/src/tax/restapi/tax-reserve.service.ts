@@ -194,12 +194,15 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   previousYearTax: wonOrNull(entity.previousYearTax),
   hometownDonation: toKrw(entity.hometownDonation),
   excludeNoBookkeepingPenalty: entity.excludeNoBookkeepingPenalty,
+  laborInsurance: entity.laborInsurance,
 });
 
 const toContractDto = (entity: TaxReserveContract): ContractDto => ({
   start: entity.start,
   end: entity.end,
   monthlyAmount: toKrw(entity.monthlyAmount),
+  employmentInsurance: toKrw(entity.employmentInsurance),
+  industrialAccidentInsurance: toKrw(entity.industrialAccidentInsurance),
 });
 
 const toExpenseItemDto = (entity: MonthlyExpenseItem): ExpenseItemDto => ({

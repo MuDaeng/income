@@ -39,7 +39,16 @@ describe('updateTaxReserveSchema', () => {
       previousYearTax: null,
       hometownDonation: '0',
       excludeNoBookkeepingPenalty: false,
-      contracts: [{ start: '2025-01', end: null, monthlyAmount: '7000000' }],
+      laborInsurance: false,
+      contracts: [
+        {
+          start: '2025-01',
+          end: null,
+          monthlyAmount: '7000000',
+          employmentInsurance: '0',
+          industrialAccidentInsurance: '0',
+        },
+      ],
       expenses: [],
     });
   });
@@ -142,11 +151,43 @@ describe('updateTaxReserveSchema', () => {
         { start: '2025-01', end: '2025-12', monthlyAmount: '1' },
       ]),
     );
-    expect(parsed.contracts[0]).toEqual({ start: '2025-01', end: '2025-12', monthlyAmount: '1' });
+    expect(parsed.contracts[0]).toMatchObject({ start: '2025-01', end: '2025-12', monthlyAmount: '1' });
     expect(
       updateTaxReserveSchema.safeParse(withContracts([{ start: '2025-12', end: null, monthlyAmount: '1' }]))
         .success,
     ).toBe(true);
+  });
+
+  it('특수고용 고용·산재보험: 설정 laborInsurance와 계약별 월 보험료를 받는다', () => {
+    const parsed = updateTaxReserveSchema.parse({
+      ...withContracts([
+        { start: '2025-01', monthlyAmount: '7000000', employmentInsurance: '56000', industrialAccidentInsurance: '0' },
+      ]),
+      laborInsurance: true,
+    });
+    expect(parsed.laborInsurance).toBe(true);
+    expect(parsed.contracts[0]).toMatchObject({ employmentInsurance: '56000', industrialAccidentInsurance: '0' });
+  });
+
+  it.each([
+    ['고용보험료 음수', 'employmentInsurance', '-1'],
+    ['고용보험료 소수', 'employmentInsurance', '1.5'],
+    ['산재보험료 음수', 'industrialAccidentInsurance', '-1'],
+    ['산재보험료 소수', 'industrialAccidentInsurance', '0.1'],
+    ['산재보험료 숫자 아님', 'industrialAccidentInsurance', 'abc'],
+  ])('%s는 그 계약 필드에 오류', (_, field, value) => {
+    const result = updateTaxReserveSchema.safeParse(
+      withContracts([
+        { start: '2025-01', end: '2025-06', monthlyAmount: '1' },
+        { start: '2025-07', monthlyAmount: '1', [field]: value },
+      ]),
+    );
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['contracts', 1, field]]);
+  });
+
+  it('laborInsurance가 boolean이 아니면 거절한다', () => {
+    expect(updateTaxReserveSchema.safeParse({ ...minimal, laborInsurance: 'yes' }).success).toBe(false);
   });
 
   it('감면율 0·50·75·100은 받는다', () => {
