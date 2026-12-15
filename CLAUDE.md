@@ -139,6 +139,7 @@ Cycles between providers, modules or files are not allowed, because they hide th
 
 - Entities that need `createdAt`/`updatedAt` extend `BaseTimeEntity` (`libs/common/src/base/base-time.entity.ts`, abstract, no `@Entity`).
 - Column/property names are unprefixed (`id`, not `userId`; `name`, not `userName`): the entity/table already gives the context.
+- User data tables use a natural composite PK starting with `userId` (e.g. `ExpenseTransaction` `(userId, occurredAt, sequence)`), not an auto-increment `id`, so the PK serves the per-user queries and the DB rejects duplicates. A position within a group is `sequence`, numbered from 1. Auto-increment `id` is only for `User` and for history/session tables without a natural key (`Token`, `BatchHistory`).
 - A relation's `@JoinColumn` follows the same rule. Only when that name would collide with a different property of the entity (e.g. the entity has its own `id` and also references `User`), name it `<table name> + <property name>` in camelCase, e.g. `@JoinColumn({ name: 'userId' })`.
 - Prices, quantities and money amounts use `@Column(decimalColumn)` (`DECIMAL(20, 6)`, no transformer) with TS type `string`; mysql2 returns DECIMAL as a string like `'123.450000'`, and converting to `number` loses precision.
   - Do all arithmetic with decimal.js (`import { Decimal } from 'decimal.js'`; the default import doesn't type-check under NodeNext). Accept inputs as `Decimal.Value`.

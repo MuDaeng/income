@@ -3,11 +3,11 @@ import { MonthlyExpenseKind } from '@app/common';
 
 /** 지출 거래 응답 DTO. 금액은 원 단위 정수 decimal 문자열 (지출 양수, 환불 음수) */
 export class ExpenseTransactionDto {
-  @ApiProperty()
-  id: number;
-
   @ApiProperty({ description: 'KST 거래 일시 YYYY-MM-DDTHH:mm:ss' })
   occurredAt: string;
+
+  @ApiProperty({ description: '같은 거래 일시 안의 순번 (1부터). occurredAt과 함께 거래를 가리킨다' })
+  sequence: number;
 
   @ApiProperty({ description: '대분류' })
   category: string;

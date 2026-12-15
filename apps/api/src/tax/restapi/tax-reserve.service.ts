@@ -94,10 +94,10 @@ export class TaxReserveService {
         expenses.map((expense, index) => ({
           userId: authUser.id,
           year,
+          sequence: index + 1,
           name: expense.name,
           kind: expense.kind,
           monthlyAmount: expense.monthlyAmount,
-          sortOrder: index,
         })),
       );
     }
@@ -113,13 +113,13 @@ export class TaxReserveService {
     const contracts = (
       await this.contractRepository.find({
         where: { userId, year },
-        order: { start: 'ASC', id: 'ASC' },
+        order: { start: 'ASC' },
       })
     ).map(toContractDto);
     const expenses = (
       await this.expenseRepository.find({
         where: { userId, year },
-        order: { sortOrder: 'ASC', id: 'ASC' },
+        order: { sequence: 'ASC' },
       })
     ).map(toExpenseItemDto);
     const setting = entity ? toSettingDto(entity) : null;
@@ -209,5 +209,5 @@ const toExpenseItemDto = (entity: MonthlyExpenseItem): ExpenseItemDto => ({
   name: entity.name,
   kind: entity.kind,
   monthlyAmount: toKrw(entity.monthlyAmount),
-  sortOrder: entity.sortOrder,
+  sortOrder: entity.sequence - 1,
 });

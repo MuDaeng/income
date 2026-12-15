@@ -14,11 +14,14 @@ const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 
 const year = z.coerce.number().int().min(1900).max(2999);
 
+/** KST 거래 일시 'YYYY-MM-DDTHH:mm:ss' */
+const occurredAt = z.iso
+  .datetime({ local: true, precision: 0 })
+  .regex(LOCAL_DATE_TIME, 'YYYY-MM-DDTHH:mm:ss 형식이어야 합니다.');
+
 export const expenseTransactionInputSchema = z.object({
   /** KST 거래 일시 'YYYY-MM-DDTHH:mm:ss' */
-  occurredAt: z.iso
-    .datetime({ local: true, precision: 0 })
-    .regex(LOCAL_DATE_TIME, 'YYYY-MM-DDTHH:mm:ss 형식이어야 합니다.'),
+  occurredAt,
   /** 대분류 */
   category: z.string().trim().min(1).max(50),
   /** 소분류. 빈 문자열·null = 없음 (null로 저장) */
@@ -81,14 +84,18 @@ export const expenseTransactionListQuerySchema = z.object({
 /** GET /expense-transactions/summary 쿼리 */
 export const expenseSummaryQuerySchema = z.object({ year });
 
-/** PATCH·DELETE /expense-transactions/:id 경로 */
-export const expenseTransactionIdParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
+/** PATCH /expense-transactions 본문: 거래 키(occurredAt, sequence)와 새 종류 */
+export const updateExpenseTransactionSchema = z.object({
+  occurredAt,
+  /** 같은 거래 일시 안의 순번 */
+  sequence: z.number().int().positive(),
+  kind: z.enum(MonthlyExpenseKind),
 });
 
-/** PATCH /expense-transactions/:id 본문 */
-export const updateExpenseTransactionSchema = z.object({
-  kind: z.enum(MonthlyExpenseKind),
+/** DELETE /expense-transactions 쿼리: 거래 키. sequence는 쿼리 문자열이라 숫자로 변환 */
+export const deleteExpenseTransactionSchema = z.object({
+  occurredAt,
+  sequence: z.coerce.number().int().positive(),
 });
 
 export type ExpenseTransactionInput = z.infer<
@@ -101,9 +108,9 @@ export type ExpenseTransactionListQuery = z.infer<
   typeof expenseTransactionListQuerySchema
 >;
 export type ExpenseSummaryQuery = z.infer<typeof expenseSummaryQuerySchema>;
-export type ExpenseTransactionIdParam = z.infer<
-  typeof expenseTransactionIdParamSchema
->;
 export type UpdateExpenseTransactionRequest = z.infer<
   typeof updateExpenseTransactionSchema
+>;
+export type DeleteExpenseTransactionRequest = z.infer<
+  typeof deleteExpenseTransactionSchema
 >;

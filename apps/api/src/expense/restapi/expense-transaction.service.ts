@@ -19,8 +19,9 @@ import type {
   ImportExpenseTransactionsResponse,
 } from './dto/expense-transaction.dto.js';
 import type {
+  DeleteExpenseTransactionRequest,
   ExpenseSummaryQuery,
-  ExpenseTransactionIdParam,
+  ExpenseTransactionInput,
   ExpenseTransactionListQuery,
   ImportExpenseTransactionsRequest,
   UpdateExpenseTransactionRequest,
@@ -48,9 +49,10 @@ export class ExpenseTransactionService {
     });
     await insertInChunks(
       this.transactionRepository,
-      input.transactions.map((transaction) => ({
+      withSequence(input.transactions).map((transaction) => ({
         userId: authUser.id,
         occurredAt: parseKstDateTime(transaction.occurredAt),
+        sequence: transaction.sequence,
         category: transaction.category,
         subcategory: transaction.subcategory,
         content: transaction.content,
@@ -66,7 +68,7 @@ export class ExpenseTransactionService {
     };
   }
 
-  /** year(와 month)의 거래 목록, kind가 있으면 그 종류만. 거래 일시 내림차순 */
+  /** year(와 month)의 거래 목록, kind가 있으면 그 종류만. 거래 일시·순번 내림차순 */
   async list(
     authUser: AuthUser,
     query: ExpenseTransactionListQuery,
@@ -77,7 +79,7 @@ export class ExpenseTransactionService {
         occurredAt: periodRange(query.year, query.month),
         ...(query.kind ? { kind: query.kind } : {}),
       },
-      order: { occurredAt: 'DESC', id: 'DESC' },
+      order: { occurredAt: 'DESC', sequence: 'DESC' },
     });
     return rows.map(toDto);
   }
@@ -85,10 +87,9 @@ export class ExpenseTransactionService {
   /** 본인 거래의 종류를 바꾼다. 없거나 남의 거래면 404 */
   async updateKind(
     authUser: AuthUser,
-    param: ExpenseTransactionIdParam,
     input: UpdateExpenseTransactionRequest,
   ): Promise<ExpenseTransactionDto> {
-    const where = { id: param.id, userId: authUser.id };
+    const where = transactionKey(authUser, input);
     const row = await this.transactionRepository.findOneBy(where);
     if (!row) {
       throw new NotFoundException('지출 거래를 찾을 수 없습니다.');
@@ -101,12 +102,11 @@ export class ExpenseTransactionService {
   /** 본인 거래 한 건을 지운다. 없거나 남의 거래면 404 */
   async remove(
     authUser: AuthUser,
-    param: ExpenseTransactionIdParam,
+    input: DeleteExpenseTransactionRequest,
   ): Promise<void> {
-    const deleted = await this.transactionRepository.delete({
-      id: param.id,
-      userId: authUser.id,
-    });
+    const deleted = await this.transactionRepository.delete(
+      transactionKey(authUser, input),
+    );
     if (!deleted.affected) {
       throw new NotFoundException('지출 거래를 찾을 수 없습니다.');
     }
@@ -138,6 +138,31 @@ export class ExpenseTransactionService {
   }
 }
 
+/**
+ * 같은 occurredAt끼리 배열 순서대로 1부터 sequence를 매긴다. 등록은 기간을 통째로 지우고 넣어서 DB의 기존 순번은 보지 않는다.
+ * 나눠 넣기 전에 전체 배열로 불러야 순번이 이어진다
+ */
+const withSequence = (
+  transactions: ExpenseTransactionInput[],
+): (ExpenseTransactionInput & { sequence: number })[] => {
+  const lastSequences = new Map<string, number>();
+  return transactions.map((transaction) => {
+    const sequence = (lastSequences.get(transaction.occurredAt) ?? 0) + 1;
+    lastSequences.set(transaction.occurredAt, sequence);
+    return { ...transaction, sequence };
+  });
+};
+
+/** 본인 거래 한 건의 PK 조건 */
+const transactionKey = (
+  authUser: AuthUser,
+  key: { occurredAt: string; sequence: number },
+) => ({
+  userId: authUser.id,
+  occurredAt: parseKstDateTime(key.occurredAt),
+  sequence: key.sequence,
+});
+
 /** KST 날짜 from~to(양 끝 포함, 'YYYY-MM-DD')의 occurredAt 조건 */
 const kstDayRange = (from: string, to: string): FindOperator<Date> =>
   Between(
@@ -155,8 +180,8 @@ const periodRange = (year: number, month?: number): FindOperator<Date> => {
 };
 
 const toDto = (row: ExpenseTransaction): ExpenseTransactionDto => ({
-  id: row.id,
   occurredAt: formatKstDateTime(row.occurredAt),
+  sequence: row.sequence,
   category: row.category,
   subcategory: row.subcategory,
   content: row.content,

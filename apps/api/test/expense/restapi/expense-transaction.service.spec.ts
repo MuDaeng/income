@@ -17,15 +17,21 @@ vi.mock('typeorm-transactional', () => ({
 const ME = { id: 1, rules: [] };
 const OTHER_USER = { id: 2, rules: [] };
 
+/** 종류 변경·삭제 테스트에서 두 거래가 함께 쓰는 일시 */
+const AT = '2025-01-15T10:00:00';
+
 type Row = Omit<ExpenseTransaction, 'user' | 'createdAt' | 'updatedAt'>;
 type Where = Partial<Record<keyof Row, unknown>>;
 
-/** where 값 하나가 맞는지: Between(occurredAt)과 같은 값만 다룬다 */
+/** where 값 하나가 맞는지: Between(occurredAt), 같은 일시, 같은 값만 다룬다 */
 const matchesValue = (actual: unknown, expected: unknown): boolean => {
   if (expected instanceof FindOperator) {
     const [low, high] = expected.value as unknown as [Date, Date];
     const time = (actual as Date).getTime();
     return expected.type === 'between' && low.getTime() <= time && time <= high.getTime();
+  }
+  if (expected instanceof Date) {
+    return (actual as Date).getTime() === expected.getTime();
   }
   return actual === expected;
 };
@@ -33,17 +39,20 @@ const matchesValue = (actual: unknown, expected: unknown): boolean => {
 /** 테스트용 메모리 저장소 (서비스가 쓰는 Repository 메서드만). DB처럼 DECIMAL은 소수 6자리 문자열로 돌려준다 */
 const memoryRepository = () => {
   let rows: Row[] = [];
-  let nextId = 1;
   const matches = (row: Row, where: Where) =>
     Object.entries(where).every(([key, value]) => matchesValue(row[key as keyof Row], value));
   return {
     get rows() {
       return rows;
     },
-    insert: vi.fn(async (inserted: Omit<Row, 'id'>[]) => {
-      rows.push(
-        ...inserted.map((row) => ({ ...row, id: nextId++, amount: `${row.amount}.000000` })),
-      );
+    insert: vi.fn(async (inserted: Row[]) => {
+      for (const row of inserted) {
+        const { userId, occurredAt, sequence } = row;
+        if (rows.some((saved) => matches(saved, { userId, occurredAt, sequence }))) {
+          throw new Error('Duplicate entry for key PRIMARY');
+        }
+        rows.push({ ...row, amount: `${row.amount}.000000` });
+      }
     }),
     delete: vi.fn(async (where: Where) => {
       const before = rows.length;
@@ -51,11 +60,11 @@ const memoryRepository = () => {
       return { affected: before - rows.length, raw: {} };
     }),
     find: vi.fn(
-      async ({ where, order }: { where: Where; order?: { occurredAt: 'DESC'; id: 'DESC' } }) => {
+      async ({ where, order }: { where: Where; order?: { occurredAt: 'DESC'; sequence: 'DESC' } }) => {
         const found = rows.filter((row) => matches(row, where)).map((row) => ({ ...row }));
         return order
           ? found.sort(
-              (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id,
+              (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.sequence - a.sequence,
             )
           : found;
       },
@@ -161,7 +170,31 @@ describe('ExpenseTransactionService', () => {
       expect(repository.rows.map((row) => row.userId).sort((a, b) => a - b)).toEqual([1, 2]);
     });
 
-    it('1,000건씩 나눠 넣는다', async () => {
+    it('같은 일시끼리 요청 순서대로 1부터 순번을 매긴다 (다른 일시가 섞여 있어도)', async () => {
+      await service.importTransactions(ME, {
+        from: '2025-01-01',
+        to: '2025-01-31',
+        transactions: [
+          tx('2025-01-15T10:00:00', { content: 'A1' }),
+          tx('2025-01-16T10:00:00', { content: 'B1' }),
+          tx('2025-01-15T10:00:00', { content: 'A2' }),
+          tx('2025-01-15T10:00:01', { content: 'C1' }),
+          tx('2025-01-16T10:00:00', { content: 'B2' }),
+          tx('2025-01-15T10:00:00', { content: 'A3' }),
+        ],
+      });
+
+      expect(repository.rows.map(({ content, sequence }) => [content, sequence])).toEqual([
+        ['A1', 1],
+        ['B1', 1],
+        ['A2', 2],
+        ['C1', 1],
+        ['B2', 2],
+        ['A3', 3],
+      ]);
+    });
+
+    it('1,000건씩 나눠 넣어도 같은 일시의 순번이 이어진다', async () => {
       await service.importTransactions(ME, {
         from: '2025-01-01',
         to: '2025-12-31',
@@ -169,6 +202,9 @@ describe('ExpenseTransactionService', () => {
       });
 
       expect(repository.insert.mock.calls.map(([rows]) => rows.length)).toEqual([1000, 1000, 500]);
+      expect(repository.rows.map((row) => row.sequence)).toEqual(
+        Array.from({ length: 2_500 }, (_, index) => index + 1),
+      );
     });
   });
 
@@ -196,8 +232,8 @@ describe('ExpenseTransactionService', () => {
 
       expect(list.map((item) => item.content)).toEqual(['2월', '월세', '새해']);
       expect(list[0]).toEqual({
-        id: 4,
         occurredAt: '2025-02-01T00:00:00',
+        sequence: 1,
         category: '식비',
         subcategory: '카페',
         content: '2월',
@@ -205,6 +241,22 @@ describe('ExpenseTransactionService', () => {
         paymentMethod: '신한카드',
         kind: MonthlyExpenseKind.LIVING,
       });
+    });
+
+    it('같은 일시는 순번 내림차순', async () => {
+      await service.importTransactions(ME, {
+        from: '2025-03-01',
+        to: '2025-03-31',
+        transactions: ['첫째', '둘째', '셋째'].map((content) => tx('2025-03-01T09:00:00', { content })),
+      });
+
+      const list = await service.list(ME, { year: 2025, month: 3 });
+
+      expect(list.map(({ content, sequence }) => [content, sequence])).toEqual([
+        ['셋째', 3],
+        ['둘째', 2],
+        ['첫째', 1],
+      ]);
     });
 
     it('month·kind로 거른다', async () => {
@@ -223,23 +275,40 @@ describe('ExpenseTransactionService', () => {
       await service.importTransactions(ME, {
         from: '2025-01-01',
         to: '2025-01-31',
-        transactions: [tx('2025-01-15T10:00:00')],
+        transactions: [tx(AT, { content: '첫째' }), tx(AT, { content: '둘째' })],
       });
     });
 
     it('내 거래의 종류를 바꾸고 바뀐 거래를 돌려준다', async () => {
-      const updated = await service.updateKind(ME, { id: 1 }, { kind: MonthlyExpenseKind.FIXED });
+      const updated = await service.updateKind(ME, {
+        occurredAt: AT,
+        sequence: 2,
+        kind: MonthlyExpenseKind.FIXED,
+      });
 
-      expect(updated).toMatchObject({ id: 1, kind: MonthlyExpenseKind.FIXED, amount: '4500' });
-      expect(repository.rows[0].kind).toBe(MonthlyExpenseKind.FIXED);
+      expect(updated).toMatchObject({
+        occurredAt: AT,
+        sequence: 2,
+        content: '둘째',
+        kind: MonthlyExpenseKind.FIXED,
+        amount: '4500',
+      });
+      expect(repository.rows.map((row) => row.kind)).toEqual([
+        MonthlyExpenseKind.LIVING,
+        MonthlyExpenseKind.FIXED,
+      ]);
     });
 
     it('남의 거래나 없는 거래는 404, 바꾸지 않는다', async () => {
+      const kind = MonthlyExpenseKind.FIXED;
       await expect(
-        service.updateKind(OTHER_USER, { id: 1 }, { kind: MonthlyExpenseKind.FIXED }),
+        service.updateKind(OTHER_USER, { occurredAt: AT, sequence: 1, kind }),
+      ).rejects.toThrow(new NotFoundException('지출 거래를 찾을 수 없습니다.'));
+      await expect(
+        service.updateKind(ME, { occurredAt: AT, sequence: 3, kind }),
       ).rejects.toBeInstanceOf(NotFoundException);
       await expect(
-        service.updateKind(ME, { id: 99 }, { kind: MonthlyExpenseKind.FIXED }),
+        service.updateKind(ME, { occurredAt: '2025-01-15T10:00:01', sequence: 1, kind }),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(repository.update).not.toHaveBeenCalled();
       expect(repository.rows[0].kind).toBe(MonthlyExpenseKind.LIVING);
@@ -251,28 +320,32 @@ describe('ExpenseTransactionService', () => {
       await service.importTransactions(ME, {
         from: '2025-01-01',
         to: '2025-01-31',
-        transactions: [tx('2025-01-15T10:00:00', { content: '예금' }), tx('2025-01-16T10:00:00')],
+        transactions: [tx(AT, { content: '예금' }), tx(AT, { content: '커피' })],
       });
     });
 
     it('내 거래 한 건만 지운다', async () => {
-      await expect(service.remove(ME, { id: 1 })).resolves.toBeUndefined();
+      await expect(service.remove(ME, { occurredAt: AT, sequence: 1 })).resolves.toBeUndefined();
 
-      expect(repository.rows.map((row) => row.id)).toEqual([2]);
+      expect(repository.rows.map(({ content, sequence }) => [content, sequence])).toEqual([['커피', 2]]);
     });
 
     it('남의 거래나 없는 거래는 404, 지우지 않는다', async () => {
-      await expect(service.remove(OTHER_USER, { id: 1 })).rejects.toBeInstanceOf(NotFoundException);
-      await expect(service.remove(ME, { id: 99 })).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        service.remove(OTHER_USER, { occurredAt: AT, sequence: 1 }),
+      ).rejects.toThrow(new NotFoundException('지출 거래를 찾을 수 없습니다.'));
+      await expect(
+        service.remove(ME, { occurredAt: AT, sequence: 3 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
       expect(repository.rows).toHaveLength(2);
     });
 
     it('지운 거래도 같은 기간을 다시 import하면 다시 들어온다', async () => {
-      await service.remove(ME, { id: 1 });
+      await service.remove(ME, { occurredAt: AT, sequence: 1 });
       await service.importTransactions(ME, {
         from: '2025-01-01',
         to: '2025-01-31',
-        transactions: [tx('2025-01-15T10:00:00', { content: '예금' }), tx('2025-01-16T10:00:00')],
+        transactions: [tx(AT, { content: '예금' }), tx(AT, { content: '커피' })],
       });
 
       expect(repository.rows.map((row) => row.content)).toContain('예금');

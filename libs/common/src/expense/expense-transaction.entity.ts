@@ -1,4 +1,4 @@
-import {Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn} from "typeorm";
+import {Column, Entity, JoinColumn, ManyToOne, PrimaryColumn} from "typeorm";
 import {BaseTimeEntity} from "../base/base-time.entity.js";
 import {decimalColumn} from "../base/decimal-column.js";
 import {MonthlyExpenseKind} from "../tax/monthly-expense-kind.enum.js";
@@ -10,17 +10,17 @@ import {ExpenseSource} from "./expense-source.enum.js";
  * POST /expense-transactions/import가 사용자의 기간 거래를 지우고 다시 넣는다
  */
 @Entity()
-@Index(['userId', 'occurredAt'])
 export class ExpenseTransaction extends BaseTimeEntity {
-    @PrimaryGeneratedColumn()
-    id: number;
-
-    @Column()
+    @PrimaryColumn()
     userId: number;
 
     /** 거래 일시. KST 벽시계 시각이 DATETIME에 그대로 들어간다 (DatabaseModule timezone +09:00) */
-    @Column({type: 'datetime'})
+    @PrimaryColumn({type: 'datetime'})
     occurredAt: Date;
+
+    /** 같은 일시 안의 순번 (등록 요청 배열 순서, 1부터) */
+    @PrimaryColumn()
+    sequence: number;
 
     /** 대분류 (예: 주거/통신) */
     @Column({length: 50})

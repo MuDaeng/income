@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  Param,
   Patch,
   Post,
   Query,
@@ -26,10 +25,10 @@ import {
   ImportExpenseTransactionsResponse,
 } from './dto/expense-transaction.dto.js';
 import {
+  type DeleteExpenseTransactionRequest,
+  deleteExpenseTransactionSchema,
   type ExpenseSummaryQuery,
   expenseSummaryQuerySchema,
-  type ExpenseTransactionIdParam,
-  expenseTransactionIdParamSchema,
   type ExpenseTransactionListQuery,
   expenseTransactionListQuerySchema,
   type ImportExpenseTransactionsRequest,
@@ -85,30 +84,28 @@ export class ExpenseTransactionController {
     return this.expenseTransactionService.summary(user, query);
   }
 
-  @Patch(':id')
-  @ApiOperation({ summary: '내 지출 거래의 종류 변경' })
+  @Patch()
+  @ApiOperation({ summary: '내 지출 거래의 종류 변경 (occurredAt·sequence로 지정)' })
   @ApiOkResponse({ type: ExpenseTransactionDto })
   updateKind(
     @CurrentUser() user: AuthUser,
-    @Param({ schema: expenseTransactionIdParamSchema })
-    param: ExpenseTransactionIdParam,
     @Body({ schema: updateExpenseTransactionSchema })
     body: UpdateExpenseTransactionRequest,
   ): Promise<ExpenseTransactionDto> {
-    return this.expenseTransactionService.updateKind(user, param, body);
+    return this.expenseTransactionService.updateKind(user, body);
   }
 
-  @Delete(':id')
+  @Delete()
   @HttpCode(204)
   @ApiOperation({
-    summary: '내 지출 거래 한 건 삭제 (같은 기간을 다시 import하면 다시 들어온다)',
+    summary: '내 지출 거래 한 건 삭제 (occurredAt·sequence로 지정, 같은 기간을 다시 import하면 다시 들어온다)',
   })
   @ApiNoContentResponse()
   remove(
     @CurrentUser() user: AuthUser,
-    @Param({ schema: expenseTransactionIdParamSchema })
-    param: ExpenseTransactionIdParam,
+    @Query({ schema: deleteExpenseTransactionSchema })
+    query: DeleteExpenseTransactionRequest,
   ): Promise<void> {
-    return this.expenseTransactionService.remove(user, param);
+    return this.expenseTransactionService.remove(user, query);
   }
 }

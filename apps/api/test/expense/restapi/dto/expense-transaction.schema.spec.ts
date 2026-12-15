@@ -1,8 +1,10 @@
 import { MonthlyExpenseKind } from '@app/common';
 import {
+  deleteExpenseTransactionSchema,
   expenseTransactionListQuerySchema,
   importExpenseTransactionsSchema,
   MAX_IMPORT_TRANSACTIONS,
+  updateExpenseTransactionSchema,
 } from '../../../../src/expense/restapi/dto/expense-transaction.schema.js';
 
 const transaction = {
@@ -104,4 +106,58 @@ describe('expenseTransactionListQuerySchema', () => {
       expect(expenseTransactionListQuerySchema.safeParse(query).success).toBe(false);
     },
   );
+});
+
+/** 거래 일시로 받지 않는 값 (등록과 같은 검사) */
+const INVALID_OCCURRED_AT = [
+  '2025-03-05',
+  '2025-03-05T12:30',
+  '2025-03-05 12:30:00',
+  '2025-03-05T12:30:00Z',
+  '2025-03-05T12:30:00.000',
+  '2025-02-30T12:30:00',
+  undefined,
+];
+
+describe('updateExpenseTransactionSchema', () => {
+  const update = { occurredAt: '2025-03-05T12:30:00', sequence: 2, kind: 'FIXED' };
+  const issuePaths = (value: object) =>
+    updateExpenseTransactionSchema.safeParse(value).error?.issues.map((issue) => issue.path[0]) ?? [];
+
+  it('거래 키와 종류를 받는다', () => {
+    expect(updateExpenseTransactionSchema.parse(update)).toEqual({
+      ...update,
+      kind: MonthlyExpenseKind.FIXED,
+    });
+  });
+
+  it.each(INVALID_OCCURRED_AT)('occurredAt %s는 거절한다', (occurredAt) => {
+    expect(new Set(issuePaths({ ...update, occurredAt }))).toEqual(new Set(['occurredAt']));
+  });
+
+  it.each([0, -1, 1.5, '1', undefined])('sequence %s는 거절한다', (sequence) => {
+    expect(issuePaths({ ...update, sequence })).toEqual(['sequence']);
+  });
+
+  it('모르는 종류는 거절한다', () => {
+    expect(issuePaths({ ...update, kind: 'FOOD' })).toEqual(['kind']);
+  });
+});
+
+describe('deleteExpenseTransactionSchema', () => {
+  const key = { occurredAt: '2025-03-05T12:30:00', sequence: '2' };
+  const issuePaths = (value: object) =>
+    deleteExpenseTransactionSchema.safeParse(value).error?.issues.map((issue) => issue.path[0]) ?? [];
+
+  it('쿼리 문자열 sequence를 숫자로 바꾼다', () => {
+    expect(deleteExpenseTransactionSchema.parse(key)).toEqual({ ...key, sequence: 2 });
+  });
+
+  it.each(INVALID_OCCURRED_AT)('occurredAt %s는 거절한다', (occurredAt) => {
+    expect(new Set(issuePaths({ ...key, occurredAt }))).toEqual(new Set(['occurredAt']));
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '', undefined])('sequence %s는 거절한다', (sequence) => {
+    expect(issuePaths({ ...key, sequence })).toEqual(['sequence']);
+  });
 });

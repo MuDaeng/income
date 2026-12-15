@@ -7,9 +7,10 @@ Code: `apps/api/src/expense/` (`ExpenseModule`).
 - `expense-summary.ts`: `summarizeMonths` and `fillItems`, pure functions.
 - `restapi/`: controller, service and DTOs.
 
-Entity `ExpenseTransaction` (`libs/common/src/expense/`, index `(userId, occurredAt)`, `User` FK `ON DELETE CASCADE`):
+Entity `ExpenseTransaction` (`libs/common/src/expense/`, PK `(userId, occurredAt, sequence)`, `User` FK `ON DELETE CASCADE`):
 
 - `occurredAt`: `DATETIME`, the KST wall-clock time. The API takes and returns `'YYYY-MM-DDTHH:mm:ss'` with no offset. `parseKstDateTime`/`formatKstDateTime` (`libs/common/src/base/kst-date-time.ts`) convert with an explicit `+09:00`, so the Node server's time zone does not matter; mysql2 then writes it with the `+09:00` connection time zone.
+- `sequence`: 1-based position among the user's transactions with the same `occurredAt`.
 - `category` (varchar 50), `subcategory` (varchar 50, null = none), `content` (varchar 200), `paymentMethod` (varchar 100).
 - `amount`: `decimalColumn`, whole won. Spending is positive, refunds are negative.
 - `kind`: `MonthlyExpenseKind` (shared with the tax reserve). `source`: `ExpenseSource` (`BANKSALAD` for now).
@@ -32,7 +33,7 @@ JWT, 200. Body (`restapi/dto/expense-transaction.schema.ts`):
 - `category` 1–50 characters; `subcategory` up to 50 or null (empty becomes null); `content` up to 200; `paymentMethod` up to 100. Strings are trimmed.
 - `kind` is a `MonthlyExpenseKind`.
 
-One `@Transactional()` method deletes the user's transactions from `from` 00:00:00 to `to` 23:59:59 KST and inserts the new ones, 1,000 rows per `insert` (`insertInChunks`). Uploading the same file again, or a file whose period overlaps, leaves no duplicates; transactions outside the period stay.
+One `@Transactional()` method deletes the user's transactions from `from` 00:00:00 to `to` 23:59:59 KST and inserts the new ones, 1,000 rows per `insert` (`insertInChunks`). `sequence` is numbered from 1 within each `occurredAt`, in request array order, over the whole list before it is chunked; the period was just emptied, so there is no existing maximum to read and no row to lock. Uploading the same file again, or a file whose period overlaps, leaves no duplicates; transactions outside the period stay.
 
 Response `{ deletedCount, insertedCount }` (numbers).
 
@@ -40,19 +41,19 @@ The cap keeps a request under the 1 MB JSON body limit (`main.ts`, and Nginx `cl
 
 ## `GET /expense-transactions?year=YYYY&month=M&kind=KIND`
 
-JWT. `year` is required (1900–2999); `month` (1–12, `03` accepted) and `kind` are optional. Returns `ExpenseTransactionDto[]`, newest first (`occurredAt` DESC, then `id` DESC):
+JWT. `year` is required (1900–2999); `month` (1–12, `03` accepted) and `kind` are optional. Returns `ExpenseTransactionDto[]`, newest first (`occurredAt` DESC, then `sequence` DESC):
 
-`{ id, occurredAt: 'YYYY-MM-DDTHH:mm:ss', category, subcategory: string | null, content, amount: string, paymentMethod, kind }`
+`{ occurredAt: 'YYYY-MM-DDTHH:mm:ss', sequence, category, subcategory: string | null, content, amount: string, paymentMethod, kind }`
 
-`amount` is a whole-won integer string (`'-3000'` for a refund).
+`amount` is a whole-won integer string (`'-3000'` for a refund). `occurredAt` + `sequence` identify a transaction in PATCH and DELETE. A new import of the period numbers them again, so reload the list after an import.
 
-## `PATCH /expense-transactions/:id`
+## `PATCH /expense-transactions`
 
-JWT. Body `{ kind }`. Changes the kind of one of the user's own transactions and returns it as `ExpenseTransactionDto`. Another user's transaction or a missing id is 404.
+JWT. Body `{ occurredAt, sequence, kind }`: the key as the list returned it (`occurredAt` has the same format check as the import, `sequence` is a positive integer number) and the new kind. Changes the kind of one of the user's own transactions and returns it as `ExpenseTransactionDto`. A key the user has no transaction for is 404 (`'지출 거래를 찾을 수 없습니다.'`).
 
-## `DELETE /expense-transactions/:id`
+## `DELETE /expense-transactions?occurredAt=YYYY-MM-DDTHH:mm:ss&sequence=N`
 
-JWT, 204 with no body. Deletes one of the user's own transactions, for rows that are not spending (e.g. a deposit Banksalad lists as 지출). `id` is a positive integer (same param schema as PATCH, otherwise 400). Another user's transaction or a missing id is 404 (`'지출 거래를 찾을 수 없습니다.'`); the service deletes by `{ id, userId }` and checks `affected`.
+JWT, 204 with no body. Deletes one of the user's own transactions, for rows that are not spending (e.g. a deposit Banksalad lists as 지출). Both query values are required and checked like PATCH (`sequence` is converted from the query string), otherwise 400. A key the user has no transaction for is 404 (`'지출 거래를 찾을 수 없습니다.'`); the service deletes by the PK and checks `affected`. The other transactions keep their `sequence`, so a gap can remain.
 
 The deletion is not remembered: importing the same period again replaces it with the file's contents, so a deleted transaction comes back.
 

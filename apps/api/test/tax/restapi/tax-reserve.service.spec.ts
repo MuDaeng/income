@@ -54,8 +54,8 @@ const SETTING_ROW = {
 
 /** DB에서 읽은 2025년 계약 (start 순으로 조회) */
 const CONTRACT_ROWS = [
-  { id: 2, userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 1 },
-  { id: 1, userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
+  { userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000' },
+  { userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000' },
 ];
 
 const item = (overrides: Partial<DividendItemDto>): DividendItemDto => ({
@@ -146,7 +146,7 @@ describe('TaxReserveService', () => {
     settingRepository.findOneBy.mockResolvedValue(SETTING_ROW);
     contractRepository.find.mockResolvedValue(CONTRACT_ROWS);
     expenseRepository.find.mockResolvedValue([
-      { id: 3, userId: 1, name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
+      { userId: 1, name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', sequence: 1 },
     ]);
     const service = await build();
 
@@ -154,11 +154,11 @@ describe('TaxReserveService', () => {
 
     expect(expenseRepository.find).toHaveBeenCalledWith({
       where: { userId: 1, year: 2025 },
-      order: { sortOrder: 'ASC', id: 'ASC' },
+      order: { sequence: 'ASC' },
     });
     expect(contractRepository.find).toHaveBeenCalledWith({
       where: { userId: 1, year: 2025 },
-      order: { start: 'ASC', id: 'ASC' },
+      order: { start: 'ASC' },
     });
     expect(response.contracts).toEqual([
       { start: '2025-01', end: '2025-06', monthlyAmount: '7000000', ...NO_INSURANCE },
@@ -225,16 +225,16 @@ describe('TaxReserveService', () => {
     expect(settingRepository.save).toHaveBeenCalledWith({ id: 1, ...setting });
     expect(contractRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2025 });
     expect(contractRepository.insert).toHaveBeenCalledWith([
-      { userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '4500000', ...NO_INSURANCE, sortOrder: 0 },
-      { userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '3700000', ...NO_INSURANCE, sortOrder: 1 },
+      { userId: 1, year: 2025, start: '2025-07', end: null, monthlyAmount: '4500000', ...NO_INSURANCE },
+      { userId: 1, year: 2025, start: '2025-01', end: '2025-06', monthlyAmount: '3700000', ...NO_INSURANCE },
     ]);
     expect(contractRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
       contractRepository.insert.mock.invocationCallOrder[0],
     );
     expect(expenseRepository.delete).toHaveBeenCalledWith({ userId: 1, year: 2025 });
     expect(expenseRepository.insert).toHaveBeenCalledWith([
-      { userId: 1, year: 2025, name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000', sortOrder: 0 },
-      { userId: 1, year: 2025, name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000', sortOrder: 1 },
+      { userId: 1, year: 2025, name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000', sequence: 1 },
+      { userId: 1, year: 2025, name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000', sequence: 2 },
     ]);
     expect(expenseRepository.delete.mock.invocationCallOrder[0]).toBeLessThan(
       expenseRepository.insert.mock.invocationCallOrder[0],
@@ -267,9 +267,8 @@ describe('TaxReserveService', () => {
     });
     contractRepository.insert.mockImplementation(
       (rows: { year: number; monthlyAmount: string; employmentInsurance: string; industrialAccidentInsurance: string }[]) => {
-        const stored = rows.map((row, index) => ({
+        const stored = rows.map((row) => ({
           ...row,
-          id: index + 1,
           monthlyAmount: decimal(row.monthlyAmount),
           employmentInsurance: decimal(row.employmentInsurance),
           industrialAccidentInsurance: decimal(row.industrialAccidentInsurance),
@@ -300,13 +299,60 @@ describe('TaxReserveService', () => {
     const response = await service.getTaxReserve(USER, { year: 2025 });
 
     expect(contractRepository.insert).toHaveBeenCalledWith([
-      { userId: 1, year: 2025, ...contract, sortOrder: 0 },
+      { userId: 1, year: 2025, ...contract },
     ]);
     expect(response.setting?.laborInsurance).toBe(true);
     expect(response.contracts).toEqual([contract]);
     expect(response.result?.laborInsuranceYear).toBe('840000');
     expect(response.result?.periods).toMatchObject([
       { monthlyLaborInsurance: '70000', monthlyDeposit: '7630000' },
+    ]);
+  });
+
+  it('PUT 뒤 계약은 입력 순서와 상관없이 start 순, 월 지출은 입력 순서대로 sortOrder 0부터 나온다', async () => {
+    /** 넣은 행을 DB처럼 거꾸로 쌓아 두고, 조회하면 where로 거른 뒤 order의 컬럼으로 정렬해 돌려준다 */
+    const remember = (repository: typeof contractRepository) => {
+      let rows: Record<string, string | number>[] = [];
+      repository.insert.mockImplementation((inserted: typeof rows) => {
+        rows = [...inserted].reverse();
+        return Promise.resolve();
+      });
+      repository.find.mockImplementation(
+        ({ where, order }: { where: { year: number }; order: Record<string, 'ASC'> }) => {
+          const [key] = Object.keys(order);
+          return Promise.resolve(
+            rows
+              .filter((row) => row.year === where.year)
+              .sort((a, b) => (a[key] < b[key] ? -1 : 1)),
+          );
+        },
+      );
+    };
+    remember(contractRepository);
+    remember(expenseRepository);
+    settingRepository.findOneBy.mockResolvedValue(null);
+    const service = await build();
+    const { id: _id, ...fields } = SETTING_ROW;
+
+    const response = await service.updateTaxReserve(USER, {
+      ...fields,
+      contracts: [
+        { start: '2025-07', end: null, monthlyAmount: '4500000', ...NO_INSURANCE },
+        { start: '2025-01', end: '2025-03', monthlyAmount: '3700000', ...NO_INSURANCE },
+        { start: '2025-04', end: '2025-06', monthlyAmount: '4000000', ...NO_INSURANCE },
+      ],
+      expenses: [
+        { name: '월세', kind: MonthlyExpenseKind.FIXED, monthlyAmount: '800000' },
+        { name: '국민연금', kind: MonthlyExpenseKind.NATIONAL_PENSION, monthlyAmount: '200000' },
+        { name: '생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '1500000' },
+      ],
+    });
+
+    expect(response.contracts.map(({ start }) => start)).toEqual(['2025-01', '2025-04', '2025-07']);
+    expect(response.expenses.map(({ name, sortOrder }) => ({ name, sortOrder }))).toEqual([
+      { name: '월세', sortOrder: 0 },
+      { name: '국민연금', sortOrder: 1 },
+      { name: '생활비', sortOrder: 2 },
     ]);
   });
 
@@ -317,12 +363,12 @@ describe('TaxReserveService', () => {
       { ...SETTING_ROW, year: 2026, previousYearRevenue: '90000000.000000' },
     ];
     const EXPENSES = [
-      { id: 1, userId: 1, year: 2025, name: '2025 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
-      { id: 2, userId: 1, year: 2026, name: '2026 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2500000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
+      { userId: 1, year: 2025, name: '2025 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2000000.000000', sequence: 1 },
+      { userId: 1, year: 2026, name: '2026 생활비', kind: MonthlyExpenseKind.LIVING, monthlyAmount: '2500000.000000', sequence: 1 },
     ];
     const CONTRACTS = [
-      { id: 1, userId: 1, year: 2025, start: '2025-01', end: null, monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
-      { id: 2, userId: 1, year: 2026, start: '2026-03', end: '2026-12', monthlyAmount: '5000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000', sortOrder: 0 },
+      { userId: 1, year: 2025, start: '2025-01', end: null, monthlyAmount: '7000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000' },
+      { userId: 1, year: 2026, start: '2026-03', end: '2026-12', monthlyAmount: '5000000.000000', employmentInsurance: '0.000000', industrialAccidentInsurance: '0.000000' },
     ];
     const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
       Object.entries(where).every(([key, value]) => row[key] === value);

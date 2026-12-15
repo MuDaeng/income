@@ -6,14 +6,14 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 
 - `tax-tables.ts`: 직종·업종 경비율·연도별 세율과 한도 상수 표.
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, contracts, expenses, tables?)`, a pure function.
-- `tax-reserve-contract.writer.ts`: `TaxReserveContractWriter`, replaces one year's contracts and fills `year` on old contract rows at boot.
+- `tax-reserve-contract.writer.ts`: `TaxReserveContractWriter`, replaces one year's contracts.
 - `restapi/`: controller, service and DTOs.
 
-Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` and `MonthlyExpenseItem` (`userId`, `year`).
+Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` (PK `userId`, `year`, `start`; contracts of one year cannot overlap, so `start` is unique in the year) and `MonthlyExpenseItem` (PK `userId`, `year`, `sequence`; `sequence` is the 1-based position in the year's list).
 
 Settings, contracts and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations, contracts and expenses change every year. Each year's screen shows and saves only that year's rows. A year with nothing saved does not borrow another year's values.
 
-Rows saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column. Contracts saved before per-year storage cannot use a column default, because each row belongs to the year of its own `start`. `TaxReserveContract.year` is therefore nullable: `synchronize` adds it as NULL, and `TaxReserveContractWriter.onApplicationBootstrap` sets `year` = the year of `start` on every row where it is still null (repository `find` + `update` per year, so it is a no-op once filled). A contract that crosses a year (e.g. `2025-10`~`2026-03`) belongs to its start year and is clipped to that year in the calculation; saving that year again needs its `end` moved into the year. Only rows from before this change can be null; new rows always get `year`.
+Settings saved before per-year storage got `year` 2026 from the column default (`default: 2026`) when `synchronize` added the column.
 
 The old FK `id → user.id` used `PRIMARY(id)` as its index, so `DROP PRIMARY KEY` would have failed; the relation therefore has an explicit `foreignKeyConstraintName` (`FK_tax_reserve_setting_user`). With a new name, `synchronize` drops the old FK first, changes the PK to (`id`, `year`), then creates the FK again, all in one boot.
 
@@ -25,10 +25,10 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `occupations`: `{ code, label }[]`, read from the `OCCUPATIONS` table.
 - `setting`: `TaxReserveSettingDto | null`, the setting saved for `year`. Null when nothing was saved for that year.
 - `contracts`: `ContractDto[]` (`{ start, end, monthlyAmount, employmentInsurance, industrialAccidentInsurance }`), the contracts saved for `year`, in `start` order. Empty when nothing was saved for that year.
-- `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in `sortOrder` order. Empty when nothing was saved for that year.
+- `expenses`: `ExpenseItemDto[]`, the expense items saved for `year`, in the order they were sent. `sortOrder` is the 0-based position (`sequence − 1`). Empty when nothing was saved for that year.
 - `result`: `TaxReserveResultDto | null`. It is null when there is no setting, or when no contract overlaps `year`. It uses only `year`'s setting, contracts and expenses.
 - `previousYearEstimatedTax`: `string | null`, the `determinedTax` of the result computed from the setting, contracts and expenses saved for `year − 1`. Null when there is no setting for `year − 1` or its result is null. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearTax` field, and the user then saves. `determinedTax` does not depend on `previousYearTax` (that only feeds `interimPrepayment`), so the previous year needs no further lookback.
-- `previousYearContractRevenue`: `string | null`, the revenue of `year − 1` from the contracts saved for `year − 1`: the same definition as `result.revenue` (step 1 of the calculation, `contractRevenueOf`), whole won. It is the `revenue` of that year's result when there is one; when `year − 1` has contracts but no setting (possible for contracts saved before per-year storage: they got `year` from their own `start`, while old settings all became 2026), it is computed from the contracts alone. Null when `year − 1` has no saved contract, or none overlaps `year − 1`. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearRevenue` field, and the user then saves. The expense-method choice uses only the entered `previousYearRevenue`.
+- `previousYearContractRevenue`: `string | null`, the revenue of `year − 1` from the contracts saved for `year − 1`: the same definition as `result.revenue` (step 1 of the calculation, `contractRevenueOf`), whole won. It is the `revenue` of that year's result when there is one; if `year − 1` has contracts but no setting (PUT always saves both), it is computed from the contracts alone. Null when `year − 1` has no saved contract, or none overlaps `year − 1`. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearRevenue` field, and the user then saves. The expense-method choice uses only the entered `previousYearRevenue`.
 - `financialIncome`: `FinancialIncomeDto`.
 
 Amounts are decimal strings in whole won, truncated; only each period's `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
@@ -39,7 +39,7 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 
 - Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet, i.e. through December of `year`.
 - 특수고용(노무제공자) insurance: the contractor deducts the worker's share of 고용보험 and 산재보험 before paying. The setting `laborInsurance` (boolean, per year) turns it on, and each contract carries the monthly amounts from its 지급명세서: `employmentInsurance` and `industrialAccidentInsurance` (whole won per month, `TaxReserveContract` decimal columns with default 0). The amounts are stored even while `laborInsurance` is false and are then ignored by the calculation. Rows saved before these columns existed got 0 from `synchronize` (column add only, no PK or FK change).
-- One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year` and `sortOrder` = array index.
+- One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year`; expense items get `sequence` = array index + 1.
 - It returns the same response as GET for the body's `year`.
 - Validation:
   - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`), including a contract's `employmentInsurance` and `industrialAccidentInsurance` (errors on `['contracts', i, '<field>']`, message `'0 이상 정수 문자열이어야 합니다. (예: "7000000")'`).
