@@ -42,7 +42,7 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 - One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year`; expense items get `sequence` = array index + 1.
 - It returns the same response as GET for the body's `year`.
 - Validation:
-  - Amounts are integer strings of 0 or more (`/^\d{1,15}$/`), including a contract's `employmentInsurance` and `industrialAccidentInsurance` (errors on `['contracts', i, '<field>']`, message `'0 이상 정수 문자열이어야 합니다. (예: "7000000")'`).
+  - Amounts are integer strings of 0 or more, at most 14 digits, the integer part of `DECIMAL(20, 6)` (`/^\d{1,14}$/`), including a contract's `employmentInsurance` and `industrialAccidentInsurance` (errors on `['contracts', i, '<field>']`, message `'0 이상 정수 문자열이어야 합니다. (예: "7000000")'`).
   - `contracts` holds 1 to 20 items. Months are `YYYY-MM`; `end ≥ start`, otherwise the error is on `['contracts', i, 'end']`.
   - Each contract's `start` and `end` (when not null) must be a month of the body `year` (`YYYY` = `year`). Otherwise the error is on `['contracts', i, 'start']` or `['contracts', i, 'end']` with the message `'<year>년 안의 월이어야 합니다.'` (e.g. `'2025년 안의 월이어야 합니다.'`). This check is on the whole body, so its issues come with the field issues.
   - Contracts may not overlap by even one month (`end` null = open-ended). The later contract in array order gets the error on `['contracts', i, 'start']`.

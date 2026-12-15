@@ -8,10 +8,10 @@ import {
 } from '@app/common';
 import { OCCUPATION_CODES } from '../../tax-tables.js';
 
-/** 원 단위 0 이상 정수 문자열 (최대 15자리) */
+/** 원 단위 0 이상 정수 문자열 (최대 14자리: decimalColumn DECIMAL(20, 6)의 정수 자릿수) */
 const wonAmount = z
   .string()
-  .regex(/^\d{1,15}$/, '0 이상 정수 문자열이어야 합니다. (예: "7000000")');
+  .regex(/^\d{1,14}$/, '0 이상 정수 문자열이어야 합니다. (예: "7000000")');
 
 /** 'YYYY-MM' */
 const yearMonth = z.string().regex(YEAR_MONTH, 'YYYY-MM 형식이어야 합니다.');

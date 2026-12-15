@@ -63,6 +63,8 @@ describe('importExpenseTransactionsSchema', () => {
     ['0원', withTransaction({ amount: '0' })],
     ['-0원', withTransaction({ amount: '-0' })],
     ['소수 금액', withTransaction({ amount: '4500.5' })],
+    ['15자리 금액', withTransaction({ amount: '9'.repeat(15) })],
+    ['15자리 환불', withTransaction({ amount: `-${'9'.repeat(15)}` })],
     ['앞자리 0', withTransaction({ amount: '04500' })],
     ['숫자 금액', withTransaction({ amount: 4500 })],
     ['잘못된 kind', withTransaction({ kind: 'FOOD' })],
@@ -79,6 +81,10 @@ describe('importExpenseTransactionsSchema', () => {
     ['상한 초과', body(Array.from({ length: MAX_IMPORT_TRANSACTIONS + 1 }, () => transaction))],
   ])('%s는 거절한다', (_, input) => {
     expect(importExpenseTransactionsSchema.safeParse(input).success).toBe(false);
+  });
+
+  it.each(['9'.repeat(14), `-${'9'.repeat(14)}`])('14자리 금액 %s는 받는다', (amount) => {
+    expect(importExpenseTransactionsSchema.safeParse(withTransaction({ amount })).success).toBe(true);
   });
 
   it('상한 개수까지는 받는다', () => {

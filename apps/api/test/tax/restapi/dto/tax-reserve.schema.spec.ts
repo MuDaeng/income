@@ -53,6 +53,13 @@ describe('updateTaxReserveSchema', () => {
     });
   });
 
+  it('금액은 DECIMAL(20, 6)에 들어가는 14자리까지 받는다', () => {
+    const monthlyAmount = '9'.repeat(14);
+    expect(
+      updateTaxReserveSchema.parse(withContracts([{ start: '2025-01', monthlyAmount }])).contracts[0].monthlyAmount,
+    ).toBe(monthlyAmount);
+  });
+
   it('지출 항목을 받는다', () => {
     const parsed = updateTaxReserveSchema.parse({
       ...minimal,
@@ -65,6 +72,7 @@ describe('updateTaxReserveSchema', () => {
 
   it.each([
     ['계약 금액 음수', withContracts([{ start: '2025-01', monthlyAmount: '-1' }])],
+    ['계약 금액 15자리', withContracts([{ start: '2025-01', monthlyAmount: '9'.repeat(15) }])],
     ['계약 금액 소수', withContracts([{ start: '2025-01', monthlyAmount: '1.5' }])],
     ['숫자가 아닌 금액', { yellowUmbrella: 'abc' }],
     ['고향사랑기부 음수', { hometownDonation: '-1' }],

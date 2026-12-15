@@ -29,7 +29,7 @@ JWT, 200. Body (`restapi/dto/expense-transaction.schema.ts`):
 - `from` and `to` are required here (unlike the date-range query policy): they are the period being replaced. `from ≤ to`, otherwise the error is on `['from']`.
 - 0 to 3,000 transactions (`MAX_IMPORT_TRANSACTIONS`). Each `occurredAt` date must fall within `from`~`to`; otherwise the error is on `['transactions', i, 'occurredAt']`.
 - `occurredAt` is exactly `YYYY-MM-DDTHH:mm:ss` (a real date, no `Z`, offset or fractional seconds).
-- `amount` is a non-zero integer string, negative allowed (`/^-?[1-9]\d{0,14}$/`).
+- `amount` is a non-zero integer string, at most 14 digits (the integer part of `DECIMAL(20, 6)`), negative allowed (`/^-?[1-9]\d{0,13}$/`).
 - `category` 1–50 characters; `subcategory` up to 50 or null (empty becomes null); `content` up to 200; `paymentMethod` up to 100. Strings are trimmed.
 - `kind` is a `MonthlyExpenseKind`.
 

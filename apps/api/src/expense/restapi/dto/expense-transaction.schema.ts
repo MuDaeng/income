@@ -33,11 +33,11 @@ export const expenseTransactionInputSchema = z.object({
     .transform((value) => (value ? value : null)),
   /** 내용 (가맹점·적요) */
   content: z.string().trim().max(200),
-  /** 원 정수 문자열. 지출 양수, 환불 음수, 0 불가 */
+  /** 원 정수 문자열 (최대 14자리: decimalColumn DECIMAL(20, 6)의 정수 자릿수). 지출 양수, 환불 음수, 0 불가 */
   amount: z
     .string()
     .regex(
-      /^-?[1-9]\d{0,14}$/,
+      /^-?[1-9]\d{0,13}$/,
       '0이 아닌 정수 문자열이어야 합니다. (예: "4500", 환불 "-4500")',
     ),
   /** 결제수단 */
