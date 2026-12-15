@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -12,6 +13,7 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -94,5 +96,19 @@ export class ExpenseTransactionController {
     body: UpdateExpenseTransactionRequest,
   ): Promise<ExpenseTransactionDto> {
     return this.expenseTransactionService.updateKind(user, param, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: '내 지출 거래 한 건 삭제 (같은 기간을 다시 import하면 다시 들어온다)',
+  })
+  @ApiNoContentResponse()
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param({ schema: expenseTransactionIdParamSchema })
+    param: ExpenseTransactionIdParam,
+  ): Promise<void> {
+    return this.expenseTransactionService.remove(user, param);
   }
 }

@@ -50,6 +50,12 @@ JWT. `year` is required (1900–2999); `month` (1–12, `03` accepted) and `kind
 
 JWT. Body `{ kind }`. Changes the kind of one of the user's own transactions and returns it as `ExpenseTransactionDto`. Another user's transaction or a missing id is 404.
 
+## `DELETE /expense-transactions/:id`
+
+JWT, 204 with no body. Deletes one of the user's own transactions, for rows that are not spending (e.g. a deposit Banksalad lists as 지출). `id` is a positive integer (same param schema as PATCH, otherwise 400). Another user's transaction or a missing id is 404 (`'지출 거래를 찾을 수 없습니다.'`); the service deletes by `{ id, userId }` and checks `affected`.
+
+The deletion is not remembered: importing the same period again replaces it with the file's contents, so a deleted transaction comes back.
+
 ## `GET /expense-transactions/summary?year=YYYY`
 
 JWT. Returns `ExpenseSummaryResponse`:

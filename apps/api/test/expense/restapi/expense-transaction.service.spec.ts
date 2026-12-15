@@ -246,6 +246,40 @@ describe('ExpenseTransactionService', () => {
     });
   });
 
+  describe('remove', () => {
+    beforeEach(async () => {
+      await service.importTransactions(ME, {
+        from: '2025-01-01',
+        to: '2025-01-31',
+        transactions: [tx('2025-01-15T10:00:00', { content: '예금' }), tx('2025-01-16T10:00:00')],
+      });
+    });
+
+    it('내 거래 한 건만 지운다', async () => {
+      await expect(service.remove(ME, { id: 1 })).resolves.toBeUndefined();
+
+      expect(repository.rows.map((row) => row.id)).toEqual([2]);
+    });
+
+    it('남의 거래나 없는 거래는 404, 지우지 않는다', async () => {
+      await expect(service.remove(OTHER_USER, { id: 1 })).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.remove(ME, { id: 99 })).rejects.toBeInstanceOf(NotFoundException);
+      expect(repository.rows).toHaveLength(2);
+    });
+
+    it('지운 거래도 같은 기간을 다시 import하면 다시 들어온다', async () => {
+      await service.remove(ME, { id: 1 });
+      await service.importTransactions(ME, {
+        from: '2025-01-01',
+        to: '2025-01-31',
+        transactions: [tx('2025-01-15T10:00:00', { content: '예금' }), tx('2025-01-16T10:00:00')],
+      });
+
+      expect(repository.rows.map((row) => row.content)).toContain('예금');
+      expect(repository.rows).toHaveLength(2);
+    });
+  });
+
   describe('summary', () => {
     it('거래가 있는 달 수로 나눈 월평균, 다른 연도·다른 사용자 거래는 제외', async () => {
       await service.importTransactions(ME, {

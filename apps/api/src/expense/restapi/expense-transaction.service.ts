@@ -98,6 +98,20 @@ export class ExpenseTransactionService {
     return toDto(row);
   }
 
+  /** 본인 거래 한 건을 지운다. 없거나 남의 거래면 404 */
+  async remove(
+    authUser: AuthUser,
+    param: ExpenseTransactionIdParam,
+  ): Promise<void> {
+    const deleted = await this.transactionRepository.delete({
+      id: param.id,
+      userId: authUser.id,
+    });
+    if (!deleted.affected) {
+      throw new NotFoundException('지출 거래를 찾을 수 없습니다.');
+    }
+  }
+
   /** 그 연도의 월별·종류별 합계와 세금 적립 월 지출 채우기 항목 (월평균 = 연 합계 ÷ 거래가 있는 달 수) */
   async summary(
     authUser: AuthUser,

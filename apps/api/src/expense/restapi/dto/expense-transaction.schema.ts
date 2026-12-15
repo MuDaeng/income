@@ -81,7 +81,7 @@ export const expenseTransactionListQuerySchema = z.object({
 /** GET /expense-transactions/summary 쿼리 */
 export const expenseSummaryQuerySchema = z.object({ year });
 
-/** PATCH /expense-transactions/:id 경로 */
+/** PATCH·DELETE /expense-transactions/:id 경로 */
 export const expenseTransactionIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
