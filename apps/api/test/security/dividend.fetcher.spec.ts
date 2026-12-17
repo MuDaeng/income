@@ -80,6 +80,7 @@ describe('DividendFetcher', () => {
           exDividendDate: '2025-12-29',
           amount: '361',
           type: DividendType.MONEY,
+          updatedIp: null,
         },
         {
           id: SAMSUNG.id,
@@ -88,6 +89,7 @@ describe('DividendFetcher', () => {
           exDividendDate: '2025-06-27',
           amount: '2.500000',
           type: DividendType.STOCK,
+          updatedIp: null,
         },
       ],
       ['id', 'paymentDate'],

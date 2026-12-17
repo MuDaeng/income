@@ -86,6 +86,7 @@ describe('DomesticDailyPriceFetcher.importFromDataGoKr', () => {
             closingPrice: '70500',
             highestPrice: '71000',
             lowestPrice: '0',
+            updatedIp: null,
           },
         ],
         ['id', 'date'],

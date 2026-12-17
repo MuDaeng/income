@@ -138,6 +138,7 @@ Cycles between providers, modules or files are not allowed, because they hide th
 ## Entities
 
 - Entities that need `createdAt`/`updatedAt` extend `BaseTimeEntity` (`libs/common/src/base/base-time.entity.ts`, abstract, no `@Entity`).
+  - It also holds `createdIp`/`updatedIp` (client IP of the request that created/last updated the row, null when the batch did). `RequestIpMiddleware` (api) puts `req.ip` in a request context and `RequestIpSubscriber` fills the columns, so never set them by hand. Use `upsertInChunks` instead of `repository.upsert`, even for one row: TypeORM fixes the columns an upsert overwrites before subscribers run, so a direct call leaves `updatedIp` stale. Don't return either column in a response (personal data).
 - Column/property names are unprefixed (`id`, not `userId`; `name`, not `userName`): the entity/table already gives the context.
 - User data tables use a natural composite PK starting with `userId` (e.g. `ExpenseTransaction` `(userId, occurredAt, sequence)`), not an auto-increment `id`, so the PK serves the per-user queries and the DB rejects duplicates. A position within a group is `sequence`, numbered from 1. Auto-increment `id` is only for `User` and for history/session tables without a natural key (`Token`, `BatchHistory`).
 - A relation's `@JoinColumn` follows the same rule. Only when that name would collide with a different property of the entity (e.g. the entity has its own `id` and also references `User`), name it `<table name> + <property name>` in camelCase, e.g. `@JoinColumn({ name: 'userId' })`.

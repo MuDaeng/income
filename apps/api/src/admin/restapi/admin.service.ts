@@ -13,6 +13,7 @@ import {
   Security,
   SecuritySearch,
   TaxFreeDividend,
+  upsertInChunks,
 } from '@app/common';
 import type { BatchHistoryItemDto } from './dto/batch-history.dto.js';
 import type { BatchHistoryRequest } from './dto/batch-history.schema.js';
@@ -119,13 +120,16 @@ export class AdminService {
         '비과세 배당은 원화(KRW) 종목만 지정할 수 있습니다.',
       );
     }
-    await this.taxFreeDividendRepository.upsert(
-      {
-        id: securityId,
-        fromDate: from,
-        toDate: to ?? null,
-        memo: memo ?? null,
-      },
+    await upsertInChunks(
+      this.taxFreeDividendRepository,
+      [
+        {
+          id: securityId,
+          fromDate: from,
+          toDate: to ?? null,
+          memo: memo ?? null,
+        },
+      ],
       ['id', 'fromDate'],
     );
     const saved = await this.taxFreeDividendRepository.findOneOrFail({

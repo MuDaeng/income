@@ -92,6 +92,7 @@ describe('SecurityFetcher.importFromToss', () => {
           symbol: '930003',
           currency: Currency.KRW,
           market: SecurityMarket.KOSPI,
+          updatedIp: null,
         },
         expect.objectContaining({
           id: 'KR7069500007',

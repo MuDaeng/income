@@ -72,6 +72,13 @@ describe('아키텍처 규칙', () => {
     ).toEqual([]);
   });
 
+  it('upsert는 upsertInChunks로만 한다 (repository.upsert를 직접 부르면 updatedIp가 갱신되지 않음)', () => {
+    const files = sourceFiles().filter(
+      (file) => file !== 'libs/common/src/base/upsert-in-chunks.ts',
+    );
+    expect(findViolations(files, /\.upsert\s*\(/)).toEqual([]);
+  });
+
   it('순환 의존을 forwardRef나 ModuleRef로 우회하지 않는다', () => {
     expect(findViolations(sourceFiles(), /\bforwardRef\b|\bModuleRef\b/)).toEqual([]);
   });

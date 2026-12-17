@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { DatabaseModule } from '@app/common';
@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { BalanceModule } from './balance/balance.module.js';
 import { ExpenseModule } from './expense/expense.module.js';
 import { THROTTLER_OPTIONS } from './rate-limit.js';
+import { RequestIpMiddleware } from './request-ip.middleware.js';
 import { SecurityModule } from './security/security.module.js';
 import { TaxModule } from './tax/tax.module.js';
 import { UserModule } from './user/user.module.js';
@@ -26,4 +27,8 @@ import { UserModule } from './user/user.module.js';
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
-export class ApiModule {}
+export class ApiModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestIpMiddleware).forRoutes('*path');
+  }
+}

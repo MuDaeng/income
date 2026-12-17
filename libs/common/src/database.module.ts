@@ -6,6 +6,7 @@ import {
     addTransactionalDataSource,
     deleteDataSourceByName,
 } from 'typeorm-transactional';
+import { RequestIpSubscriber } from './base/request-ip.subscriber.js';
 import { dbConfig } from './config/db.config.js';
 
 /**
@@ -33,6 +34,7 @@ export const registerTransactionalDataSource = (
                 timezone: '+09:00',
                 synchronize: true,
                 autoLoadEntities: true,
+                subscribers: [RequestIpSubscriber],
             }),
             // @Transactional()이 이 DataSource를 쓰도록 등록 (연결 재시도 때마다 새로 등록)
             dataSourceFactory: async (options) =>

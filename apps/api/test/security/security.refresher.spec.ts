@@ -45,11 +45,11 @@ const price = (lastSearchDate: string) => ({
   fromDate: null,
 });
 const savedIncome = (security: Security, fromDate = KRW_DIVIDEND_START) => [
-  { id: security.id, type: SearchType.INCOME, lastSearchDate: TODAY, fromDate },
+  [{ id: security.id, type: SearchType.INCOME, lastSearchDate: TODAY, fromDate, updatedIp: null }],
   ['id', 'type'],
 ];
 const savedPrice = (lastSearchDate = YESTERDAY) => [
-  { id: SAMSUNG.id, type: SearchType.PRICE, lastSearchDate },
+  [{ id: SAMSUNG.id, type: SearchType.PRICE, lastSearchDate, updatedIp: null }],
   ['id', 'type'],
 ];
 
@@ -227,7 +227,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(findOn).toHaveBeenCalledWith(APPLE.id, '2026-11-07');
     expect(fetchPrices).toHaveBeenCalledWith(APPLE, '2026-11-07');
     expect(searchUpsert.mock.calls).toEqual([
-      [{ id: APPLE.id, type: SearchType.PRICE, lastSearchDate: '2026-11-07' }, ['id', 'type']],
+      [[{ id: APPLE.id, type: SearchType.PRICE, lastSearchDate: '2026-11-07', updatedIp: null }], ['id', 'type']],
     ]);
   });
 

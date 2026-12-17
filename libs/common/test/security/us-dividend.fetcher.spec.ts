@@ -71,6 +71,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
           exDividendDate: '2026-10-15',
           amount: '0.257812',
           type: DividendType.MONEY,
+          updatedIp: null,
         },
         expect.objectContaining({ paymentDate: '2026-08-01', noticeDate: '2026-07-15', exDividendDate: '2026-07-15' }),
         expect.objectContaining({ paymentDate: '2026-05-01', noticeDate: '2026-04-15', exDividendDate: '2026-04-15' }),

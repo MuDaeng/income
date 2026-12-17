@@ -47,6 +47,7 @@ describe('ExchangeRateFetcher.importFromMassive', () => {
       closingRate: '1385.500000',
       highestRate: '1390.999999',
       lowestRate: '1370.000000',
+      updatedIp: null,
     });
     expect(rows[1].date).toBe('2026-11-06');
     expect(result).toEqual({

@@ -75,6 +75,7 @@ describe('UsDailyPriceFetcher.importFromMassive', () => {
         closingPrice: '190.123456',
         highestPrice: '191.250000',
         lowestPrice: '187.999999',
+        updatedIp: null,
       },
       expect.objectContaining({ id: 'US0605056821', closingPrice: '25.000000' }),
       expect.objectContaining({ id: 'US0846707026', closingPrice: '480.000000' }),

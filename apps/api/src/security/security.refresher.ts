@@ -9,6 +9,7 @@ import {
   type Security,
   SecuritySearch,
   todayInSeoul,
+  upsertInChunks,
 } from '@app/common';
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
 import { DailyPriceReader } from './daily-price.reader.js';
@@ -144,8 +145,9 @@ export class SecurityRefresher {
       return;
     }
     this.logger.log(message);
-    await this.securitySearchRepository.upsert(
-      { id: security.id, type, ...record },
+    await upsertInChunks(
+      this.securitySearchRepository,
+      [{ id: security.id, type, ...record }],
       ['id', 'type'],
     );
   }

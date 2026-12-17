@@ -14,6 +14,7 @@ import {
   toKisOverseasSymbol,
   toYmd,
   truncateByCurrency,
+  upsertInChunks,
 } from '@app/common';
 
 /**
@@ -56,7 +57,7 @@ export class DailyPriceFetcher {
         .map((item) => fromUsdItem(security.id, item));
     }
     if (rows.length > 0) {
-      await this.dailySecurityRepository.upsert(rows, ['id', 'date']);
+      await upsertInChunks(this.dailySecurityRepository, rows, ['id', 'date']);
     }
     return rows.length;
   }

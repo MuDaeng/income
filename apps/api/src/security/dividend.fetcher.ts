@@ -13,6 +13,7 @@ import {
   toYmd,
   truncateByCurrency,
   truncateRate,
+  upsertInChunks,
   type KisDividendItem,
 } from '@app/common';
 import { DailyPriceReader } from './daily-price.reader.js';
@@ -48,7 +49,7 @@ export class DividendFetcher {
     }
     const { fetched, rows } = await this.fetchKrwDividends(security, from, to);
     if (rows.length > 0) {
-      await this.dividendRepository.upsert(rows, ['id', 'paymentDate']);
+      await upsertInChunks(this.dividendRepository, rows, ['id', 'paymentDate']);
     }
     return { fetched, saved: rows.length };
   }

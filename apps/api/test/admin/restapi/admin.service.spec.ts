@@ -208,7 +208,7 @@ describe('AdminService 비과세 배당 지정', () => {
     const result = await service.registerTaxFreeDividend({ securityId: 'KR7316140003', from: '2026-01-01' });
 
     expect(taxFreeDividendRepository.upsert).toHaveBeenCalledWith(
-      { id: 'KR7316140003', fromDate: '2026-01-01', toDate: null, memo: null },
+      [{ id: 'KR7316140003', fromDate: '2026-01-01', toDate: null, memo: null, updatedIp: null }],
       ['id', 'fromDate'],
     );
     expect(result).toEqual({
