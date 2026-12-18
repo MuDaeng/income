@@ -10,6 +10,7 @@ import {
   ClientToken,
   Currency,
   dateRangeFilter,
+  escapeLike,
   parseKstDateTime,
   RequestLog,
   SearchType,
@@ -190,10 +191,6 @@ export class AdminService {
     return new Map(securities.map(({ id, name }) => [id, name]));
   }
 }
-
-/** LIKE 패턴에서 %·_·\\를 글자 그대로 찾도록 이스케이프 (MySQL 기본 ESCAPE '\\') */
-const escapeLike = (value: string): string =>
-  value.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const toTaxFreeDividendItem = (
   range: TaxFreeDividend,

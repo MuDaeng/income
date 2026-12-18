@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Like, Repository } from 'typeorm';
-import { Security, truncateByCurrency } from '@app/common';
+import { escapeLike, Security, truncateByCurrency } from '@app/common';
 import { DailyPriceReader } from '../daily-price.reader.js';
 import type { SearchSecuritiesRequest } from './dto/search-securities.schema.js';
 import type { SecuritySearchItemDto } from './dto/security-search.dto.js';
@@ -64,6 +64,3 @@ export class SecurityService {
     return items;
   }
 }
-
-/** LIKE 패턴의 특수문자(\ % _)를 글자 그대로 찾도록 escape (MySQL 기본 escape 문자는 \) */
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
