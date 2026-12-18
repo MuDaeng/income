@@ -10,7 +10,7 @@ Type=simple
 # 로그인 없는 시스템 계정, adm 그룹으로 nginx 로그(0640 nginx:adm)만 읽음
 User=logdy
 SupplementaryGroups=adm
-# --ui-path: nginx /logdy/ 아래에서 서비스, --source-reaper=false: 한동안 안 보면 비우는 기능 끔
+# --ui-path: nginx /logdy/ 아래에서 서비스 (v0.20.2에는 --source-reaper 옵션이 없어 넣으면 실행이 실패함)
 # --no-analytics·--no-updates: 외부로 사용 통계·업데이트 확인을 보내지 않음
 ExecStart=/usr/local/bin/logdy \
   --ui-ip=127.0.0.1 \
@@ -19,7 +19,6 @@ ExecStart=/usr/local/bin/logdy \
   --config=/etc/logdy/logdy.config.json \
   --no-analytics \
   --no-updates \
-  --source-reaper=false \
   --max-message-count=100000 \
   --buffer-size=64M \
   follow --full-read /var/log/nginx/access.log
