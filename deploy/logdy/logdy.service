@@ -1,0 +1,34 @@
+# 웹 로그 뷰어 Logdy: nginx access.log 한 줄씩 → IP·메서드·URL·상태 열 (https://api.mudaeng.online/logdy/)
+# 설치 절차는 deploy/nginx/api.mudaeng.online.conf 상단 "요청 로그 보기 (Logdy)"
+# 메모리에만 담는다 (최근 10만 줄·64MB 중 먼저 닿는 쪽까지, 재시작하면 지금 access.log를 처음부터 다시 읽음)
+[Unit]
+Description=Logdy web log viewer for nginx access log
+After=network.target nginx.service
+
+[Service]
+Type=simple
+# 로그인 없는 시스템 계정, adm 그룹으로 nginx 로그(0640 nginx:adm)만 읽음
+User=logdy
+SupplementaryGroups=adm
+# --ui-path: nginx /logdy/ 아래에서 서비스, --source-reaper=false: 한동안 안 보면 비우는 기능 끔
+# --no-analytics·--no-updates: 외부로 사용 통계·업데이트 확인을 보내지 않음
+ExecStart=/usr/local/bin/logdy \
+  --ui-ip=127.0.0.1 \
+  --port=8090 \
+  --ui-path=/logdy \
+  --config=/etc/logdy/logdy.config.json \
+  --no-analytics \
+  --no-updates \
+  --source-reaper=false \
+  --max-message-count=100000 \
+  --buffer-size=64M \
+  follow --full-read /var/log/nginx/access.log
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

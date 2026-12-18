@@ -1,0 +1,68 @@
+{
+  "name": "nginx access.log",
+  "columns": [
+    {
+      "id": "time",
+      "name": "시각",
+      "width": 170,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.time ?? '' })"
+    },
+    {
+      "id": "ip",
+      "name": "IP",
+      "width": 140,
+      "faceted": true,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.ip ?? '' })"
+    },
+    {
+      "id": "method",
+      "name": "메서드",
+      "width": 80,
+      "faceted": true,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.method ?? '' })"
+    },
+    {
+      "id": "url",
+      "name": "URL",
+      "width": 420,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.url ?? '' })"
+    },
+    {
+      "id": "status",
+      "name": "상태",
+      "width": 70,
+      "faceted": true,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.status ?? '' })"
+    },
+    {
+      "id": "bytes",
+      "name": "크기",
+      "width": 80,
+      "hidden": true,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.bytes ?? '' })"
+    },
+    {
+      "id": "referer",
+      "name": "출발 사이트",
+      "width": 220,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.referer ?? '' })"
+    },
+    {
+      "id": "ua",
+      "name": "User-Agent",
+      "width": 300,
+      "handlerTsCode": "(line: Message): CellHandler => ({ text: line.json_content?.ua ?? '' })"
+    }
+  ],
+  "settings": {
+    "maxMessages": 20000,
+    "entriesOrder": "desc",
+    "middlewares": [
+      {
+        "id": "nginx-combined",
+        "name": "nginx combined 로그를 열로 나누기",
+        "handlerTsCode": "(line: Message): Message | void => { const m = line.content.match(/^(\\S+) \\S+ \\S+ \\[([^\\]]+)\\] \"([^\"]*)\" (\\d{3}) (\\S+) \"([^\"]*)\" \"([^\"]*)\"/); const req = m ? m[3].split(' ') : []; line.json_content = m ? { ip: m[1], time: m[2], method: req.length > 1 ? req[0] : '', url: req.length > 1 ? req[1] : m[3], status: m[4], bytes: m[5], referer: m[6], ua: m[7] } : { url: line.content }; line.is_json = true; return line; }"
+      }
+    ]
+  }
+}
