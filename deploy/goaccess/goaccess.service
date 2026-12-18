@@ -1,0 +1,27 @@
+# GoAccess 실시간 대시보드: nginx access.log → /var/www/goaccess/index.html + WebSocket(127.0.0.1:7890)
+# 설치 절차는 deploy/nginx/api.mudaeng.online.conf 상단 "요청 모니터링"
+# --persist/--restore: logrotate로 로그가 넘어가도 누적 통계를 /var/lib/goaccess에 유지
+[Unit]
+Description=GoAccess real-time dashboard for nginx access log
+After=network.target nginx.service
+
+[Service]
+Type=simple
+# nginx 로그(/var/log/nginx, root:adm) 읽기와 /var/www/goaccess 쓰기
+User=root
+ExecStart=/usr/bin/goaccess /var/log/nginx/access.log \
+  --log-format=COMBINED \
+  --real-time-html \
+  -o /var/www/goaccess/index.html \
+  --ws-url=wss://api.mudaeng.online:443/goaccess/ws \
+  --addr=127.0.0.1 \
+  --port=7890 \
+  --persist \
+  --restore \
+  --db-path=/var/lib/goaccess \
+  --tz=Asia/Seoul
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
