@@ -9,6 +9,10 @@ After=network.target nginx.service
 Type=simple
 # nginx 로그(/var/log/nginx, root:adm) 읽기와 /var/www/goaccess 쓰기
 User=root
+# 대시보드 문구는 한국어(서버에 sudo locale-gen ko_KR.UTF-8 필요). nginx 로그 날짜는 영어 월 이름(18/Dec/2026)이라
+# LC_TIME까지 한국어가 되면 날짜 파싱이 실패하므로 LC_TIME만 C로 둔다
+Environment=LANG=ko_KR.UTF-8
+Environment=LC_TIME=C
 ExecStart=/usr/bin/goaccess /var/log/nginx/access.log \
   --log-format=COMBINED \
   --real-time-html \
