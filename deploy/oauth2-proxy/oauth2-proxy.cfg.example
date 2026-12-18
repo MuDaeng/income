@@ -1,0 +1,29 @@
+# GoAccess 대시보드 Google 로그인 (oauth2-proxy). 설치 절차는 deploy/nginx/api.mudaeng.online.conf 상단 "요청 모니터링"
+# 서버에 /etc/oauth2-proxy/oauth2-proxy.cfg로 복사해 <> 값을 채운다. secret이 들어가므로 저장소에 올리지 않는다
+#   sudo chown root:oauth2-proxy /etc/oauth2-proxy/oauth2-proxy.cfg && sudo chmod 640 /etc/oauth2-proxy/oauth2-proxy.cfg
+
+# nginx auth_request만 받는다 (127.0.0.1에서만, Lightsail 방화벽은 그대로)
+http_address = "127.0.0.1:4180"
+reverse_proxy = true
+
+# Google 콘솔의 대시보드 전용 웹 클라이언트 (앱 로그인 클라이언트와 따로)
+provider = "google"
+client_id = "<클라이언트 ID>"
+client_secret = "<클라이언트 secret>"
+redirect_url = "https://api.mudaeng.online/oauth2/callback"
+
+# 이 파일에 적은 이메일만 통과 (한 줄에 하나). email_domains를 두지 않아야 다른 Google 계정이 막힌다
+authenticated_emails_file = "/etc/oauth2-proxy/emails"
+
+# 세션 쿠키. cookie_secret 만들기: openssl rand -base64 32 | tr -- '+/' '-_'
+cookie_secret = "<cookie secret>"
+cookie_name = "_oauth2_goaccess"
+cookie_secure = true
+cookie_samesite = "lax"
+cookie_expire = "24h"
+
+# 로그인 버튼 화면 없이 바로 Google로 보낸다
+skip_provider_button = true
+
+# 대시보드 파일은 nginx가 직접 주고, oauth2-proxy는 인증 결과만 돌려준다
+upstreams = [ "static://202" ]

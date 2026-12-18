@@ -1,0 +1,36 @@
+# fail2ban jail (설치 절차는 deploy/nginx/api.mudaeng.online.conf 상단 "스캐너·SSH 차단")
+# 처음 걸리면 1일 차단, 하루 안에 다시 걸리면 recidive가 1주 차단한다
+[DEFAULT]
+bantime = 1d
+findtime = 10m
+ignoreip = 127.0.0.1/8 ::1
+
+# 스캐너 경로(.php, /.env, /.git, /wp-)를 10분에 3번
+[nginx-scanner]
+enabled = true
+port = http,https
+filter = nginx-scanner
+logpath = /var/log/nginx/access.log
+maxretry = 3
+
+# 404를 10분에 30번 (정상 화면은 404를 거의 받지 않음)
+[nginx-404]
+enabled = true
+port = http,https
+filter = nginx-404
+logpath = /var/log/nginx/access.log
+maxretry = 30
+
+# SSH 로그인 실패 10분에 5번 (Ubuntu sshd는 journal에 남김 → python3-systemd 필요)
+[sshd]
+enabled = true
+backend = systemd
+maxretry = 5
+
+# 재범: 하루 안에 두 번 차단된 IP를 모든 포트에서 1주 차단
+[recidive]
+enabled = true
+logpath = /var/log/fail2ban.log
+findtime = 1d
+bantime = 1w
+maxretry = 2

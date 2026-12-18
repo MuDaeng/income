@@ -1,0 +1,17 @@
+# GoAccess 대시보드 Google 로그인: nginx auth_request → oauth2-proxy(127.0.0.1:4180)
+# 설치 절차는 deploy/nginx/api.mudaeng.online.conf 상단 "요청 모니터링"
+[Unit]
+Description=oauth2-proxy (Google login for GoAccess dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 로그인 없는 시스템 계정 (sudo useradd --system --no-create-home --shell /usr/sbin/nologin oauth2-proxy)
+User=oauth2-proxy
+ExecStart=/usr/local/bin/oauth2-proxy --config=/etc/oauth2-proxy/oauth2-proxy.cfg
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

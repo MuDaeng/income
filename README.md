@@ -29,7 +29,7 @@
 - Passport (Google OAuth 2.0, JWT), `@nestjs/schedule`, `@nestjs/throttler`
 - Vitest, oxlint
 - 배포: GitHub Actions(self-hosted runner) → AWS Lightsail 서울 (pm2 + Nginx), DB는 Lightsail 관리형 MySQL
-- 요청 모니터링: GoAccess 대시보드 `https://api.mudaeng.online/goaccess/` (Basic Auth, nginx access log 기반 IP·URL·상태코드). 설치는 `deploy/nginx/api.mudaeng.online.conf` 상단
+- 요청 모니터링: GoAccess 대시보드 `https://api.mudaeng.online/goaccess/` (Google 로그인, oauth2-proxy가 허용 이메일만 통과. nginx access log 기반 IP·URL·상태코드). 스캐너·SSH 로그인 실패는 fail2ban이 차단. 설치는 `deploy/nginx/api.mudaeng.online.conf` 상단
 
 ## 외부 데이터
 
@@ -49,7 +49,7 @@ apps/
 libs/
   common/  DB 설정, TypeORM 엔티티, 외부 API 클라이언트, JWT 발급, 수집 로직,
            공통 헬퍼(날짜 계산, 통화별 버림, 나눠서 upsert) (api·batch 공용)
-deploy/    Nginx 설정, GoAccess systemd 유닛
+deploy/    Nginx 설정, GoAccess·oauth2-proxy systemd 유닛, fail2ban 필터·jail
 ```
 
 ### 배치 작업 (Asia/Seoul)
