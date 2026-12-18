@@ -20,12 +20,13 @@ export const isYearMonth = (value: unknown): value is string =>
 
 /**
  * 날짜 구간(from/to 'YYYY-MM-DD', 둘 다 포함)의 TypeORM where 조건.
- * 한쪽만 있으면 그쪽만 제한하고, 둘 다 없으면 null(조건 없음)
+ * 한쪽만 있으면 그쪽만 제한하고, 둘 다 없으면 null(조건 없음).
+ * DATETIME 컬럼은 Date 경계(from 00:00:00, to 23:59:59)를 넘긴다
  */
-export const dateRangeFilter = (
-  from: string | null | undefined,
-  to: string | null | undefined,
-): FindOperator<string> | null => {
+export const dateRangeFilter = <T extends string | Date>(
+  from: T | null | undefined,
+  to: T | null | undefined,
+): FindOperator<T> | null => {
   if (from && to) {
     return Between(from, to);
   }

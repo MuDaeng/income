@@ -3,6 +3,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import {
   BatchHistoryModule,
   DatabaseModule,
+  RequestLogModule,
   SecurityImportModule,
   TokenModule,
 } from '@app/common';
@@ -16,6 +17,7 @@ import { BatchJobs } from './scheduler/batch.jobs.js';
     SecurityImportModule,
     TokenModule,
     BatchHistoryModule,
+    RequestLogModule,
   ],
   providers: [BatchJobs],
 })

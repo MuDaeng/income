@@ -4,11 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Between, In, LessThan, Like, Repository } from 'typeorm';
 import {
   BatchHistory,
   ClientToken,
   Currency,
+  dateRangeFilter,
+  parseKstDateTime,
+  RequestLog,
   SearchType,
   Security,
   SecuritySearch,
@@ -19,6 +22,8 @@ import type { BatchHistoryItemDto } from './dto/batch-history.dto.js';
 import type { BatchHistoryRequest } from './dto/batch-history.schema.js';
 import type { ClientTokenItemDto } from './dto/client-token.dto.js';
 import type { PriceSearchItemDto } from './dto/price-search.dto.js';
+import type { RequestLogItemDto } from './dto/request-log.dto.js';
+import type { RequestLogRequest } from './dto/request-log.schema.js';
 import type { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
 import type {
   RegisterTaxFreeDividendRequest,
@@ -38,6 +43,8 @@ export class AdminService {
     private readonly clientTokenRepository: Repository<ClientToken>,
     @InjectRepository(TaxFreeDividend)
     private readonly taxFreeDividendRepository: Repository<TaxFreeDividend>,
+    @InjectRepository(RequestLog)
+    private readonly requestLogRepository: Repository<RequestLog>,
   ) {}
 
   /** 배치 실행 이력, 시작 시각 최신순 limit건. name·status를 주면 그 조건으로 거른다 */
@@ -51,6 +58,31 @@ export class AdminService {
         ...(status ? { status } : {}),
       },
       order: { startedAt: 'DESC', id: 'DESC' },
+      take: limit,
+    });
+  }
+
+  /**
+   * API 요청 기록, id 최신순 limit건. from/to는 요청 날짜(KST) 기준 양 끝 포함,
+   * path는 url 앞부분 일치, beforeId는 커서(그 id보다 작은 행만)
+   */
+  getRequestLogs(input: RequestLogRequest): Promise<RequestLogItemDto[]> {
+    const { from, to, ip, userId, statusGroup, path, beforeId, limit } = input;
+    const requestedAt = dateRangeFilter(
+      from ? parseKstDateTime(`${from}T00:00:00`) : undefined,
+      to ? parseKstDateTime(`${to}T23:59:59`) : undefined,
+    );
+    const group = statusGroup ? Number(statusGroup) * 100 : null;
+    return this.requestLogRepository.find({
+      where: {
+        ...(requestedAt ? { requestedAt } : {}),
+        ...(ip ? { ip } : {}),
+        ...(userId ? { userId } : {}),
+        ...(group ? { status: Between(group, group + 99) } : {}),
+        ...(path ? { url: Like(`${escapeLike(path)}%`) } : {}),
+        ...(beforeId ? { id: LessThan(beforeId) } : {}),
+      },
+      order: { id: 'DESC' },
       take: limit,
     });
   }
@@ -158,6 +190,10 @@ export class AdminService {
     return new Map(securities.map(({ id, name }) => [id, name]));
   }
 }
+
+/** LIKE 패턴에서 %·_·\\를 글자 그대로 찾도록 이스케이프 (MySQL 기본 ESCAPE '\\') */
+const escapeLike = (value: string): string =>
+  value.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const toTaxFreeDividendItem = (
   range: TaxFreeDividend,

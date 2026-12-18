@@ -25,6 +25,11 @@ import {
 } from './dto/batch-history.schema.js';
 import { ClientTokenItemDto } from './dto/client-token.dto.js';
 import { PriceSearchItemDto } from './dto/price-search.dto.js';
+import { RequestLogItemDto } from './dto/request-log.dto.js';
+import {
+  type RequestLogRequest,
+  requestLogSchema,
+} from './dto/request-log.schema.js';
 import { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
 import {
   type RegisterTaxFreeDividendRequest,
@@ -49,6 +54,18 @@ export class AdminController {
     @Query({ schema: batchHistorySchema }) query: BatchHistoryRequest,
   ): Promise<BatchHistoryItemDto[]> {
     return this.adminService.getBatchHistories(query);
+  }
+
+  @Get('request-logs')
+  @ApiOperation({
+    summary:
+      'API 요청 기록 조회 (관리자): id 최신순, 날짜·IP·사용자·상태코드 앞자리·경로 앞부분으로 필터, beforeId 커서',
+  })
+  @ApiOkResponse({ type: [RequestLogItemDto] })
+  getRequestLogs(
+    @Query({ schema: requestLogSchema }) query: RequestLogRequest,
+  ): Promise<RequestLogItemDto[]> {
+    return this.adminService.getRequestLogs(query);
   }
 
   @Get('security-searches/price')

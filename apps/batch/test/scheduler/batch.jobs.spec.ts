@@ -6,6 +6,7 @@ import {
   OVERSEAS_MARKETS,
   type BatchHistoryWriter,
   type ExchangeRateFetcher,
+  type RequestLogWriter,
   type SecurityFetcher,
   type TokenProvider,
   type UsDailyPriceFetcher,
@@ -33,6 +34,7 @@ describe('BatchJobs', () => {
   const importUsDividends = vi.fn();
   const importFromDataGoKr = vi.fn();
   const deleteExpiredRefreshTokens = vi.fn();
+  const deleteBefore = vi.fn();
   const start = vi.fn();
   const finish = vi.fn();
   const HISTORY = { id: 1, name: 'job' };
@@ -57,6 +59,7 @@ describe('BatchJobs', () => {
       { importFromDataGoKr } as unknown as DomesticDailyPriceFetcher,
       { deleteExpiredRefreshTokens } as unknown as TokenProvider,
       { start, finish } as unknown as BatchHistoryWriter,
+      { deleteBefore } as unknown as RequestLogWriter,
     );
     start.mockResolvedValue(HISTORY);
   });
@@ -103,6 +106,32 @@ describe('BatchJobs', () => {
     await expect(jobs.deleteExpiredTokens()).resolves.toBe(true);
     await expect(jobs.runByName('expired-tokens')).resolves.toBe(true);
     expect(deleteExpiredRefreshTokens).toHaveBeenCalledTimes(2);
+  });
+
+  it('04시 잡은 한국 시간 오늘 − 90일 00:00 이전에 도착한 요청 기록만 지운다 (--run=request-log-cleanup로도 실행)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T19:00:00Z')); // 한국 12-19 04:00
+    deleteBefore.mockResolvedValue({ deleted: 120 });
+
+    await expect(jobs.cleanUpRequestLogs()).resolves.toBe(true);
+    await expect(jobs.runByName('request-log-cleanup')).resolves.toBe(true);
+
+    expect(cronOf('cleanUpRequestLogs')).toMatchObject({
+      cronTime: '0 4 * * *',
+      timeZone: 'Asia/Seoul',
+      name: 'request-log-cleanup',
+    });
+    // 12-19 − 90일 = 09-20 00:00 KST = 09-19 15:00 UTC
+    expect(deleteBefore.mock.calls).toEqual([
+      [new Date('2026-09-19T15:00:00Z')],
+      [new Date('2026-09-19T15:00:00Z')],
+    ]);
+    expect(start).toHaveBeenCalledWith('request-log-cleanup');
+    expect(finish).toHaveBeenCalledWith(
+      HISTORY,
+      BatchStatus.SUCCESS,
+      '{"deleted":120}',
+    );
   });
 
   it('환율은 오늘(UTC)까지 최근 7일을 가져온다', async () => {

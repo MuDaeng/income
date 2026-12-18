@@ -10,9 +10,12 @@ import {
   errorMessage,
   ExchangeRateFetcher,
   OVERSEAS_MARKETS,
+  parseKstDateTime,
+  RequestLogWriter,
   SecurityFetcher,
   SEOUL_TIME_ZONE,
   todayIn,
+  todayInSeoul,
   todayUtc,
   US_EASTERN_TIME_ZONE,
   TokenProvider,
@@ -30,6 +33,8 @@ export const US_DAILY_PRICE_LOOKBACK_DAYS = 7;
 export const DOMESTIC_DAILY_PRICE_LOOKBACK_DAYS = 4;
 /** 미국 배당은 시세와 같은 시작일부터 이만큼 뒤(배당락일 기준)까지 받는다 (공시된 지급 예정분 포함) */
 export const US_DIVIDEND_FUTURE_YEARS = 1;
+/** API 요청 기록(RequestLog)은 이만큼(일) 남기고 그 전 행은 지운다 */
+export const REQUEST_LOG_RETENTION_DAYS = 90;
 
 /** --run=<이름>으로 한 번 실행할 수 있는 잡 */
 export const BATCH_JOB_NAMES = [
@@ -40,6 +45,7 @@ export const BATCH_JOB_NAMES = [
   'us-dividends-backfill',
   'domestic-daily-prices',
   'expired-tokens',
+  'request-log-cleanup',
 ] as const;
 export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
 
@@ -53,6 +59,7 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - us-dividends-backfill: 스케줄 없음. --run으로 미국 배당 2년 전 ~ 1년 후를 한 번 적재
  * - 13:30 국내 주식·ETF 일별 시세 오늘−4일 ~ 오늘 (data.go.kr) — 전 영업일 시세가 낮에 공개됨
  * - 00:00 refresh token이 만료된 로그인 세션(Token 행) 삭제 (updatedAt 기준)
+ * - 04:00 90일 지난 API 요청 기록(RequestLog 행) 삭제
  * 국내 배당은 배치가 아니라 조회 API에서 가져온다 (국내 시세도 조회 때 KIS로 하루치를 보충).
  * 각 잡은 실패해도 예외를 로그로 남기고 프로세스는 계속 돈다(다음 날 다시 실행).
  */
@@ -68,6 +75,7 @@ export class BatchJobs {
     private readonly domesticDailyPriceFetcher: DomesticDailyPriceFetcher,
     private readonly tokenProvider: TokenProvider,
     private readonly batchHistoryWriter: BatchHistoryWriter,
+    private readonly requestLogWriter: RequestLogWriter,
   ) {}
 
   @Cron('0 16 * * *', {
@@ -161,6 +169,21 @@ export class BatchJobs {
     );
   }
 
+  /** 한국 시간 오늘 − 90일 00:00보다 이전에 도착한 요청 기록을 지운다 */
+  @Cron('0 4 * * *', {
+    name: 'request-log-cleanup',
+    timeZone: BATCH_TIME_ZONE,
+    waitForCompletion: true,
+  })
+  cleanUpRequestLogs(): Promise<boolean> {
+    const before = parseKstDateTime(
+      `${addDays(todayInSeoul(), -REQUEST_LOG_RETENTION_DAYS)}T00:00:00`,
+    );
+    return this.run('request-log-cleanup', () =>
+      this.requestLogWriter.deleteBefore(before),
+    );
+  }
+
   /** 이름으로 잡 하나를 바로 실행 (main.ts의 --run) */
   runByName(name: BatchJobName): Promise<boolean> {
     switch (name) {
@@ -178,6 +201,8 @@ export class BatchJobs {
         return this.importDomesticDailyPrices();
       case 'expired-tokens':
         return this.deleteExpiredTokens();
+      case 'request-log-cleanup':
+        return this.cleanUpRequestLogs();
     }
   }
 

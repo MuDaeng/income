@@ -5,6 +5,7 @@ import {
   BatchStatus,
   type ClientToken,
   ClientType,
+  type RequestLog,
   Currency,
   SearchType,
   type Security,
@@ -21,6 +22,7 @@ describe('AdminService.getBatchHistories', () => {
     {} as Repository<Security>,
     {} as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
   );
 
   beforeEach(() => {
@@ -62,6 +64,7 @@ describe('AdminService.getPriceSearches', () => {
     { find: findSecurities } as unknown as Repository<Security>,
     {} as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
   );
   const createdAt = new Date('2026-11-01T00:00:00Z');
   const updatedAt = new Date('2026-11-17T07:00:00Z');
@@ -117,6 +120,7 @@ describe('AdminService.getClientTokens', () => {
     {} as Repository<Security>,
     { find } as unknown as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
   );
 
   beforeEach(() => {
@@ -160,6 +164,7 @@ describe('AdminService 비과세 배당 지정', () => {
     securityRepository as unknown as Repository<Security>,
     {} as Repository<ClientToken>,
     taxFreeDividendRepository as unknown as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
   );
   const createdAt = new Date('2026-11-30T10:00:00+09:00');
   const updatedAt = new Date('2026-11-30T11:00:00+09:00');

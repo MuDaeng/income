@@ -1,13 +1,13 @@
 # Batch app
 
-`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule` and `BatchHistoryModule`.
+`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule`, `BatchHistoryModule` and `RequestLogModule`.
 
 Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`: `BatchJobs` (`scheduler/batch.jobs.ts`) holds the `@Cron` jobs. The app root keeps only `main.ts` and `batch.module.ts`.
 
 ## Commands
 
 - `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
-- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|domestic-daily-prices|expired-tokens>`. Exit code 1 on failure.
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
 - On startup the app logs each job's next run.
 
 ## Schedule
@@ -22,6 +22,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 | 14:30 | `us-daily-prices` | US daily prices + US dividends (below). |
 | 13:30 | `domestic-daily-prices` | Domestic stock + ETF daily prices (below). |
 | 00:00 | `expired-tokens` | Expired login sessions (below). |
+| 04:00 | `request-log-cleanup` | API request logs older than 90 days (below). |
 
 ### `us-daily-prices` (14:30 KST)
 
@@ -41,6 +42,11 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 - `TokenProvider.deleteExpiredRefreshTokens` (`TokenModule` in `libs/common/src/auth/`) deletes every `Token` row whose `updatedAt` is older than `JWT_REFRESH_EXPIRES_IN`. Each issue/reissue updates the row, so such a row's refresh token has expired.
 - `AuthService.loginWithOauth` also prunes the logging-in user's expired rows.
+
+### `request-log-cleanup` (04:00 KST)
+
+- `RequestLogWriter.deleteBefore` (`libs/common/src/request-log/`) deletes every `RequestLog` row whose `requestedAt` is before `todayInSeoul()` − 90 days (`REQUEST_LOG_RETENTION_DAYS`) at 00:00 KST, in one `delete` with `LessThan`.
+- The job result is `{ deleted }`. See `request-log.md`.
 
 ### `us-dividends-backfill` (no schedule)
 

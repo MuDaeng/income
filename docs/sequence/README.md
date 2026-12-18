@@ -10,17 +10,18 @@
 
 | 파일 | 컨트롤러 | 엔드포인트 수 |
 |---|---|---|
-| [admin.md](./admin.md) | `AdminController` (`/admin`) | 6 |
+| [admin.md](./admin.md) | `AdminController` (`/admin`) | 7 |
 | [auth.md](./auth.md) | `AuthController` (`/auth`) | 5 |
 | [account.md](./account.md) | `AccountController` (`/accounts`) | 4 |
 | [balance.md](./balance.md) | `BalanceController` (`/balance`) | 15 |
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 33 |
+| 합계 | | 34 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
+- [GET /admin/request-logs](./admin.md#get-adminrequest-logs)
 - [GET /admin/security-searches/price](./admin.md#get-adminsecurity-searchesprice)
 - [GET /admin/client-tokens](./admin.md#get-adminclient-tokens)
 - [GET /admin/tax-free-dividends](./admin.md#get-admintax-free-dividends)
@@ -74,6 +75,7 @@
    - JSON body parser(한도 1mb), `cookie-parser`, CORS(`FRONTEND_URL1`·`FRONTEND_URL2`, credentials 허용)
    - `RefreshTokenContextMiddleware`: 모든 라우트(`*path`)에서 `AsyncLocalStorage` 컨텍스트를 열고 `res`를 넣는다. 서비스가 부르는 `RefreshTokenContext`가 이 컨텍스트로 refresh token cookie를 읽고 쓴다(이 서비스 호출은 다이어그램에 그린다).
    - `RequestIpMiddleware`: 모든 라우트에서 클라이언트 IP(`req.ip`)를 `AsyncLocalStorage` 컨텍스트에 둔다. 저장할 때 `RequestIpSubscriber`가 `BaseTimeEntity`의 `createdIp`·`updatedIp`에 넣는다.
+   - `RequestLogMiddleware`: 모든 라우트에서(`OPTIONS` 제외) 응답이 끝나면(`res` `'finish'`) `RequestLogWriter.insert`로 `request_log`에 한 행(시각, IP, 사용자 id, 메서드, url, 상태코드, 소요 시간, User-Agent)을 남긴다. 404·401·403·500도 남고, 저장 실패는 경고 로그만 남긴다. 다이어그램에는 그리지 않는다([docs/api/request-log.md](../api/request-log.md)).
 2. **전역 Guard: `ThrottlerGuard`** (`APP_GUARD`, `rate-limit.ts`)
    - 클라이언트 IP(`req.ip`, `trust proxy 1`)마다 1분 창. 기본 100회, `@Throttle(AUTH_THROTTLE)` 라우트(`/auth/google`, `/auth/google/callback`, `/auth/access`, `/auth/reissue`) 10회, `@Throttle(PRICE_THROTTLE)` 라우트(`GET /daily-securities`, `GET /dividends`) 30회. 넘으면 **429**.
 3. **컨트롤러·라우트 Guard** (컨트롤러에 붙은 것 → 라우트에 붙은 것 순서)

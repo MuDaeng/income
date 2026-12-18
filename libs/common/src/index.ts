@@ -10,3 +10,4 @@ export * from './tax/index.js';
 export * from './expense/index.js';
 export * from './client/index.js';
 export * from './batch/index.js';
+export * from './request-log/index.js';

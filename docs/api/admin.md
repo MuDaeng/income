@@ -10,6 +10,17 @@
 
 `AdminService.getBatchHistories`. `limit` 1–100, default 20. Returns `BatchHistory` rows newest `startedAt` first (see `batch.md`).
 
+## `GET /admin/request-logs?from&to&ip&userId&statusGroup&path&beforeId&limit`
+
+`AdminService.getRequestLogs`, query `admin/restapi/dto/request-log.schema.ts`. Returns `RequestLogItemDto[]` = `[{ id, requestedAt, ip, userId, method, url, status, durationMs, userAgent }]` (`ip`, `userId`, `userAgent` nullable), newest `id` first. What gets recorded is in `request-log.md`.
+
+- `from`/`to` ('YYYY-MM-DD', optional, inclusive, `isOrderedDateRange`): KST date of `requestedAt`; `from` 00:00:00 to `to` 23:59:59 through `dateRangeFilter`. The response is an array, so they are not echoed back.
+- `ip` (1–45 chars): exact match. `userId` (positive int): exact match.
+- `statusGroup` ('2'|'3'|'4'|'5'): `status` between n00 and n99.
+- `path`: prefix match on `url` (`Like('<path>%')`, with `%`, `_`, `\` escaped).
+- `beforeId` (positive int): cursor, rows with `id < beforeId`. Pass the last `id` of the previous page.
+- `limit` 1–200, default 50.
+
 ## `GET /admin/security-searches/price`
 
 `AdminService.getPriceSearches`. Returns every `SecuritySearch` row with `type = PRICE` as `[{ securityId, name, lastSearchDate, createdAt, updatedAt }]`, newest `lastSearchDate` first (then `securityId`).

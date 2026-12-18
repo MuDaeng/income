@@ -30,6 +30,31 @@ sequenceDiagram
     AC-->>C: 200 BatchHistoryItemDto[]
 ```
 
+## GET /admin/request-logs
+
+API 요청 기록(`request_log`)을 id 최신순으로 조회한다. 날짜·IP·사용자·상태코드 앞자리·경로 앞부분으로 거르고, `beforeId` 커서로 다음 페이지를 읽는다. 기록 자체는 `RequestLogMiddleware`가 남긴다([README](./README.md#공통-요청-흐름)).
+
+- 인증: JWT + 관리자
+- 입력: query `requestLogSchema` (`from?`, `to?`, `ip?`, `userId?`, `statusGroup?`, `path?`, `beforeId?`, `limit`)
+- 응답: `RequestLogItemDto[]`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant RLR as RequestLogRepository
+    participant DB as MySQL
+    C->>AC: GET /admin/request-logs?from&to&ip&userId&statusGroup&path&beforeId&limit → getRequestLogs(query)
+    AC->>AS: getRequestLogs(query)
+    Note over AS: from 00:00:00·to 23:59:59(KST) → requestedAt 조건,<br/>statusGroup → status BETWEEN n00 AND n99, path → url LIKE 'path%'(이스케이프)
+    AS->>RLR: find(where requestedAt?·ip?·userId?·status?·url?·id < beforeId?, order id DESC, take limit)
+    RLR->>DB: SELECT request_log WHERE ... ORDER BY id DESC LIMIT limit
+    RLR-->>AS: RequestLog[]
+    AS-->>AC: RequestLogItemDto[]
+    AC-->>C: 200 RequestLogItemDto[]
+```
+
 ## GET /admin/security-searches/price
 
 종목별 일별 시세 온라인 조회 기록(`security_search`, `type = PRICE`)을 `lastSearchDate` 최신순으로 돌려준다. 종목명은 `Security`에서 따로 읽는다.
