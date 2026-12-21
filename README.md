@@ -28,7 +28,7 @@
 - Zod 요청 검증, Swagger (`/api-docs`, 운영 환경에서는 비활성)
 - Passport (Google OAuth 2.0, JWT), `@nestjs/schedule`, `@nestjs/throttler`
 - Vitest, oxlint
-- 배포: GitHub Actions(self-hosted runner) → AWS Lightsail 서울 (pm2 + Nginx), DB는 Lightsail 관리형 MySQL
+- 배포: GitHub Actions(self-hosted runner) → AWS Lightsail 서울 (pm2 + Nginx), DB는 Lightsail 관리형 MySQL. 구성도: `docs/architecture/architecture.drawio` (draw.io로 열기)
 - 요청 모니터링: GoAccess 대시보드 `https://api.mudaeng.online/goaccess/` (Google 로그인, oauth2-proxy가 허용 이메일만 통과. nginx access log 기반 IP·URL·상태코드). 줄 단위(IP·URL·상태)로 보려면 Logdy `https://api.mudaeng.online/logdy/` (같은 Google 로그인). 스캐너·SSH 로그인 실패는 fail2ban이 차단. 설치는 `deploy/nginx/api.mudaeng.online.conf` 상단
 
 ## 외부 데이터
