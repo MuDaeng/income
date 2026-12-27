@@ -1,12 +1,54 @@
 name: Deploy to EC2
 
+# master push와 모든 PR에서 lint·타입·테스트·빌드를 돌리고, master push는 검사를 통과해야 배포한다
 on:
   push:
     branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
+  # 운영 서버(self-hosted)가 아닌 GitHub 서버에서 돈다. 테스트는 DB·.env 없이 돈다
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: |
+          npm run build
+          npm run build:batch
+
   deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: self-hosted
+    # 배포는 한 번에 하나만. 진행 중인 배포는 끊지 않는다
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     steps:
       - name: Deploy
         shell: bash
@@ -15,7 +57,9 @@ jobs:
           export NVM_DIR="$HOME/.nvm"
           . "$NVM_DIR/nvm.sh"
           cd ~/income
-          git pull origin master
+          # 검사를 통과한 이 커밋까지만 올린다 (pull은 그 사이 push된 검사 전 커밋까지 가져온다)
+          git fetch origin master
+          git merge --ff-only "$GITHUB_SHA"
           npm ci
           npm run build
           npm run build:batch
