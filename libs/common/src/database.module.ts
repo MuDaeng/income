@@ -8,6 +8,7 @@ import {
 } from 'typeorm-transactional';
 import { RequestIpSubscriber } from './base/request-ip.subscriber.js';
 import { dbConfig } from './config/db.config.js';
+import { MIGRATIONS } from './migration/index.js';
 
 /**
  * @Transactional()이 쓸 DataSource를 등록한다.
@@ -22,17 +23,26 @@ export const registerTransactionalDataSource = (
     return addTransactionalDataSource(new DataSource(options));
 };
 
+/** DB 접속 옵션. 앱(DatabaseModule)과 migration 앱이 같은 설정으로 접속한다 */
+export const databaseOptions = (db: ConfigType<typeof dbConfig>) => ({
+    type: 'mysql' as const,
+    ...db,
+    // DB 서버 time_zone(+09:00)과 맞춤: mysql2가 TIMESTAMP/DATETIME 값을 Node 서버 시간대(EC2는 UTC)가 아닌 KST로 해석·전송
+    timezone: '+09:00',
+    // 스키마는 migration으로만 바꾼다 (엔티티 실수로 운영 컬럼이 지워지지 않게)
+    synchronize: false,
+    migrations: MIGRATIONS,
+});
+
 @Module({
     imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [dbConfig] }),
         TypeOrmModule.forRootAsync({
             inject: [dbConfig.KEY],
             useFactory: (db: ConfigType<typeof dbConfig>) => ({
-                type: 'mysql',
-                ...db,
-                // DB 서버 time_zone(+09:00)과 맞춤: mysql2가 TIMESTAMP/DATETIME 값을 Node 서버 시간대(EC2는 UTC)가 아닌 KST로 해석·전송
-                timezone: '+09:00',
-                synchronize: true,
+                ...databaseOptions(db),
+                // 운영은 배포가 앱을 다시 띄우기 전에 migration 앱으로 한 번 실행한다. 로컬은 기동할 때 밀린 것을 실행한다
+                migrationsRun: process.env.NODE_ENV !== 'production',
                 autoLoadEntities: true,
                 subscribers: [RequestIpSubscriber],
             }),

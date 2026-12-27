@@ -26,6 +26,15 @@
         "tsConfigPath": "apps/batch/tsconfig.app.json"
       }
     },
+    "migration": {
+      "type": "application",
+      "root": "apps/migration",
+      "entryFile": "main",
+      "sourceRoot": "apps/migration/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/migration/tsconfig.app.json"
+      }
+    },
     "common": {
       "type": "library",
       "root": "libs/common",

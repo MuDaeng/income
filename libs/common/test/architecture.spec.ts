@@ -64,9 +64,15 @@ describe('아키텍처 규칙', () => {
   });
 
   it('데이터 접근은 주입한 Repository 메서드로만 한다 (createQueryBuilder, query(), getRepository 금지)', () => {
+    // migration과 그 파일을 만드는 코드는 스키마를 바꾸는 SQL이라 예외
+    const files = sourceFiles().filter(
+      (file) =>
+        !file.startsWith('libs/common/src/migration/') &&
+        file !== 'apps/migration/src/migration-source.ts',
+    );
     expect(
       findViolations(
-        sourceFiles(),
+        files,
         /\bcreateQueryBuilder\b|\.query\s*\(|\bgetRepository\s*\(/,
       ),
     ).toEqual([]);

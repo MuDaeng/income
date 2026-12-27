@@ -28,7 +28,7 @@
 - Zod 요청 검증, Swagger (`/api-docs`, 운영 환경에서는 비활성)
 - Passport (Google OAuth 2.0, JWT), `@nestjs/schedule`, `@nestjs/throttler`
 - Vitest, oxlint
-- 배포: `master` push마다 GitHub Actions가 lint·타입·테스트·빌드를 검사하고, 통과하면 배포 (PR은 검사만). self-hosted runner → AWS Lightsail 서울 (pm2 + Nginx), DB는 Lightsail 관리형 MySQL. 구성도: `docs/architecture/architecture.png` (원본 `architecture.drawio`)
+- 배포: `master` push마다 GitHub Actions가 lint·타입·테스트·빌드·migration을 검사하고, 통과하면 DB migration을 실행한 뒤 배포 (PR은 검사만). self-hosted runner → AWS Lightsail 서울 (pm2 + Nginx), DB는 Lightsail 관리형 MySQL. 구성도: `docs/architecture/architecture.png` (원본 `architecture.drawio`)
 - 요청 모니터링: GoAccess 대시보드 `https://api.mudaeng.online/goaccess/` (Google 로그인, oauth2-proxy가 허용 이메일만 통과. nginx access log 기반 IP·URL·상태코드). 줄 단위(IP·URL·상태)로 보려면 Logdy `https://api.mudaeng.online/logdy/` (같은 Google 로그인). 스캐너·SSH 로그인 실패는 fail2ban이 차단. 설치는 `deploy/nginx/api.mudaeng.online.conf` 상단
 
 ## 외부 데이터
@@ -46,6 +46,7 @@
 apps/
   api/     HTTP API (admin, auth, balance, security, user)
   batch/   매일 도는 수집·정리 작업 (HTTP 없음)
+  migration/  DB migration 실행·확인 명령
 libs/
   common/  DB 설정, TypeORM 엔티티, 외부 API 클라이언트, JWT 발급, 수집 로직,
            공통 헬퍼(날짜 계산, 통화별 버림, 나눠서 upsert) (api·batch 공용)
@@ -133,13 +134,17 @@ MySQL과 루트의 `.env`가 필요합니다. 주요 항목:
 - 인증: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`
 - 외부 API: `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET`, `MASSIVE_API_KEY`, `DATA_GO_KR_SERVICE_KEY`, `KIS_CLIENT_ID`, `KIS_CLIENT_SECRET`
 
-DB 스키마는 엔티티 정의로 자동 동기화됩니다 (`synchronize: true`). 기동할 때 DB 연결에 실패하면 계속 다시 시도하고, 시도할 때마다 실제 오류(Access denied, SSL 거부 등)를 로그에 남깁니다.
+DB 스키마는 migration(`libs/common/src/migration/`)으로만 바뀝니다. 로컬에서는 앱이 기동할 때 밀린 migration을 실행하고, 운영에서는 배포가 앱을 다시 띄우기 전에 실행합니다. 기동할 때 DB 연결에 실패하면 계속 다시 시도하고, 시도할 때마다 실제 오류(Access denied, SSL 거부 등)를 로그에 남깁니다.
 
-외래키가 걸린 테이블의 PK를 바꿀 때는 `synchronize`가 `Cannot drop index 'PRIMARY': needed in a foreign key constraint`로 실패하므로 나눠서 배포합니다.
+엔티티를 바꾸면 migration을 만듭니다.
 
-1. 관련 `@ManyToOne` 관계를 빼고 배포 → 외래키 삭제 후 PK·컬럼 변경
-2. 새 외래키가 참조할 부모 행을 DB에 직접 추가 (예: `account`)
-3. 관계를 되돌려 배포 → 외래키 재생성
+```bash
+npm run migration:run                         # 밀린 migration 실행 + 스키마가 엔티티와 같은지 확인
+npm run migration:generate -- AddStockSplit   # 차이로 파일 생성 → SQL 확인 → migration/index.ts에 추가
+npm run migration:check                       # 확인만
+```
+
+이름이나 타입을 바꾸면 생성된 SQL이 컬럼을 지우고 새로 만들 수 있으니 꼭 확인합니다. 외래키가 걸린 PK를 바꾸는 방법은 `.claude/skills/entity-pk-migration/SKILL.md`에 있습니다.
 
 ## 빌드·테스트
 

@@ -26,6 +26,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `npm run start` / `npm run start:dev`: run the `api` app (Nest CLI, rspack builder). Listens on `PORT` (default 8080); Swagger UI at `/api-docs` (not served when `NODE_ENV=production`).
 - `npm run build`: build to `dist/apps/api`; `npm run start:prod` runs the built output.
 - `npm run build:batch` / `start:batch` / `start:batch:dev` / `start:batch:prod`: the `batch` app. One job now: `node dist/apps/batch/main --run=<job>` (job names in `docs/api/batch.md`).
+- `npm run migration:run` / `migration:check` / `migration:generate -- <Name>`: apply pending migrations and check the schema, only check, or write a new one.
 - `npm run lint`: oxlint, type-aware. `typescript/no-floating-promises` is an error, so await repository calls.
 - `npm run typecheck`: `tsc` over `tsconfig.spec.json` (all of `apps/` and `libs/`, `src` and `test`). The root `tsconfig.json` has `"files": []`, so `tsc -p tsconfig.json` checks nothing.
 - `npm test`: Vitest unit tests. Single file: `npx vitest run apps/api/test/balance/restapi/balance.service.spec.ts`; single test: add `-t "<name>"`.
@@ -43,6 +44,7 @@ Nest monorepo (`nest-cli.json`, `monorepo: true`), ESM throughout (relative impo
 
 - `apps/api`: the HTTP API. `ApiModule` is the root. It imports `DatabaseModule`, the throttler (see `docs/api/rate-limit.md`) and one feature module per business area. It only imports feature modules; a feature's controllers and providers are declared in its own module, so `ApiModule` stays a list of areas.
 - `apps/batch`: daily jobs, no HTTP. The `@Cron` entry layer is `apps/batch/src/scheduler/`; the app root keeps only `main.ts` and `batch.module.ts`.
+- `apps/migration`: one-shot command that applies DB migrations and checks the schema against the entities (see TypeORM and database pitfalls). No server.
 - `libs/common` (`@app/common`, path alias in `tsconfig.json`, resolved in Vitest via `resolve.tsconfigPaths`): entities grouped by domain, `DatabaseModule` (global `ConfigModule` loading `.env` + `config/db.config.ts`, and `TypeOrmModule.forRootAsync` for MySQL), external API clients, `TokenModule`/`TokenProvider`, the batch import fetchers and shared helpers. Code goes here only when the batch also uses it or it is generic; api-only code stays in `apps/api`.
 
 ### Feature folders
@@ -160,12 +162,17 @@ Cycles between providers, modules or files are not allowed, because they hide th
 
 ## TypeORM and database pitfalls
 
-- `synchronize: true` alters the live DB schema on every boot from entity definitions, so entity changes are schema changes.
+- The schema changes only through migrations (`synchronize: false`), so an entity mistake can't drop production columns. After changing an entity:
+  1. `npm run migration:run` (local DB up to date), then `npm run migration:generate -- <PascalCaseName>` writes the SQL difference to `libs/common/src/migration/`.
+  2. Read the SQL. TypeORM turns a rename or type change into DROP + ADD, which loses data: rewrite it as `CHANGE`/`MODIFY`, and add any data backfill.
+  3. Add the class to `MIGRATIONS` in `migration/index.ts` and run `npm run migration:run`. It fails while the schema still differs from the entities.
+- Never edit a migration that is already on `master`; add a new one. MySQL DDL can't be rolled back, so keep each migration small.
+- Production: the deploy runs `node dist/apps/migration/main` before `pm2 reload`, and stops there on failure, so the old code keeps running on the new schema for a moment. Drop a column one deploy after the code stops using it. Elsewhere (`NODE_ENV` ≠ `production`) the apps run pending migrations at boot (`migrationsRun`).
 - `autoLoadEntities` only loads entities passed to some `forFeature()`. Every entity on either side of a relation must be registered, or startup fails with `Entity metadata for X#y was not found`.
 - Time zone: `DatabaseModule` uses `timezone: '+09:00'` and the MySQL server must run with `time_zone = +09:00` too (`default-time-zone`; RDS parameter group `Asia/Seoul`). `createdAt`/`updatedAt` are MySQL-filled `TIMESTAMP`s; change both settings together or times shift by 9 hours.
 - Per-group sequence numbers (max + 1) are assigned in a Writer, not in entity listeners (`@BeforeInsert` has no DI). In a `@Transactional()` service method, first lock the owning parent row by PK (`findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })`), then read the group's last row with `findOne({ order: { sequence: 'DESC' } })` and save `+ 1`. Locking the sequence table's own range query instead deadlocks through InnoDB gap locks (verified: 2 of 5 concurrent saves failed even with 3 retries); a PK lock on the parent serialises same-owner saves without deadlock (verified with 10). See `AccountWriter.lockOwner` then `PurchaseWriter` `append`/`sell`.
 - `Oauth → User` is a unidirectional `@ManyToOne`, so there is no cascade from `User`. Save the `User` first, then the `Oauth` with `user` set, in one `@Transactional()` method (`AuthService.findOrCreateOauthUser`).
-- Changing the PK of a table that a foreign key uses, or `Token`'s PK/columns, breaks `synchronize` and needs a staged deploy: follow the `entity-pk-migration` skill (`.claude/skills/entity-pk-migration/SKILL.md`).
+- Changing the PK of a table that a foreign key uses, or `Token`'s PK/columns, needs hand-written steps in the migration: follow the `entity-pk-migration` skill (`.claude/skills/entity-pk-migration/SKILL.md`).
 
 ## External API pitfalls
 

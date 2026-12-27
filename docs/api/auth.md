@@ -65,7 +65,7 @@ Feature folder `apps/api/src/auth/` (`AuthModule`). Entities `[Oauth, User, Toke
 
 ## Changing the `Token` table
 
-Changing `Token`'s PK/columns with existing rows breaks `synchronize` (e.g. the move from one-row-per-user added `userId` NOT NULL → existing rows got 0 → FK failure, the app won't boot). Empty `token` first (`DELETE FROM token;`, everyone logs in again once). An emptied table recovers even after a failed boot.
+Changing `Token`'s PK/columns with existing rows fails (e.g. adding `userId` NOT NULL gives existing rows 0 → FK failure). Empty `token` in the same migration first (everyone logs in again once). See the `entity-pk-migration` skill.
 
 ## Rate limits
 

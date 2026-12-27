@@ -40,6 +40,9 @@
       "path": "./apps/batch/tsconfig.app.json"
     },
     {
+      "path": "./apps/migration/tsconfig.app.json"
+    },
+    {
       "path": "./tsconfig.spec.json"
     }
   ]
