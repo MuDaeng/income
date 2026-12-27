@@ -203,6 +203,7 @@ Details in `docs/api/external-clients.md`. Call each provider only through its c
 - JWT: `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (must differ), `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` (seconds).
 - CORS: `FRONTEND_URL1` / `FRONTEND_URL2`; `FRONTEND_URL1` is also the post-login redirect target.
 - External APIs (see `docs/api/external-clients.md`): `TOSS_CLIENT_ID` / `TOSS_CLIENT_SECRET` (the caller's IP must be on Toss's allowed list), `MASSIVE_API_KEY`, `DATA_GO_KR_SERVICE_KEY`, `KIS_CLIENT_ID` / `KIS_CLIENT_SECRET`.
+- Web push: `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT`. Notifications are off while any is missing (see `docs/api/notifications.md`).
 
 ## Code checks
 

@@ -20,7 +20,7 @@
 - **기간 수익률**: 기간 말 평가수익 + 기간 배당금, 원금 대비 수익금·수익률 (매수 시점 환율 기준이라 환차익 포함)
 - **월별 잔고**: 월말별 원금·평가금액·누적 배당금
 - **주식 분할·병합 반영**: 분할만으로 평가금액·원금·수익률·배당이 바뀌지 않게 수량을 시세 날짜 기준으로 환산 (미국은 Massive, 국내 액면분할은 KIS에서 자동 수집, ETF 분할·무상증자는 관리자가 등록)
-- **알림**: 배당락일 직전 거래일, 배당 지급 예정일, 배당 감소 공시를 웹 푸시로 알림 (종류별로 동의한 사용자만, 관리자는 배치 실패 알림도. 서버에 VAPID 키를 넣기 전까지는 꺼져 있음)
+- **알림**: 배당락일 직전 거래일, 배당 지급 예정일, 배당 감소 공시를 웹 푸시로 알림 (종류별로 동의한 사용자만, 관리자는 배치 실패 알림도. `.env`에 VAPID 키가 없으면 꺼짐)
 - **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정, 주식 분할·병합 등록 (`admin` 권한 사용자만)
 - **데이터 자동 수집**: 매일 종목 목록·국내/미국 시세·환율·미국 배당·미국 주식 분할을 가져오는 배치, 조회 시 국내 배당·액면분할을 하루 한 번 갱신하고 국내·미국 시세 하루치를 KIS로 보충(미국은 배치 전 오전 공백을 채움)(전량 매도 후 1년이 지난 종목은 갱신하지 않음) (API에는 수집용 엔드포인트가 없음)
 - **보안**: Google 로그인 CSRF 방지(state 쿠키), IP별 요청 수 제한(기본 분당 100회, 인증·공개 조회 API는 더 낮게)
@@ -154,6 +154,7 @@ MySQL과 루트의 `.env`가 필요합니다. 주요 항목:
 - 서버: `PORT`, `HOST`, `API_URL`, `FRONTEND_URL1`, `FRONTEND_URL2`, `NODE_ENV`
 - 인증: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`
 - 외부 API: `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET`, `MASSIVE_API_KEY`, `DATA_GO_KR_SERVICE_KEY`, `KIS_CLIENT_ID`, `KIS_CLIENT_SECRET`
+- 웹 푸시: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`(`npx web-push generate-vapid-keys`로 만들고 환경마다 다르게), `VAPID_SUBJECT`(연락처, `https:` 또는 `mailto:` 주소). 하나라도 없으면 알림이 꺼짐
 
 DB 스키마는 migration(`libs/common/src/migration/`)으로만 바뀝니다. 로컬에서는 앱이 기동할 때 밀린 migration을 실행하고, 운영에서는 배포가 앱을 다시 띄우기 전에 실행합니다. 기동할 때 DB 연결에 실패하면 계속 다시 시도하고, 시도할 때마다 실제 오류(Access denied, SSL 거부 등)를 로그에 남깁니다.
 

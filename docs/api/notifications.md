@@ -4,7 +4,7 @@ Users agree per notification type and register each browser; the batch sends. En
 
 ## Turning it on (VAPID keys)
 
-`libs/common/src/config/web-push.config.ts` returns `{ publicKey, privateKey, subject }`, all null for now. While any of them is null the whole feature is off: `enabled` is false, registering and testing answer 409, the `notifications` job records `{ "skipped": true }` as `SUCCESS`, and failed jobs notify nobody. Consents can still be read and changed. Once the keys are decided, only that file changes.
+`web-push.config.ts` reads `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (from `npx web-push generate-vapid-keys`, a separate pair per environment) and `VAPID_SUBJECT` (an `https:` or `mailto:` contact that push services see). While any of them is missing or empty the whole feature is off: `enabled` is false, registering and testing answer 409, the `notifications` job records `{ "skipped": true }` as `SUCCESS`, and failed jobs notify nobody. Consents can still be read and changed.
 
 Changing the key pair later invalidates every stored subscription: browsers must subscribe again with the new public key.
 

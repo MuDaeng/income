@@ -10,14 +10,14 @@ export interface WebPushSettings {
 }
 
 /**
- * 웹 푸시(VAPID) 키. 아직 정하지 않아 모두 null이고, 하나라도 null이면 알림 기능 전체가 꺼진다
- * (WebPushClient.publicKey가 null). 키를 정하면 여기 한 곳만 바꾸면 api와 batch에서 함께 켜진다
+ * 웹 푸시(VAPID) 키. 하나라도 없거나 비어 있으면(null) 알림 기능 전체가 꺼진다 (WebPushClient.publicKey가 null).
+ * 키 쌍을 바꾸면 저장된 구독을 모두 쓸 수 없게 된다
  */
 export const webPushConfig = registerAs(
   'webPush',
   (): WebPushSettings => ({
-    publicKey: null,
-    privateKey: null,
-    subject: null,
+    publicKey: process.env.VAPID_PUBLIC_KEY || null,
+    privateKey: process.env.VAPID_PRIVATE_KEY || null,
+    subject: process.env.VAPID_SUBJECT || null,
   }),
 );
