@@ -193,6 +193,7 @@ const RULE_2025: IncomeTaxRule = {
   ...RULE_2023,
   yellowUmbrellaLimits: [
     { upTo: '40000000', limit: '6000000' },
+    { upTo: '60000000', limit: '5000000' },
     { upTo: '100000000', limit: '4000000' },
     { upTo: null, limit: '2000000' },
   ],

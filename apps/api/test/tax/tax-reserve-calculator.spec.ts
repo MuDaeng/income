@@ -314,6 +314,46 @@ describe('calculateTaxReserve', () => {
     });
   });
 
+  describe('노란우산공제 한도', () => {
+    /** 수입 1억 2,000만 원에서 경비를 빼 사업소득금액을 incomeAmount로 맞춘다 */
+    const limitOf = (year: number, incomeAmount: number) => {
+      const result = calc(
+        {
+          expenseMode: ExpenseMode.BOOK,
+          contracts: [{ ...CONTRACT, start: `${year}-01`, monthlyAmount: '10000000' }],
+          bookExpenses: String(120_000_000 - incomeAmount),
+          yellowUmbrella: '12000000',
+        },
+        [],
+        year,
+      );
+      expect(result.incomeAmount).toBe(String(incomeAmount));
+      expect(result.yellowUmbrellaDeduction).toBe(result.yellowUmbrellaLimit);
+      return result.yellowUmbrellaLimit;
+    };
+
+    it.each([
+      [40_000_000, '6000000'],
+      [40_000_001, '5000000'],
+      [60_000_000, '5000000'],
+      [60_000_001, '4000000'],
+      [100_000_000, '4000000'],
+      [100_000_001, '2000000'],
+    ])('2025년부터 사업소득금액 %i원이면 %s원', (incomeAmount, limit) => {
+      expect(limitOf(2025, incomeAmount)).toBe(limit);
+      expect(limitOf(2026, incomeAmount)).toBe(limit);
+    });
+
+    it.each([
+      [40_000_000, '5000000'],
+      [40_000_001, '3000000'],
+      [100_000_000, '3000000'],
+      [100_000_001, '2000000'],
+    ])('2024년까지 사업소득금액 %i원이면 %s원', (incomeAmount, limit) => {
+      expect(limitOf(2024, incomeAmount)).toBe(limit);
+    });
+  });
+
   describe('세액공제', () => {
     const book = { expenseMode: ExpenseMode.BOOK };
 
