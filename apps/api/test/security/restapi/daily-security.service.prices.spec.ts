@@ -1,9 +1,13 @@
 import { NotFoundException } from '@nestjs/common';
 import { Between, LessThanOrEqual } from 'typeorm';
 import type { Repository } from 'typeorm';
-import { Currency, DailySecurity, Security } from '@app/common';
+import {
+  Currency,
+  DailySecurity,
+  Security,
+  type SplitRatio,
+} from '@app/common';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
-import type { SplitRatio } from '../../../src/security/stock-split.js';
 import { DailySecurityService } from '../../../src/security/restapi/daily-security.service.js';
 import { splitOf, stockSplitReader } from '../stock-split-providers.js';
 import type { SecurityRefresher } from '../../../src/security/security.refresher.js';

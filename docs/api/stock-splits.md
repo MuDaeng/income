@@ -9,7 +9,7 @@ A split or reverse split must not change the value, cost, return or dividends of
 
 ## Conversion
 
-`security/stock-split.ts` holds the pure functions, `balance/purchase-basis.ts` applies them to purchase rows.
+`libs/common/src/security/split-conversion.ts` holds the conversion functions (the batch uses them too) and the api's `security/stock-split.ts` the rounding; `balance/purchase-basis.ts` applies them to purchase rows.
 
 - Quantity on date D = `amount` × ∏(`ratioTo` / `ratioFrom`) over splits with `basisDate < effectiveDate <= D`; for D before `basisDate` the splits in between are undone. The effective date itself is after the split.
 - Price per share moves the other way, so quantity × price stays the same.

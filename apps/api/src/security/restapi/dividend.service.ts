@@ -3,7 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { Repository } from 'typeorm';
 import {
+  convertPerShare,
   Dividend,
+  dividendBasisDate,
   DividendType,
   Security,
   todayInSeoul,
@@ -12,11 +14,7 @@ import {
 import type { MonthlyDividendResponse } from './dto/monthly-dividend.dto.js';
 import type { MonthlyDividendRequest } from './dto/monthly-dividend.schema.js';
 import { SecurityRefresher } from '../security.refresher.js';
-import {
-  convertPerShare,
-  dividendBasisDate,
-  formatShares,
-} from '../stock-split.js';
+import { formatShares } from '../stock-split.js';
 import { StockSplitReader } from '../stock-split.reader.js';
 
 /** 저장된 배당을 읽어 조회 API 응답을 만든다. 원천에서 받아 저장하는 일은 DividendFetcher가 한다 */

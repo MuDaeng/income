@@ -2,8 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { Decimal } from 'decimal.js';
 import {
   addYears,
+  convertPerShare,
   Currency,
   type Dividend,
+  dividendBasisDate,
   groupBy,
   type Security,
   toKrw,
@@ -14,12 +16,7 @@ import { DividendReader } from '../security/dividend.reader.js';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { SecurityReader } from '../security/security.reader.js';
 import { SecurityRefresher } from '../security/security.refresher.js';
-import {
-  convertPerShare,
-  dividendBasisDate,
-  formatShares,
-  multiplyShares,
-} from '../security/stock-split.js';
+import { formatShares, multiplyShares } from '../security/stock-split.js';
 import { StockSplitReader } from '../security/stock-split.reader.js';
 import { TaxFreeDividendReader } from '../security/tax-free-dividend.reader.js';
 import { AccountReader } from '../user/account.reader.js';

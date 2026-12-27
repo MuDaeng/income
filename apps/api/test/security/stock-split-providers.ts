@@ -1,5 +1,4 @@
-import type { StockSplit } from '@app/common';
-import type { SplitRatio } from '../../src/security/stock-split.js';
+import type { SplitRatio, StockSplit } from '@app/common';
 import { StockSplitReader } from '../../src/security/stock-split.reader.js';
 
 /** 테스트용 분할 하나 (기본 10:1 분할) */

@@ -1,6 +1,5 @@
 import { Decimal } from 'decimal.js';
-import type { PurchaseDateBalance } from '@app/common';
-import type { SplitRatio } from '../security/stock-split.js';
+import type { PurchaseDateBalance, SplitRatio } from '@app/common';
 import { purchaseCost, quantityOn } from './purchase-basis.js';
 
 /** 양도소득 기본공제 (소득세법 제103조, 연 250만원) */

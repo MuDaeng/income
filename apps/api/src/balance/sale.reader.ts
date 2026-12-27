@@ -4,11 +4,11 @@ import type {
   DailyExchangeRate,
   DailySecurity,
   PurchaseDateBalance,
+  SplitRatio,
 } from '@app/common';
 import { DailyPriceReader } from '../security/daily-price.reader.js';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { tradePriceLookupDate } from '../security/price-date.js';
-import type { SplitRatio } from '../security/stock-split.js';
 import { type Sale, saleOf } from './sale.js';
 
 type SoldPurchase = PurchaseDateBalance & { saleDate: string };

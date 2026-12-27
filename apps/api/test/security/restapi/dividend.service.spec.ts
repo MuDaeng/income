@@ -3,11 +3,11 @@ import {
   type Dividend,
   DividendType,
   type Security,
+  type SplitRatio,
 } from '@app/common';
 import { NotFoundException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import { DividendService } from '../../../src/security/restapi/dividend.service.js';
-import type { SplitRatio } from '../../../src/security/stock-split.js';
 import { splitOf, stockSplitReader } from '../stock-split-providers.js';
 import type { SecurityRefresher } from '../../../src/security/security.refresher.js';
 

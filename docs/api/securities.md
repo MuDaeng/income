@@ -48,7 +48,7 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 `Dividend.exDividendDate` is nullable.
 
-- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `security/trading-day.ts`, shared with the Toss import).
+- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `libs/common/src/security/trading-day.ts`, shared with the Toss import).
 - Korea settles T+2, so the ex-date is the trading day before the last trading day on or before the record date. Example: record date 2024-12-31, a market holiday → last trading day 12-30 → ex-date 12-27.
 - Trading days come from `DailyPriceReader.findKrwTradingDays(from − 14 days, to)`: the dates of the stored Samsung Electronics prices (`KRW_CALENDAR_SECURITY_ID`, read through the PK instead of a DISTINCT over every security), loaded once per fetch and only when KIS returned rows.
 - When the list doesn't cover the record date (latest trading day before it, e.g. a future record date, or the list starts less than 7 days before it), it falls back to weekdays only.

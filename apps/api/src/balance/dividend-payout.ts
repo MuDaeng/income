@@ -2,15 +2,14 @@ import { Decimal } from 'decimal.js';
 import {
   Currency,
   type Dividend,
+  dividendBasisDate,
+  isEntitled,
   type PurchaseDateBalance,
+  type SplitRatio,
   toUsd,
   truncateByCurrency,
 } from '@app/common';
-import {
-  dividendBasisDate,
-  multiplyShares,
-  type SplitRatio,
-} from '../security/stock-split.js';
+import { multiplyShares } from '../security/stock-split.js';
 import { dividendTax } from './dividend-tax.js';
 import { sumDecimals } from './money.js';
 import { quantityOn } from './purchase-basis.js';
@@ -31,22 +30,6 @@ export type DividendPayout = {
 
 /** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
 const MIN_USD_DIVIDEND = '0.01';
-
-/**
- * 매수분 하나가 배당을 받을 권리가 있는지.
- * - 배당락일이 있으면: 매수일 < 배당락일 이고 (미매도 또는 매도일 >= 배당락일). 락일 당일 매수는 못 받고, 락일 당일 매도는 받는다
- * - 없으면(예전 행): 매수일 <= 기준일 이고 (미매도 또는 매도일 > 기준일)
- */
-export const isEntitled = (
-  p: Pick<PurchaseDateBalance, 'purchaseDate' | 'saleDate'>,
-  dividend: Pick<Dividend, 'noticeDate' | 'exDividendDate'>,
-): boolean => {
-  const exDate = dividend.exDividendDate ?? null;
-  return exDate
-    ? p.purchaseDate < exDate && (p.saleDate === null || p.saleDate >= exDate)
-    : p.purchaseDate <= dividend.noticeDate &&
-        (p.saleDate === null || p.saleDate > dividend.noticeDate);
-};
 
 /** 배당을 받을 권리가 있는 매수분과 basisDate(기본: 주당 배당금의 기준 날짜) 주식 수 기준 수량 */
 export const entitledShares = (

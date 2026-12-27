@@ -8,6 +8,7 @@ import {
   groupBy,
   type PurchaseDateBalance,
   Security,
+  type SplitRatio,
   todayInSeoul,
   toKrw,
   toUsd,
@@ -23,11 +24,7 @@ import {
   usdStartLookupDate,
 } from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
-import {
-  formatShares,
-  multiplyShares,
-  type SplitRatio,
-} from '../../security/stock-split.js';
+import { formatShares, multiplyShares } from '../../security/stock-split.js';
 import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
 import type {

@@ -19,6 +19,7 @@ import {
   SaleKind,
   Security,
   SecurityCompany,
+  type SplitRatio,
   todayInSeoul,
   toKrw,
   toUsd,
@@ -36,7 +37,6 @@ import {
   formatShares,
   multiplyShares,
   settle,
-  type SplitRatio,
 } from '../../security/stock-split.js';
 import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { AccountReader } from '../../user/account.reader.js';

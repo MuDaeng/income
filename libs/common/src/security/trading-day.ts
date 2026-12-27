@@ -1,4 +1,8 @@
-import { addDays, isWeekend, lastIndexOnOrBefore } from '@app/common';
+import {
+  addDays,
+  isWeekend,
+  lastIndexOnOrBefore,
+} from '../base/iso-date.js';
 
 /** date(포함) 이전 가장 가까운 평일 */
 const weekdayOnOrBefore = (isoDate: string): string => {

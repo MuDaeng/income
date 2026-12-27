@@ -1,5 +1,16 @@
 import { Decimal } from 'decimal.js';
-import { addDays, addMonths, daysBetween, lastDayOfMonth } from '@app/common';
+import {
+  addDays,
+  addMonths,
+  countPerYear,
+  daysBetween,
+  isMonotonic,
+  lastDayOfMonth,
+  REGULAR_COUNTS,
+  SAME_PAYMENT_DAYS,
+  SCHEDULE_SHIFT_DAYS,
+  YEAR_DAYS,
+} from '@app/common';
 import { sumDecimals } from './money.js';
 
 /** 지급 기록 한 회차. perShare는 모든 회차가 같은 날짜의 주식 수 기준이어야 한다 */
@@ -18,14 +29,6 @@ export type DividendProjection = {
   excludedReason: ProjectionExclusion | null;
 };
 
-/** 지급 주기로 인정하는 연간 횟수 (연·반기·4개월·분기·격월·월·주) */
-const REGULAR_COUNTS = [1, 2, 3, 4, 6, 12, 52];
-const YEAR_DAYS = 365;
-/** 같은 주기의 지급일이 해마다 이만큼 달라도 같은 회차로 본다 */
-const SAME_PAYMENT_DAYS = 45;
-/** 지난해 같은 회차와 지급일이 이보다 다르면 지급월이 바뀐 것으로 본다 */
-const SCHEDULE_SHIFT_DAYS = 15;
-
 /** 최근 금액을 볼 때 쓰는 회차 수 */
 const RECENT_PAYMENTS = 5;
 
@@ -37,47 +40,6 @@ export const forecastStart = (today: string): string =>
 export const forecastEnd = (today: string): string =>
   lastDayOfMonth(addMonths(forecastStart(today), 11));
 
-/** 평균 지급 간격(일)에 가장 가까운 연간 횟수 */
-const nearestCount = (gapDays: number): number =>
-  REGULAR_COUNTS.reduce((best, count) =>
-    Math.abs(gapDays - YEAR_DAYS / count) < Math.abs(gapDays - YEAR_DAYS / best)
-      ? count
-      : best,
-  );
-
-/**
- * 지급일(오름차순)로 본 연간 지급 횟수. 2번 미만이면 null.
- * 1. 최근 간격 3개가 같은 주기면 그 주기 (분기 → 월배당 전환을 빨리 따라간다)
- * 2. 마지막 지급의 1년 전에 해당하는 회차가 있으면 그 뒤의 횟수 (4·5·8·11월처럼 간격이 고르지 않아도 맞는다)
- * 3. 없으면(이력 1년 미만) 최근 1년에 관찰된 평균 간격
- */
-const countPerYear = (dates: string[]): number | null => {
-  if (dates.length < 2) {
-    return null;
-  }
-  const recent = dates
-    .slice(-4)
-    .flatMap((date, i, list) =>
-      i === 0 ? [] : [nearestCount(daysBetween(list[i - 1], date))],
-    );
-  if (recent.length === 3 && recent.every((count) => count === recent[0])) {
-    return recent[0];
-  }
-  const last = dates.at(-1)!;
-  const yearAgo = addMonths(last, -12);
-  const distance = (date: string) => Math.abs(daysBetween(date, yearAgo));
-  const counterpart = dates
-    .slice(0, -1)
-    .reduce((best, date) => (distance(date) < distance(best) ? date : best));
-  if (distance(counterpart) <= SAME_PAYMENT_DAYS) {
-    return dates.length - 1 - dates.indexOf(counterpart);
-  }
-  const withinYear = dates.filter((date) => date > yearAgo);
-  return withinYear.length < 2
-    ? 1
-    : nearestCount(daysBetween(withinYear[0], last) / (withinYear.length - 1));
-};
-
 const median = (values: Decimal[]): Decimal => {
   const sorted = values.toSorted((a, b) => a.comparedTo(b));
   const middle = Math.floor(sorted.length / 2);
@@ -85,11 +47,6 @@ const median = (values: Decimal[]): Decimal => {
     ? sorted[middle]
     : sumDecimals([sorted[middle - 1], sorted[middle]]).dividedBy(2);
 };
-
-/** 줄곧 같거나 한 방향으로만 바뀌었는지 */
-const isMonotonic = (values: Decimal[]): boolean =>
-  values.every((value, i) => i === 0 || value.gte(values[i - 1])) ||
-  values.every((value, i) => i === 0 || value.lte(values[i - 1]));
 
 /**
  * index번째(0부터) 추정 회차의 주당 배당.
