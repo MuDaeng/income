@@ -53,6 +53,14 @@ describe('updateTaxReserveSchema', () => {
     });
   });
 
+  it('otherFinancialIncome은 생략하면 기본값을 채우지 않고(저장값 유지), 주면 그대로 받는다', () => {
+    expect(updateTaxReserveSchema.parse(minimal)).not.toHaveProperty('otherFinancialIncome');
+    expect(
+      updateTaxReserveSchema.parse({ ...minimal, otherFinancialIncome: '3000000' }).otherFinancialIncome,
+    ).toBe('3000000');
+    expect(updateTaxReserveSchema.safeParse({ ...minimal, otherFinancialIncome: '-1' }).success).toBe(false);
+  });
+
   it('금액은 DECIMAL(20, 6)에 들어가는 14자리까지 받는다', () => {
     const monthlyAmount = '9'.repeat(14);
     expect(

@@ -160,7 +160,7 @@ export interface TaxReserveResult {
 const rate = (value: Decimal.Value): string => new Decimal(value).toString();
 
 const min = (a: Decimal.Value, b: Decimal.Value): Decimal => Decimal.min(a, b);
-const max0 = (value: Decimal.Value): Decimal => Decimal.max(0, value);
+export const max0 = (value: Decimal.Value): Decimal => Decimal.max(0, value);
 
 /**
  * 계약 기간('YYYY-MM' ~ 'YYYY-MM', 종료 null = 끝 없음)을 year 안으로 자른 구간과 개월 수.
@@ -252,6 +252,28 @@ export const hometownDonationCreditOf = (
 const bracketOf = (rule: IncomeTaxRule, taxBase: Decimal) =>
   rule.brackets.find(({ upTo }) => upTo === null || taxBase.lte(upTo)) ??
   rule.brackets[rule.brackets.length - 1];
+
+/** 과세표준의 산출세액 = 과세표준 × 세율 − 누진공제 (원 단위 버림) */
+export const progressiveTaxOf = (rule: IncomeTaxRule, taxBase: Decimal): Decimal => {
+  const { rate: bracketRate, deduction } = bracketOf(rule, taxBase);
+  return new Decimal(toKrw(max0(taxBase.times(bracketRate).minus(deduction))));
+};
+
+/** 연금계좌 세액공제. 공제율은 종합소득금액이 기준 이하인지로 정한다 */
+export const pensionCreditOf = (
+  rule: IncomeTaxRule,
+  setting: Pick<TaxReserveSettingInput, 'pensionSavings' | 'irpContribution'>,
+  totalIncome: Decimal,
+): { rate: string; credit: string } => {
+  const creditBase = min(
+    min(setting.pensionSavings, rule.pensionSavingsLimit).plus(setting.irpContribution),
+    rule.pensionTotalLimit,
+  );
+  const creditRate = totalIncome.lte(rule.pensionCreditIncomeThreshold)
+    ? rule.pensionCreditHighRate
+    : rule.pensionCreditLowRate;
+  return { rate: creditRate, credit: toKrw(creditBase.times(creditRate)) };
+};
 
 /**
  * 한 해의 세금 적립액과 계약 구간별 월 남는 돈 (추정치). year와 겹치는 계약이 없으면 null.
@@ -388,9 +410,7 @@ export const calculateTaxReserve = (
 
   // 5. 산출세액
   const bracket = bracketOf(rule, taxBase);
-  const calculatedTax = new Decimal(
-    toKrw(max0(taxBase.times(bracket.rate).minus(bracket.deduction))),
-  );
+  const calculatedTax = progressiveTaxOf(rule, taxBase);
 
   // 6. 청년창업 세액감면
   const reductionStart = setting.startupReductionStartYear;
@@ -404,14 +424,11 @@ export const calculateTaxReserve = (
     : '0';
 
   // 7. 세액공제 (감면 후 세액 한도)
-  const pensionBase = min(
-    min(setting.pensionSavings, rule.pensionSavingsLimit).plus(setting.irpContribution),
-    rule.pensionTotalLimit,
+  const { rate: pensionCreditRate, credit: pensionCredit } = pensionCreditOf(
+    rule,
+    setting,
+    incomeAmount,
   );
-  const pensionCreditRate = incomeAmount.lte(rule.pensionCreditIncomeThreshold)
-    ? rule.pensionCreditHighRate
-    : rule.pensionCreditLowRate;
-  const pensionCredit = toKrw(pensionBase.times(pensionCreditRate));
   const bookkeepingCredit =
     setting.expenseMode === ExpenseMode.BOOK && setting.doubleEntryBookkeeping
       ? toKrw(

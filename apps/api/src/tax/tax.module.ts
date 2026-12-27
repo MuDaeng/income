@@ -10,9 +10,10 @@ import { BalanceModule } from '../balance/balance.module.js';
 import { UserModule } from '../user/user.module.js';
 import { TaxReserveController } from './restapi/tax-reserve.controller.js';
 import { TaxReserveService } from './restapi/tax-reserve.service.js';
+import { FinancialIncomeCalculator } from './financial-income.calculator.js';
 import { TaxReserveContractWriter } from './tax-reserve-contract.writer.js';
 
-/** 세금 적립 (종합소득세 적립·월 남는 돈 추정). 금융소득 합계에 BalanceModule의 DividendHistoryCalculator를 쓴다 */
+/** 세금 적립 (종합소득세 적립·월 남는 돈 추정). 금융소득 합계와 연말 예상에 BalanceModule의 배당 Calculator를 쓴다 */
 @Module({
   imports: [
     BalanceModule,
@@ -25,6 +26,6 @@ import { TaxReserveContractWriter } from './tax-reserve-contract.writer.js';
     ]),
   ],
   controllers: [TaxReserveController],
-  providers: [TaxReserveService, TaxReserveContractWriter],
+  providers: [TaxReserveService, FinancialIncomeCalculator, TaxReserveContractWriter],
 })
 export class TaxModule {}

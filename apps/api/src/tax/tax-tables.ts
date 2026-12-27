@@ -88,6 +88,12 @@ export interface DonationCreditTier {
   rate: string;
 }
 
+/** 금융소득 종합과세기준금액: 이자·배당 합계가 연 2,000만 원을 넘으면 종합과세 */
+export const FINANCIAL_INCOME_THRESHOLD = '20000000';
+
+/** 국내 이자·배당 소득세 원천징수세율 (지방소득세 제외) */
+export const FINANCIAL_INCOME_WITHHOLDING_RATE = '0.14';
+
 /** 귀속연도의 종합소득세 세율·공제·한도 */
 export interface IncomeTaxRule {
   brackets: TaxBracket[];

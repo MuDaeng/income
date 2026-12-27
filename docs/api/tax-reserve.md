@@ -6,6 +6,8 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 
 - `tax-tables.ts`: 직종·업종 경비율·연도별 세율과 한도 상수 표.
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, contracts, expenses, tables?)`, a pure function.
+- `financial-income.calculator.ts`: `FinancialIncomeCalculator`, the year's taxed dividends received and expected.
+- `financial-income-tax.ts`: `calculateFinancialIncomeTax(...)`, a pure function for the extra tax above 2,000만 원.
 - `tax-reserve-contract.writer.ts`: `TaxReserveContractWriter`, replaces one year's contracts.
 - `restapi/`: controller, service and DTOs.
 
@@ -29,6 +31,7 @@ JWT. `year` is optional; it defaults to this year in Asia/Seoul. The response is
 - `previousYearEstimatedTax`: `string | null`, the `determinedTax` of the result computed from the setting, contracts and expenses saved for `year − 1`. Null when there is no setting for `year − 1` or its result is null. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearTax` field, and the user then saves. `determinedTax` does not depend on `previousYearTax` (that only feeds `interimPrepayment`), so the previous year needs no further lookback.
 - `previousYearContractRevenue`: `string | null`, the revenue of `year − 1` from the contracts saved for `year − 1`: the same definition as `result.revenue` (step 1 of the calculation, `contractRevenueOf`), whole won. It is the `revenue` of that year's result when there is one; if `year − 1` has contracts but no setting (PUT always saves both), it is computed from the contracts alone. Null when `year − 1` has no saved contract, or none overlaps `year − 1`. It is not used in the calculation: the frontend offers it as a button that copies it into the `previousYearRevenue` field, and the user then saves. The expense-method choice uses only the entered `previousYearRevenue`.
 - `financialIncome`: `FinancialIncomeDto`.
+- `financialIncomeForecast`: `FinancialIncomeForecastDto`, always present. See "Financial income forecast" below.
 
 Amounts are decimal strings in whole won, truncated; only each period's `monthlyReserve` is rounded up. Rates are decimal strings (`'0.752'` = 75.2%). Field meanings are in the Swagger descriptions (`restapi/dto/tax-reserve.dto.ts`).
 
@@ -38,6 +41,7 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 
 - Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet, i.e. through December of `year`.
 - 특수고용(노무제공자) insurance: the contractor deducts the worker's share of 고용보험 and 산재보험 before paying. The setting `laborInsurance` (boolean, per year) turns it on, and each contract carries the monthly amounts from its 지급명세서: `employmentInsurance` and `industrialAccidentInsurance` (whole won per month, `TaxReserveContract` decimal columns with default 0). The amounts are stored even while `laborInsurance` is false and are then ignored by the calculation. Rows saved before these columns existed got 0 from `synchronize` (column add only, no PK or FK change).
+- `otherFinancialIncome` (setting field, optional): interest and dividends the app does not know, yearly total before tax. When it is left out the stored value stays (0 for a new row), so clients that do not send it yet never erase it. Every other omitted field is reset to its default.
 - One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year`; expense items get `sequence` = array index + 1.
 - It returns the same response as GET for the body's `year`.
 - Validation:
@@ -108,16 +112,79 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 
 ## Financial income (`financialIncome`)
 
-A warning for 금융소득 종합과세 (2,000만 원 threshold). It does not compute the combined tax.
+A warning for 금융소득 종합과세 (2,000만 원 threshold) from paid and announced dividends only.
 
 - `krwAmount` is the pre-tax `krwAmount` of the year's taxed dividends, paid or scheduled.
-- For each NORMAL account (`isTaxedAccount`), the service calls `DividendHistoryCalculator.calculate(user, { from: 'YYYY-01-01', to: 'YYYY-12-31', accountId }, undefined, false)`.
+- For each NORMAL account (`isTaxedAccount`), `FinancialIncomeCalculator` calls `DividendHistoryCalculator.calculate(user, { from: 'YYYY-01-01', to: 'YYYY-12-31', accountId }, undefined, false)`.
   - It sums `months` items plus `scheduled` items, leaving out `taxFree` ones.
   - It goes account by account because an item with both NORMAL and ISA/IRP holdings would otherwise count its tax-free part as well.
   - `refresh = false` skips `SecurityRefresher`, so only stored dividends and exchange rates are used.
 - `missingExchangeRate` is true when a taxed USD item has no `krwAmount`; that item is left out of the sum.
 - `exceeds` is `krwAmount > 20,000,000`.
-- The app has no interest income, so interest is not included.
+- The app has no interest income, so interest is not included. Neither are estimated dividends nor `otherFinancialIncome`; those are in the forecast below.
+
+## Financial income forecast (`financialIncomeForecast`)
+
+The year-end total of interest and dividends, and the extra tax when it passes 2,000만 원. It changes nothing in `result`: the extra amount is not added to `reserveTotal` or `monthlyReserve`.
+
+### Total
+
+`totalAmount = receivedAmount + expectedAmount + otherAmount`, before tax, in whole won.
+
+- `receivedAmount`: taxed dividends paid up to today, by the rules of `financialIncome`.
+- `expectedAmount` depends on the year, shown by `expectedBasis`:
+  - This year: `FORECAST`. `DividendForecastCalculator.calculate` from tomorrow to 12-31, only the `accounts` shares with `taxed`. It is called with `refresh = false`, so no external API is called.
+  - This year, but the forecast failed or took more than 5 seconds (`FORECAST_TIMEOUT_MS`): `FORECAST_FAILED`, announced dividends only. The rest of the response is unaffected.
+  - A later year: `ANNOUNCED`, announced dividends only. The forecast covers 12 months from this month, so it would fill only part of that year.
+  - A past year: `NONE`, 0.
+- `otherAmount`: the setting's `otherFinancialIncome`, 0 without a setting.
+- `foreignAmount`: the USD part of received and expected dividends. All of `otherAmount` counts as domestic income with 14% withheld.
+- `missingExchangeRate`: a USD dividend without a rate is left out of the total.
+
+### Extra tax (`additionalTax`)
+
+Null without a setting or when `result` is null, because the business income is unknown. At 2,000만 원 or less every amount is 0 and `calculation` is null. Above it (`B` = `result`, `F` = `totalAmount`, each step truncated to whole won):
+
+1. 산출세액 = the larger of (소득세법 §62)
+   - (가) `comprehensiveTax` = progressive tax on `comprehensiveTaxBase` + 2,000만 × 14%
+   - (나) `separateTax` = `B.calculatedTax` + `F` × 14%
+2. `comprehensiveTaxBase = max(0, max(0, B.incomeAmount − 노란우산공제) + (F − 2,000만) − other deductions)`. §62 adds the excess to the other income *amount*, not to its tax base, so deductions the business income cannot use reduce the excess. 노란우산공제 can only be taken from business income (조세특례제한법 §86의3). When the deductions fit in the business income this equals `B.taxBase + excess`.
+3. `appliedTaxCredits = min(credits, tax not computed at 14% − startupReduction)`. §61 keeps the part taxed at the withholding rate out of the credit limit. The 연금계좌 rate (15% / 12%) is chosen again from business income + `F`.
+4. `foreignTaxCredit = min(foreignAmount × 15%, 산출세액 × foreignAmount ÷ (B.incomeAmount + F), remaining tax)` (§57). When the average tax rate is below 15%, part of the US tax is not credited, so extra tax can appear just above 2,000만 원 even in case (나).
+5. `determinedTax = 산출세액 − startupReduction − appliedTaxCredits − foreignTaxCredit + noBookkeepingPenalty`.
+6. `incomeTax = max(0, determinedTax − B.determinedTax − domesticWithheldTax)`, where `domesticWithheldTax` = domestic income × 14%. For US dividends nothing is withheld in Korea, because the 15% US tax exceeds 14% (§129④).
+7. `localTax = incomeTax × 10%`, `totalAmount = incomeTax + localTax`. Domestic withholding of 1.4% and the 10% local credit for foreign tax keep the same 10% ratio.
+8. `reserveAmount` = how much `max(0, mayPayment + mayLocalPayment)` grows with `totalAmount`. An expected refund pays for the extra tax first.
+9. `monthlyReserve = ceil(reserveAmount ÷ remainingMonths)`. `remainingMonths` counts this month through December: 1 in December, 12 for a later year, 0 for a past year (then `monthlyReserve` is null).
+
+### Not included
+
+The app cannot tell whether these apply, so the frontend should say they are missing:
+
+- 배당가산 (gross-up) and 배당세액공제.
+- 고배당기업 배당 분리과세 for dividends paid from 2026 (14/20/25/30%, only when requested in the May return). It can make the real tax lower.
+- Health insurance premiums, which can rise with financial income.
+
+Simplified:
+
+- `startupReduction`, `noBookkeepingPenalty` and 기장세액공제 stay at the business-only amounts. By law they follow business income's share of the combined tax (§56의2 for 기장세액공제), which differs a little.
+- Every USD dividend is taken as taxed 15% abroad; other withholding rates (e.g. some ADRs) and 이월공제 of uncredited foreign tax are not modelled.
+- All credits share the §61 limit in step 3. Interest taxed at other rates (e.g. 비영업대금 25%) is treated as 14%.
+- `incomeTax` never goes below 0.
+
+### Sources (checked 2026-12-28)
+
+| Rule | Source |
+|---|---|
+| Comparison of (가) and (나), 14% on 2,000만 원 | 소득세법 §62, text read at https://casenote.kr/법령/소득세법/제62조 (last amended 2018-12-31) |
+| Foreign tax credit limit A × B ÷ C, 10-year carry-over | 소득세법 §57, https://casenote.kr/법령/소득세법/제57조 (last amended 2022-12-31); 시행령 §117 (only tax up to the treaty rate counts), https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lspttninfSeq=126638 |
+| Order: reduction, credits without carry-over, credits with carry-over | 소득세법 §60, https://casenote.kr/법령/소득세법/제60조 |
+| Credit limit excludes tax at the withholding rate | 소득세법 §61②③, https://casenote.kr/법령/소득세법/제61조 (last amended 2024-12-31). The 시행령 that defines the excluded amount was not read — 확인 필요 |
+| Foreign tax is deducted from Korean withholding, excess ignored | 소득세법 §129④, https://casenote.kr/법령/소득세법/제129조 (summary read) |
+| 노란우산공제 only from business income | 조세특례제한법 §86의3①, https://casenote.kr/법령/조세특례제한법/제86조의3 |
+| Local income tax credit = 10% of the foreign tax credit | 지방세특례제한법 §97, seen only in summaries of tax tribunal decisions — 확인 필요 |
+| 고배당기업 분리과세 rates and request in the return | Search summaries of news and a 국세청 notice, not the article itself — 확인 필요 |
+| A as the §62 산출세액 in the foreign credit limit | §57 says "산출세액 under §55"; using the §62 amount is an interpretation — 확인 필요 |
 
 ## Constants and sources (`tax-tables.ts`)
 

@@ -11,18 +11,22 @@ import {
   toKrw,
 } from '@app/common';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
-import { DividendHistoryCalculator } from '../../balance/dividend-history.calculator.js';
-import { isTaxedAccount } from '../../balance/dividend-tax.js';
 import { sumDecimals } from '../../balance/money.js';
-import type { DividendItemDto } from '../../balance/restapi/dto/dividend-history.dto.js';
-import { AccountReader } from '../../user/account.reader.js';
-import { calculateTaxReserve, contractRevenueOf } from '../tax-reserve-calculator.js';
+import { type FinancialIncome, FinancialIncomeCalculator } from '../financial-income.calculator.js';
+import { calculateFinancialIncomeTax } from '../financial-income-tax.js';
+import {
+  calculateTaxReserve,
+  clipToYear,
+  contractRevenueOf,
+  type TaxReserveResult,
+} from '../tax-reserve-calculator.js';
 import { TaxReserveContractWriter } from '../tax-reserve-contract.writer.js';
-import { OCCUPATIONS } from '../tax-tables.js';
+import { FINANCIAL_INCOME_THRESHOLD, OCCUPATIONS } from '../tax-tables.js';
 import type {
   ContractDto,
   ExpenseItemDto,
   FinancialIncomeDto,
+  FinancialIncomeForecastDto,
   TaxReserveResponse,
   TaxReserveSettingDto,
 } from './dto/tax-reserve.dto.js';
@@ -30,9 +34,6 @@ import type {
   TaxReserveQuery,
   UpdateTaxReserveRequest,
 } from './dto/tax-reserve.schema.js';
-
-/** 금융소득 종합과세 기준 (이자·배당 합계 연 2,000만 원 초과) */
-export const FINANCIAL_INCOME_THRESHOLD = '20000000';
 
 @Injectable()
 export class TaxReserveService {
@@ -43,13 +44,12 @@ export class TaxReserveService {
     private readonly expenseRepository: Repository<MonthlyExpenseItem>,
     @InjectRepository(TaxReserveContract)
     private readonly contractRepository: Repository<TaxReserveContract>,
-    private readonly dividendHistoryCalculator: DividendHistoryCalculator,
-    private readonly accountReader: AccountReader,
+    private readonly financialIncomeCalculator: FinancialIncomeCalculator,
     private readonly contractWriter: TaxReserveContractWriter,
   ) {}
 
   /**
-   * year(생략 = 올해)의 세금 적립 설정·계약·월 지출과 그 해 계산 결과, 과세 배당 합계,
+   * year(생략 = 올해)의 세금 적립 설정·계약·월 지출과 그 해 계산 결과, 과세 배당 합계와 연말 예상,
    * 전년도(year − 1) 저장값으로 계산한 결정세액(previousYearEstimatedTax)과 전년도 계약 수입(previousYearContractRevenue).
    * 그 연도에 저장한 값이 없으면 다른 연도 값을 가져오지 않는다 (setting null, contracts·expenses [])
    */
@@ -57,9 +57,15 @@ export class TaxReserveService {
     authUser: AuthUser,
     query: TaxReserveQuery,
   ): Promise<TaxReserveResponse> {
-    const year = query.year ?? currentYear();
+    const today = todayInSeoul();
+    const year = query.year ?? Number(today.slice(0, 4));
     const { setting, contracts, expenses, result } = await this.yearOf(authUser.id, year);
     const previousYear = await this.yearOf(authUser.id, year - 1);
+    const financialIncome = await this.financialIncomeCalculator.calculate(
+      authUser,
+      year,
+      today,
+    );
     return {
       year,
       occupations: Object.entries(OCCUPATIONS).map(([code, { label }]) => ({
@@ -72,12 +78,14 @@ export class TaxReserveService {
       result,
       previousYearEstimatedTax: previousYear.result?.determinedTax ?? null,
       previousYearContractRevenue: previousYear.revenue,
-      financialIncome: await this.financialIncome(authUser, year),
+      financialIncome: toFinancialIncomeDto(financialIncome),
+      financialIncomeForecast: toForecastDto(year, today, financialIncome, setting, result),
     };
   }
 
   /**
    * input.year의 설정 저장과 그 연도 계약·월 지출 목록 통째 교체 (다른 연도는 그대로, 한 트랜잭션).
+   * 생략한 otherFinancialIncome은 저장된 값을 유지한다 (save는 undefined인 컬럼을 건드리지 않는다).
    * 응답은 input.year 기준 GET과 같다
    */
   @Transactional()
@@ -132,43 +140,65 @@ export class TaxReserveService {
       revenue: result?.revenue ?? contractRevenueOf(year, contracts)?.revenue.toFixed(0) ?? null,
     };
   }
-
-  /**
-   * 그 해 지급일(지급 예정 포함)의 과세 배당 세전 원화 합계. 일반(NORMAL) 계좌마다 배당 내역을 계산해
-   * 비과세 지정 배당(taxFree)을 뺀다. 외부 갱신 없이 저장된 배당·환율만 쓴다
-   */
-  private async financialIncome(
-    authUser: AuthUser,
-    year: number,
-  ): Promise<FinancialIncomeDto> {
-    const taxedAccounts = (await this.accountReader.findByUser(authUser.id)).filter(
-      (account) => isTaxedAccount(account.accountType),
-    );
-    const items: DividendItemDto[] = [];
-    for (const account of taxedAccounts) {
-      const history = await this.dividendHistoryCalculator.calculate(
-        authUser,
-        { from: `${year}-01-01`, to: `${year}-12-31`, accountId: account.id },
-        undefined,
-        false,
-      );
-      items.push(
-        ...history.months.flatMap((month) => month.items),
-        ...history.scheduled.items,
-      );
-    }
-    const taxed = items.filter((item) => !item.taxFree);
-    const krwAmount = toKrw(sumDecimals(taxed.map((item) => item.krwAmount)));
-    return {
-      krwAmount,
-      threshold: FINANCIAL_INCOME_THRESHOLD,
-      exceeds: new Decimal(krwAmount).gt(FINANCIAL_INCOME_THRESHOLD),
-      missingExchangeRate: taxed.some((item) => item.krwAmount === null),
-    };
-  }
 }
 
-const currentYear = (): number => Number(todayInSeoul().slice(0, 4));
+/** 기존 경고용 합계: 그 해 지급분 + 공시된 지급 예정분 (추정 배당과 입력한 금액은 없음) */
+const toFinancialIncomeDto = ({ received, announced }: FinancialIncome): FinancialIncomeDto => {
+  const krwAmount = toKrw(sumDecimals([received.krwAmount, announced.krwAmount]));
+  return {
+    krwAmount,
+    threshold: FINANCIAL_INCOME_THRESHOLD,
+    exceeds: new Decimal(krwAmount).gt(FINANCIAL_INCOME_THRESHOLD),
+    missingExchangeRate: received.missingExchangeRate || announced.missingExchangeRate,
+  };
+};
+
+/** 연말까지의 금융소득 예상과 2,000만 원을 넘을 때의 추가 세금 */
+const toForecastDto = (
+  year: number,
+  today: string,
+  { received, expected, expectedBasis }: FinancialIncome,
+  setting: TaxReserveSettingDto | null,
+  result: TaxReserveResult | null,
+): FinancialIncomeForecastDto => {
+  const otherAmount = setting?.otherFinancialIncome ?? '0';
+  const foreignAmount = toKrw(
+    sumDecimals([received.foreignKrwAmount, expected.foreignKrwAmount]),
+  );
+  const totalAmount = toKrw(
+    sumDecimals([received.krwAmount, expected.krwAmount, otherAmount]),
+  );
+  return {
+    receivedAmount: received.krwAmount,
+    expectedAmount: expected.krwAmount,
+    expectedBasis,
+    otherAmount,
+    totalAmount,
+    foreignAmount,
+    threshold: FINANCIAL_INCOME_THRESHOLD,
+    exceedsThreshold: new Decimal(totalAmount).gt(FINANCIAL_INCOME_THRESHOLD),
+    missingExchangeRate: received.missingExchangeRate || expected.missingExchangeRate,
+    additionalTax:
+      setting && result
+        ? calculateFinancialIncomeTax(
+            year,
+            setting,
+            result,
+            {
+              domesticAmount: toKrw(new Decimal(totalAmount).minus(foreignAmount)),
+              foreignAmount,
+            },
+            remainingMonthsOf(year, today),
+          )
+        : null,
+  };
+};
+
+/** year에 세금을 모을 수 있는 남은 개월 수 (이번 달 포함). 지난 연도 0, 내년 이후 12 */
+const remainingMonthsOf = (year: number, today: string): number => {
+  const thisMonth = today.slice(0, 7);
+  return clipToYear(year, thisMonth, null)?.months ?? 0;
+};
 
 /** DECIMAL(20,6) 문자열('7000000.000000')을 원 단위 정수 문자열로 (null은 그대로) */
 const wonOrNull = (value: string | null): string | null =>
@@ -195,6 +225,7 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   hometownDonation: toKrw(entity.hometownDonation),
   excludeNoBookkeepingPenalty: entity.excludeNoBookkeepingPenalty,
   laborInsurance: entity.laborInsurance,
+  otherFinancialIncome: toKrw(entity.otherFinancialIncome),
 });
 
 const toContractDto = (entity: TaxReserveContract): ContractDto => ({

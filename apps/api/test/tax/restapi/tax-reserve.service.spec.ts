@@ -10,8 +10,10 @@ import {
   TaxReserveContract,
   TaxReserveSetting,
 } from '@app/common';
+import { DividendForecastCalculator } from '../../../src/balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../../../src/balance/restapi/dto/dividend-history.dto.js';
+import { FinancialIncomeCalculator } from '../../../src/tax/financial-income.calculator.js';
 import { TaxReserveService } from '../../../src/tax/restapi/tax-reserve.service.js';
 import { TaxReserveContractWriter } from '../../../src/tax/tax-reserve-contract.writer.js';
 import type { UpdateTaxReserveRequest } from '../../../src/tax/restapi/dto/tax-reserve.schema.js';
@@ -50,6 +52,7 @@ const SETTING_ROW = {
   hometownDonation: '0.000000',
   excludeNoBookkeepingPenalty: false,
   laborInsurance: false,
+  otherFinancialIncome: '0.000000',
 };
 
 /** DB에서 읽은 2025년 계약 (start 순으로 조회) */
@@ -93,16 +96,19 @@ describe('TaxReserveService', () => {
   const expenseRepository = { find: vi.fn(), delete: vi.fn(), insert: vi.fn() };
   const contractRepository = { find: vi.fn(), delete: vi.fn(), insert: vi.fn() };
   const dividendHistoryCalculator = { calculate: vi.fn() };
+  const dividendForecastCalculator = { calculate: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         TaxReserveService,
         TaxReserveContractWriter,
+        FinancialIncomeCalculator,
         { provide: getRepositoryToken(TaxReserveSetting), useValue: settingRepository },
         { provide: getRepositoryToken(MonthlyExpenseItem), useValue: expenseRepository },
         { provide: getRepositoryToken(TaxReserveContract), useValue: contractRepository },
         { provide: DividendHistoryCalculator, useValue: dividendHistoryCalculator },
+        { provide: DividendForecastCalculator, useValue: dividendForecastCalculator },
         ...accountProviders(accounts),
       ],
     }).compile();
@@ -114,6 +120,7 @@ describe('TaxReserveService', () => {
     expenseRepository.find.mockResolvedValue([]);
     contractRepository.find.mockResolvedValue([]);
     dividendHistoryCalculator.calculate.mockResolvedValue(history([]));
+    dividendForecastCalculator.calculate.mockResolvedValue({ items: [], excluded: [] });
   });
 
   it('설정이 없으면 setting·result null, 직종 목록과 금융소득은 돌려준다', async () => {
@@ -136,6 +143,18 @@ describe('TaxReserveService', () => {
         threshold: '20000000',
         exceeds: false,
         missingExchangeRate: false,
+      },
+      financialIncomeForecast: {
+        receivedAmount: '0',
+        expectedAmount: '0',
+        expectedBasis: 'NONE',
+        otherAmount: '0',
+        totalAmount: '0',
+        foreignAmount: '0',
+        threshold: '20000000',
+        exceedsThreshold: false,
+        missingExchangeRate: false,
+        additionalTax: null,
       },
     });
     expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
@@ -546,6 +565,177 @@ describe('TaxReserveService', () => {
       threshold: '20000000',
       exceeds: true,
       missingExchangeRate: true,
+    });
+  });
+
+  describe('금융소득 연말 예상', () => {
+    const YEAR_2026 = { ...SETTING_ROW, year: 2026 };
+    const CONTRACT_2026 = { ...CONTRACT_ROWS[1], year: 2026, start: '2026-01' };
+    /** 예상 배당 한 건 (일반 계좌) */
+    const expected = (krwAmount: string, currency = Currency.KRW) => ({
+      security: { currency },
+      accounts: [{ accountId: 1, taxed: true, quantity: '1', krwAmount }],
+    });
+    const useSetting = (otherFinancialIncome: string) => {
+      settingRepository.findOneBy.mockImplementation(({ year }: { year: number }) =>
+        Promise.resolve(year === 2026 ? { ...YEAR_2026, otherFinancialIncome } : null),
+      );
+      contractRepository.find.mockImplementation(({ where }: { where: { year: number } }) =>
+        Promise.resolve(where.year === 2026 ? [CONTRACT_2026] : []),
+      );
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-15T12:00:00+09:00'));
+      dividendHistoryCalculator.calculate.mockResolvedValue(
+        history(
+          [item({ krwAmount: '12000000' })],
+          [item({ paymentDate: '2026-11-20', krwAmount: '1000000' })],
+        ),
+      );
+      dividendForecastCalculator.calculate.mockResolvedValue({
+        items: [expected('1000000'), expected('2000000', Currency.USD)],
+        excluded: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('받은 배당 + 예상 배당 + 입력한 금액을 더하고, 정확히 2,000만 원이면 추가 세금 0', async () => {
+      useSetting('5000000.000000');
+      const service = await build();
+
+      const response = await service.getTaxReserve(USER, {});
+
+      expect(response.setting?.otherFinancialIncome).toBe('5000000');
+      // 기존 경고용 합계는 공시된 배당까지만
+      expect(response.financialIncome.krwAmount).toBe('13000000');
+      expect(response.financialIncomeForecast).toEqual({
+        receivedAmount: '12000000',
+        expectedAmount: '3000000',
+        expectedBasis: 'FORECAST',
+        otherAmount: '5000000',
+        totalAmount: '20000000',
+        foreignAmount: '2000000',
+        threshold: '20000000',
+        exceedsThreshold: false,
+        missingExchangeRate: false,
+        additionalTax: {
+          incomeTax: '0',
+          localTax: '0',
+          totalAmount: '0',
+          reserveAmount: '0',
+          remainingMonths: 3,
+          monthlyReserve: '0',
+          calculation: null,
+        },
+      });
+    });
+
+    it('2,000만 원을 넘어도 기존 적립 결과는 그대로이고 추가 세금만 따로 나온다', async () => {
+      const service = await build();
+      useSetting('0.000000');
+      const below = await service.getTaxReserve(USER, { year: 2026 });
+      useSetting('15000000.000000');
+      const above = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(above.result).toEqual(below.result);
+      expect(above.financialIncome).toEqual(below.financialIncome);
+      expect(above.financialIncomeForecast).toMatchObject({
+        totalAmount: '30000000',
+        exceedsThreshold: true,
+        additionalTax: {
+          remainingMonths: 3,
+          calculation: { domesticWithheldTax: '3920000', foreignTaxPaid: '300000' },
+        },
+      });
+      expect(Number(above.financialIncomeForecast.additionalTax?.totalAmount)).toBeGreaterThan(0);
+    });
+
+    it('예상 배당 계산이 실패해도 세금 적립 결과와 공시된 배당 기준 합계가 나온다', async () => {
+      useSetting('0.000000');
+      dividendForecastCalculator.calculate.mockRejectedValue(new Error('DB 오류'));
+      const service = await build();
+
+      const response = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(response.result).not.toBeNull();
+      expect(response.financialIncomeForecast).toMatchObject({
+        expectedAmount: '1000000',
+        expectedBasis: 'FORECAST_FAILED',
+        totalAmount: '13000000',
+      });
+    });
+
+    it('설정이 없으면 합계는 주고 추가 세금은 null', async () => {
+      settingRepository.findOneBy.mockResolvedValue(null);
+      dividendForecastCalculator.calculate.mockResolvedValue({
+        items: [expected('10000000')],
+        excluded: [],
+      });
+      const service = await build();
+
+      const { financialIncomeForecast } = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(financialIncomeForecast).toMatchObject({
+        totalAmount: '22000000',
+        exceedsThreshold: true,
+        additionalTax: null,
+      });
+    });
+
+    it.each([
+      ['12월 31일이면 이번 달 하나', '2026-12-31T23:00:00+09:00', 1, '2026-12-31'],
+      ['1월이면 12달', '2026-01-01T00:30:00+09:00', 12, '2026-01-01'],
+    ])('남은 달: %s', async (_name, now, remainingMonths, today) => {
+      vi.setSystemTime(new Date(now));
+      useSetting('0.000000');
+      const service = await build();
+
+      const { financialIncomeForecast } = await service.getTaxReserve(USER, {});
+
+      expect(financialIncomeForecast.additionalTax?.remainingMonths).toBe(remainingMonths);
+      expect(dividendForecastCalculator.calculate).toHaveBeenCalledWith(
+        USER,
+        { today, to: '2026-12-31' },
+        false,
+      );
+    });
+
+    it('지난해를 조회하면 받은 배당만 쓰고 월 금액은 null', async () => {
+      vi.setSystemTime(new Date('2027-02-01T12:00:00+09:00'));
+      useSetting('15000000.000000');
+      dividendHistoryCalculator.calculate.mockResolvedValue(history([item({ krwAmount: '12000000' })]));
+      const service = await build();
+
+      const { financialIncomeForecast } = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(financialIncomeForecast).toMatchObject({
+        receivedAmount: '12000000',
+        expectedAmount: '0',
+        expectedBasis: 'NONE',
+        totalAmount: '27000000',
+        additionalTax: { remainingMonths: 0, monthlyReserve: null },
+      });
+      expect(dividendForecastCalculator.calculate).not.toHaveBeenCalled();
+    });
+
+    it('PUT에서 otherFinancialIncome을 생략하면 저장할 값에 넣지 않는다', async () => {
+      useSetting('5000000.000000');
+      const service = await build();
+      const { id: _id, otherFinancialIncome: _other, ...fields } = YEAR_2026;
+
+      const response = await service.updateTaxReserve(USER, {
+        ...fields,
+        contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE }],
+        expenses: [],
+      });
+
+      expect(settingRepository.save.mock.calls[0][0]).not.toHaveProperty('otherFinancialIncome');
+      expect(response.setting?.otherFinancialIncome).toBe('5000000');
     });
   });
 });

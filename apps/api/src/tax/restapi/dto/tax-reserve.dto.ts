@@ -1,5 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
+import { ExpectedDividendBasis } from '../../financial-income.calculator.js';
+import { FinancialIncomeTaxMethod } from '../../financial-income-tax.js';
 import { ExpenseMethod, ExpenseMethodReason } from '../../tax-reserve-calculator.js';
 import { OCCUPATION_CODES } from '../../tax-tables.js';
 
@@ -75,6 +77,9 @@ export class TaxReserveSettingDto {
 
   @ApiProperty({ description: 'true면 특수고용(노무제공자) 고용·산재보험 본인 부담분을 계약별로 월 입금액에서 빼고, BOOK이면 필요경비에 넣는다' })
   laborInsurance: boolean;
+
+  @ApiProperty({ description: '앱에 없는 이자·배당의 연 합계 (세전, 원). 기본 0' })
+  otherFinancialIncome: string;
 }
 
 export class ContractDto {
@@ -314,6 +319,108 @@ export class FinancialIncomeDto {
   missingExchangeRate: boolean;
 }
 
+export class FinancialIncomeTaxCalculationDto {
+  @ApiProperty({ description: '2,000만 원 초과분 = totalAmount − threshold' })
+  excessAmount: string;
+
+  @ApiProperty({ description: '(가) 과세표준 = 사업소득금액 + excessAmount − 소득공제 (0 미만이면 0. 노란우산공제는 사업소득금액 안에서만 공제)' })
+  comprehensiveTaxBase: string;
+
+  @ApiProperty({ description: '(가) 종합과세 세액 = comprehensiveTaxBase의 기본세율 세액 + 2,000만 원 × 14%' })
+  comprehensiveTax: string;
+
+  @ApiProperty({ description: '(나) 분리과세 세액 = result.calculatedTax + totalAmount × 14%' })
+  separateTax: string;
+
+  @ApiProperty({ enum: FinancialIncomeTaxMethod, description: '산출세액으로 쓴 쪽. COMPREHENSIVE = (가), SEPARATE = (나) (같으면 SEPARATE)' })
+  method: FinancialIncomeTaxMethod;
+
+  @ApiProperty({ description: '산출세액 = (가)와 (나) 중 큰 금액' })
+  calculatedTax: string;
+
+  @ApiProperty({ description: '청년창업 세액감면액 (result.startupReduction 그대로)' })
+  startupReduction: string;
+
+  @ApiProperty({ description: '적용한 세액공제 (외국납부세액공제 제외). 14%로 계산한 세액에서는 공제하지 않으며, 연금계좌 공제율은 금융소득을 합친 종합소득금액으로 다시 정한다' })
+  appliedTaxCredits: string;
+
+  @ApiProperty({ description: '해외에서 원천징수된 세액 = foreignAmount × 15%' })
+  foreignTaxPaid: string;
+
+  @ApiProperty({ description: '외국납부세액공제 한도 = calculatedTax × foreignAmount ÷ (사업소득금액 + totalAmount)' })
+  foreignTaxCreditLimit: string;
+
+  @ApiProperty({ description: '적용한 외국납부세액공제 = foreignTaxPaid, foreignTaxCreditLimit, 남은 세액 중 가장 작은 금액' })
+  foreignTaxCredit: string;
+
+  @ApiProperty({ description: '무기장가산세 (result.noBookkeepingPenalty 그대로)' })
+  noBookkeepingPenalty: string;
+
+  @ApiProperty({ description: '금융소득을 합친 결정세액 = calculatedTax − startupReduction − appliedTaxCredits − foreignTaxCredit + noBookkeepingPenalty' })
+  determinedTax: string;
+
+  @ApiProperty({ description: '금융소득이 없을 때의 결정세액 (result.determinedTax)' })
+  baseDeterminedTax: string;
+
+  @ApiProperty({ description: '국내에서 이미 원천징수된 소득세 = (totalAmount − foreignAmount) × 14%' })
+  domesticWithheldTax: string;
+}
+
+export class FinancialIncomeTaxDto {
+  @ApiProperty({ description: '추가 소득세 = max(0, determinedTax − baseDeterminedTax − domesticWithheldTax). 금융소득이 2,000만 원 이하면 0' })
+  incomeTax: string;
+
+  @ApiProperty({ description: '추가 지방소득세 = incomeTax × 10%' })
+  localTax: string;
+
+  @ApiProperty({ description: '추가 세금 = incomeTax + localTax. result의 적립액에는 들어 있지 않다' })
+  totalAmount: string;
+
+  @ApiProperty({ description: '추가로 모을 금액. 사업소득 세금이 환급 예상이면 totalAmount에서 환급 예상액을 뺀 금액 (0 이상), 아니면 totalAmount와 같다' })
+  reserveAmount: string;
+
+  @ApiProperty({ description: '올해면 이번 달을 포함해 12월까지 남은 개월 수, 지난 연도 0, 내년 이후 12' })
+  remainingMonths: number;
+
+  @ApiProperty({ type: String, nullable: true, description: '남은 달마다 더 모을 금액 = ceil(reserveAmount ÷ remainingMonths). 지난 연도는 null' })
+  monthlyReserve: string | null;
+
+  @ApiProperty({ type: FinancialIncomeTaxCalculationDto, nullable: true, description: '계산 근거. 금융소득이 2,000만 원 이하면 null' })
+  calculation: FinancialIncomeTaxCalculationDto | null;
+}
+
+export class FinancialIncomeForecastDto {
+  @ApiProperty({ description: '조회 연도에 오늘까지 지급된 과세 배당 (일반 계좌, 비과세 배당 제외, 세전 원화)' })
+  receivedAmount: string;
+
+  @ApiProperty({ description: '내일부터 12월 31일까지 받을 과세 배당 예상액 (세전 원화). 지난 연도는 0' })
+  expectedAmount: string;
+
+  @ApiProperty({ enum: ExpectedDividendBasis, description: 'expectedAmount의 기준. FORECAST = 공시 + 추정 (올해), ANNOUNCED = 공시된 배당만 (내년 이후), FORECAST_FAILED = 추정에 실패해 공시된 배당만 (올해), NONE = 지난 연도' })
+  expectedBasis: ExpectedDividendBasis;
+
+  @ApiProperty({ description: '설정에 입력한 이자·다른 금융소득 (setting.otherFinancialIncome, 설정이 없으면 0)' })
+  otherAmount: string;
+
+  @ApiProperty({ description: '금융소득 합계 = receivedAmount + expectedAmount + otherAmount' })
+  totalAmount: string;
+
+  @ApiProperty({ description: 'totalAmount 중 해외 배당 (외국납부세액공제 대상)' })
+  foreignAmount: string;
+
+  @ApiProperty({ description: '금융소득 종합과세 기준 금액 (20000000)' })
+  threshold: string;
+
+  @ApiProperty({ description: 'totalAmount > threshold' })
+  exceedsThreshold: boolean;
+
+  @ApiProperty({ description: '환율이 없어 totalAmount에서 빠진 배당이 있으면 true' })
+  missingExchangeRate: boolean;
+
+  @ApiProperty({ type: FinancialIncomeTaxDto, nullable: true, description: '2,000만 원을 넘을 때의 추가 세금 (추정치). 설정이 없거나 result가 null이면 null. 배당가산·배당세액공제, 고배당기업 분리과세, 건강보험료는 반영하지 않는다' })
+  additionalTax: FinancialIncomeTaxDto | null;
+}
+
 export class TaxReserveResponse {
   @ApiProperty({ description: '조회 연도 (귀속연도)' })
   year: number;
@@ -341,4 +448,7 @@ export class TaxReserveResponse {
 
   @ApiProperty({ type: FinancialIncomeDto, description: '금융소득(배당) 종합과세 경고용 합계' })
   financialIncome: FinancialIncomeDto;
+
+  @ApiProperty({ type: FinancialIncomeForecastDto, description: '금융소득(이자·배당) 연말 예상과 종합과세 추가 세금. 설정이 없어도 합계는 준다' })
+  financialIncomeForecast: FinancialIncomeForecastDto;
 }

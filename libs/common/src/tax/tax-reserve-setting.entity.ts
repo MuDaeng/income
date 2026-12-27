@@ -96,6 +96,10 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @Column({default: false})
     laborInsurance: boolean;
 
+    /** 앱에 없는 이자·배당의 연 합계 (세전) */
+    @Column({...decimalColumn, default: 0})
+    otherFinancialIncome: string;
+
     /** 전년도 종합소득세 결정세액 (중간예납 추정). null = 없음 */
     @Column({...decimalColumn, nullable: true})
     previousYearTax: string | null;

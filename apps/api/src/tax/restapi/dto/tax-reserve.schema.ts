@@ -127,6 +127,8 @@ const updateTaxReserveFields = z.object({
   hometownDonation: wonAmount.default('0'),
   excludeNoBookkeepingPenalty: z.boolean().default(false),
   laborInsurance: z.boolean().default(false),
+  /** 앱에 없는 이자·배당의 연 합계 (세전). 생략하면 저장된 값을 유지한다 */
+  otherFinancialIncome: wonAmount.optional(),
   contracts: contractsSchema,
   expenses: z.array(monthlyExpenseSchema).max(100).default([]),
 });
