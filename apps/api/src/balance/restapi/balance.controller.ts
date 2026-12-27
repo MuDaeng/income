@@ -50,6 +50,12 @@ import {
   type DeletePurchaseRequest,
   deletePurchaseSchema,
 } from './dto/delete-purchase.schema.js';
+import { DividendForecastResponse } from './dto/dividend-forecast.dto.js';
+import {
+  type DividendForecastRequest,
+  dividendForecastSchema,
+} from './dto/dividend-forecast.schema.js';
+import { DividendForecastService } from './dividend-forecast.service.js';
 import { DividendHistoryResponse } from './dto/dividend-history.dto.js';
 import {
   type DividendHistoryRequest,
@@ -113,6 +119,7 @@ export class BalanceController {
     private readonly monthlyBalanceService: MonthlyBalanceService,
     private readonly capitalGainsService: CapitalGainsService,
     private readonly dividendMetricsService: DividendMetricsService,
+    private readonly dividendForecastService: DividendForecastService,
   ) {}
 
   @Post()
@@ -328,6 +335,21 @@ export class BalanceController {
     @Query({ schema: dividendMetricsSchema }) query: DividendMetricsRequest,
   ): Promise<DividendMetricsResponse> {
     return this.dividendMetricsService.getDividendMetrics(user, query);
+  }
+
+  @Get('dividend-forecast')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '앞으로 12개월 예상 배당 조회: 공시된 배당(확정)과 지난 지급 기록으로 추정한 배당을 월별로, 세전·세후와 월평균 세후 배당 (accountId를 주면 그 계좌 보유분만)',
+  })
+  @ApiOkResponse({ type: DividendForecastResponse })
+  getDividendForecast(
+    @CurrentUser() user: AuthUser,
+    @Query({ schema: dividendForecastSchema }) query: DividendForecastRequest,
+  ): Promise<DividendForecastResponse> {
+    return this.dividendForecastService.getDividendForecast(user, query);
   }
 
   @Get('returns')

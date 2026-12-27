@@ -56,7 +56,7 @@ Used by `POST /balance` (see `purchases.md`) and the broker imports (see `broker
 
 ## Account filter on queries
 
-The query filters take an optional `accountId` (query string, coerced to a positive int; `optionalAccountIdQuery`): `GET /balance`, `/balance/purchases`, `/balance/monthly`, `/balance/dividends`, `/balance/returns`, `/balance/dividend-metrics`. It is passed on to `DividendHistoryCalculator.calculate` / `PurchaseReader.findByUser`. Omitted = all accounts.
+The query filters take an optional `accountId` (query string, coerced to a positive int; `optionalAccountIdQuery`): `GET /balance`, `/balance/purchases`, `/balance/monthly`, `/balance/dividends`, `/balance/returns`, `/balance/dividend-metrics`, `/balance/dividend-forecast`. It is passed on to `DividendHistoryCalculator.calculate` / `PurchaseReader.findByUser`. Omitted = all accounts.
 
 ## Account amounts
 

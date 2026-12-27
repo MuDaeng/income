@@ -20,23 +20,18 @@ import { SecurityReader } from '../security/security.reader.js';
 import type { AuthUser } from '../auth/restapi/jwt.strategy.js';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../security/security.refresher.js';
-import {
-  dividendBasisDate,
-  formatShares,
-  multiplyShares,
-} from '../security/stock-split.js';
+import { formatShares } from '../security/stock-split.js';
 import { StockSplitReader } from '../security/stock-split.reader.js';
 import { TaxFreeDividendReader } from '../security/tax-free-dividend.reader.js';
 import { AccountReader } from '../user/account.reader.js';
-import { dividendTax, isTaxedAccount, isTaxFree } from './dividend-tax.js';
-import { sumDecimals } from './money.js';
+import { dividendPayout, entitledShares } from './dividend-payout.js';
+import { isTaxedAccount, isTaxFree } from './dividend-tax.js';
 import type {
   DividendHistoryResponse,
   DividendItemDto,
   DividendSummaryDto,
 } from './restapi/dto/dividend-history.dto.js';
 import type { DividendHistoryRequest } from './restapi/dto/dividend-history.schema.js';
-import { quantityOn } from './purchase-basis.js';
 import { PurchaseReader } from './purchase.reader.js';
 
 /**
@@ -68,7 +63,7 @@ export class DividendHistoryCalculator {
    *    (purchaseDate <= 기준일 < saleDate)로 판정. 수량은 배당락일(없으면 기준일)의 주식 수 기준으로 분할을
    *    환산한다(dividendBasisDate). 0이면 받지 않은 배당이라 제외
    * 4. 배당금 = 주당 배당금 × 보유 수량 (종목 통화로 버림). USD는 계좌별 금액이 0.01달러(MIN_USD_DIVIDEND) 미만인
-   *    계좌의 수량은 지급되지 않은 것으로 빼고(paidPurchases), 남은 수량이 0이면 제외.
+   *    계좌의 수량은 지급되지 않은 것으로 빼고(dividendPayout), 남은 수량이 0이면 제외.
    *    USD는 지급일(없으면 직전) USD 종가 환율로 원화 환산.
    *    세후 = 세전 − 세금. 세금은 일반 계좌 매수분 수량에만 매긴다 (KRW 15.4%, USD 15%, dividend-tax.ts).
    *    관리자가 비과세(감액배당)로 지정한 기간(TaxFreeDividend)에 배당 기준일이 들어가는 배당은 세금 0 (taxFree)
@@ -163,47 +158,24 @@ export class DividendHistoryCalculator {
         continue;
       }
       const currency = security.currency as Currency.KRW | Currency.USD;
-      const entitled = paidPurchases(
-        (purchasesBySecurity.get(dividend.id) ?? [])
-          .filter((purchase) => isEntitled(purchase, dividend))
-          .map((purchase) => ({
-            accountId: purchase.accountId,
-            quantity: quantityOn(
-              purchase,
-              splits.of(dividend.id),
-              dividendBasisDate(dividend),
-            ),
-          })),
-        dividend.amount,
-        currency,
-      );
-      const quantity = sumQuantity(entitled);
-      if (quantity.lte(0)) {
-        continue;
-      }
-      const amount = truncateByCurrency(
-        multiplyShares(quantity, dividend.amount),
-        currency,
-      );
       const taxFree = isTaxFree(
         taxFreeRanges.get(dividend.id) ?? [],
         dividend.noticeDate,
       );
-      const taxableQuantity = taxFree
-        ? new Decimal(0)
-        : sumQuantity(
-            entitled.filter((purchase) =>
-              taxedAccountIds.has(purchase.accountId),
-            ),
-          );
-      const taxAmount = dividendTax(
-        multiplyShares(taxableQuantity, dividend.amount),
+      const payout = dividendPayout(
+        entitledShares(
+          purchasesBySecurity.get(dividend.id) ?? [],
+          dividend,
+          splits.of(dividend.id),
+        ),
+        dividend.amount,
         currency,
+        { taxFree, taxedAccountIds },
       );
-      const afterTaxAmount = truncateByCurrency(
-        new Decimal(amount).minus(taxAmount),
-        currency,
-      );
+      if (!payout) {
+        continue;
+      }
+      const { quantity, amount, taxAmount, afterTaxAmount } = payout;
       const base = {
         securityId: security.id,
         name: security.name,
@@ -268,43 +240,6 @@ export class DividendHistoryCalculator {
   }
 }
 
-/** 배당을 받을 권리가 있는 매수분 하나의 계좌와 배당락일 기준 수량 */
-type EntitledShares = { accountId: number; quantity: Decimal };
-
-/** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
-const MIN_USD_DIVIDEND = '0.01';
-
-/**
- * 배당을 실제로 받는 매수분만 남긴다. 증권사는 계좌별로 지급하고 1센트 미만 USD 배당은 지급하지 않으므로,
- * USD는 계좌별 금액(주당 배당 × 그 계좌 수량, 버림)이 MIN_USD_DIVIDEND 미만인 계좌의 매수분을 뺀다. KRW는 그대로
- */
-const paidPurchases = (
-  entitled: EntitledShares[],
-  perShare: Decimal.Value,
-  currency: Currency.KRW | Currency.USD,
-): EntitledShares[] => {
-  if (currency !== Currency.USD) {
-    return entitled;
-  }
-  const quantityByAccount = new Map<number, Decimal>();
-  for (const purchase of entitled) {
-    quantityByAccount.set(
-      purchase.accountId,
-      (quantityByAccount.get(purchase.accountId) ?? new Decimal(0)).plus(purchase.quantity),
-    );
-  }
-  return entitled.filter((purchase) =>
-    new Decimal(
-      toUsd(
-        multiplyShares(
-          quantityByAccount.get(purchase.accountId) ?? new Decimal(0),
-          perShare,
-        ),
-      ),
-    ).gte(MIN_USD_DIVIDEND),
-  );
-};
-
 /** 전량 매도 후에도 온라인 갱신을 계속하는 기간 (락일 뒤 매도분의 미지급 배당 공시·지급을 놓치지 않도록) */
 export const REFRESH_AFTER_SALE_YEARS = 1;
 
@@ -320,25 +255,6 @@ export const needsRefresh = (
   return purchases.some((p) => p.saleDate === null || p.saleDate >= since);
 };
 
-
-/**
- * 매수분 하나가 배당을 받을 권리가 있는지.
- * - 배당락일이 있으면: 매수일 < 배당락일 이고 (미매도 또는 매도일 >= 배당락일). 락일 당일 매수는 못 받고, 락일 당일 매도는 받는다
- * - 없으면(예전 행): 매수일 <= 기준일 이고 (미매도 또는 매도일 > 기준일)
- */
-export const isEntitled = (
-  p: Pick<PurchaseDateBalance, 'purchaseDate' | 'saleDate'>,
-  dividend: Pick<Dividend, 'noticeDate' | 'exDividendDate'>,
-): boolean => {
-  const exDate = dividend.exDividendDate ?? null;
-  return exDate
-    ? p.purchaseDate < exDate && (p.saleDate === null || p.saleDate >= exDate)
-    : p.purchaseDate <= dividend.noticeDate &&
-        (p.saleDate === null || p.saleDate > dividend.noticeDate);
-};
-
-const sumQuantity = (shares: EntitledShares[]): Decimal =>
-  sumDecimals(shares.map(({ quantity }) => quantity));
 
 type CurrencySum = { krw: Decimal; usd: Decimal; usdKrw: Decimal };
 

@@ -51,7 +51,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 ### `us-dividends-backfill` (no schedule)
 
-`--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing.
+`--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing. It also fills `Dividend.special` for rows stored before that column (see `dividends.md`).
 
 ### `us-daily-prices-backfill` (no schedule)
 

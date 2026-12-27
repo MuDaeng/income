@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
-import { Between, In, LessThanOrEqual, Repository } from 'typeorm';
+import { LessThanOrEqual, Repository } from 'typeorm';
 import {
   addDays,
   addYears,
@@ -20,6 +20,7 @@ import { SecurityReader } from '../../security/security.reader.js';
 import { sumDecimals } from '../money.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
+import { DividendReader } from '../../security/dividend.reader.js';
 import { priceLookupDate } from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../security/security.refresher.js';
@@ -48,6 +49,7 @@ export class DividendMetricsService {
     private readonly securityReader: SecurityReader,
     @InjectRepository(Dividend)
     private readonly dividendRepository: Repository<Dividend>,
+    private readonly dividendReader: DividendReader,
     private readonly purchaseReader: PurchaseReader,
     private readonly purchaseRateReader: PurchaseRateReader,
     private readonly dailyPriceReader: DailyPriceReader,
@@ -91,16 +93,11 @@ export class DividendMetricsService {
     }
 
     // 3. 최근 24개월 지급 현금배당
-    const dividends = securities.length
-      ? await this.dividendRepository.find({
-          where: {
-            id: In(securities.map((s) => s.id)),
-            type: DividendType.MONEY,
-            paymentDate: Between(addDays(previousFrom, 1), today),
-          },
-          order: { paymentDate: 'ASC', id: 'ASC' },
-        })
-      : [];
+    const dividends = await this.dividendReader.findCashPaidBetween(
+      securities.map((s) => s.id),
+      addDays(previousFrom, 1),
+      today,
+    );
 
     const hasUsd = securities.some((s) => s.currency === Currency.USD);
     const endRate = hasUsd

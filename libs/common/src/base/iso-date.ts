@@ -19,6 +19,27 @@ export const addYears = (isoDate: string, years: number): string => {
   return formatIsoDate(date);
 };
 
+/**
+ * months개월 뒤(음수면 전) 같은 날. 그 달에 없는 날이면 말일로 맞춘다 (01-31 + 1개월 = 02-28).
+ * day를 주면 isoDate의 일 대신 그 일로 맞춘다 (02-28에서 31일 주기를 이어 갈 때)
+ */
+export const addMonths = (
+  isoDate: string,
+  months: number,
+  day = Number(isoDate.slice(8)),
+): string => {
+  const date = parseIsoDate(isoDate);
+  const first = formatIsoDate(
+    new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1)),
+  );
+  const last = lastDayOfMonth(first);
+  return day >= Number(last.slice(8)) ? last : addDays(first, day - 1);
+};
+
+/** from에서 to까지의 일수 (to가 앞이면 음수) */
+export const daysBetween = (from: string, to: string): number =>
+  (parseIsoDate(to).getTime() - parseIsoDate(from).getTime()) / 86_400_000;
+
 /** 다음 달 1일 'YYYY-MM-DD' */
 export const nextMonthFirst = (isoDate: string): string => {
   const date = parseIsoDate(isoDate);

@@ -71,6 +71,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
           exDividendDate: '2026-10-15',
           amount: '0.257812',
           type: DividendType.MONEY,
+          special: false,
           updatedIp: null,
         },
         expect.objectContaining({ paymentDate: '2026-08-01', noticeDate: '2026-07-15', exDividendDate: '2026-07-15' }),
@@ -80,6 +81,20 @@ describe('UsDividendFetcher.importFromMassive', () => {
       ['id', 'paymentDate'],
     );
     expect(result).toEqual({ from: '2026-11-05', to: '2027-11-12', fetched: 7, saved: 4, skipped: 3 });
+  });
+
+  it.each([
+    ['special', true],
+    ['supplemental', true],
+    ['recurring', false],
+    ['irregular', false],
+    [undefined, false],
+  ])('distribution_type이 %s면 special = %s', async (distribution_type, special) => {
+    getDividends.mockResolvedValue([dividend({ distribution_type })]);
+
+    await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
+
+    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ special })], ['id', 'paymentDate']);
   });
 
   it('기간을 생략하면 오늘(UTC) − 2년 ~ 오늘 + 1년, 받은 게 없으면 저장하지 않는다', async () => {

@@ -16,6 +16,7 @@ import { DailyPriceReader } from './daily-price.reader.js';
 import { DailySecurityController } from './restapi/daily-security.controller.js';
 import { DailySecurityService } from './restapi/daily-security.service.js';
 import { DividendFetcher } from './dividend.fetcher.js';
+import { DividendReader } from './dividend.reader.js';
 import { DividendService } from './restapi/dividend.service.js';
 import { DividendController } from './restapi/dividend.controller.js';
 import { ExchangeRateReader } from './exchange-rate.reader.js';
@@ -61,6 +62,7 @@ import { TaxFreeDividendReader } from './tax-free-dividend.reader.js';
     StockSplitWriter,
     SecurityRefresher,
     DailyPriceReader,
+    DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
     StockSplitReader,
@@ -69,6 +71,7 @@ import { TaxFreeDividendReader } from './tax-free-dividend.reader.js';
   exports: [
     SecurityRefresher,
     DailyPriceReader,
+    DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
     StockSplitReader,

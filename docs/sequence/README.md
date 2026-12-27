@@ -13,11 +13,12 @@
 | [admin.md](./admin.md) | `AdminController` (`/admin`) | 10 |
 | [auth.md](./auth.md) | `AuthController` (`/auth`) | 5 |
 | [account.md](./account.md) | `AccountController` (`/accounts`) | 4 |
-| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 17 |
+| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 18 |
+| [dividend-goal.md](./dividend-goal.md) | `DividendGoalController` (`/dividend-goal`) | 2 |
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 39 |
+| 합계 | | 42 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
@@ -59,9 +60,14 @@
 - [DELETE /balance/purchases](./balance.md#delete-balancepurchases)
 - [GET /balance/dividends](./balance.md#get-balancedividends)
 - [GET /balance/dividend-metrics](./balance.md#get-balancedividend-metrics)
+- [GET /balance/dividend-forecast](./balance.md#get-balancedividend-forecast)
 - [GET /balance/returns](./balance.md#get-balancereturns)
 - [GET /balance/monthly](./balance.md#get-balancemonthly)
 - [GET /balance/capital-gains](./balance.md#get-balancecapital-gains)
+
+### dividend-goal.md
+- [GET /dividend-goal](./dividend-goal.md#get-dividend-goal)
+- [PUT /dividend-goal](./dividend-goal.md#put-dividend-goal)
 
 ### daily-security.md
 - [GET /daily-securities](./daily-security.md#get-daily-securities)

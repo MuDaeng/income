@@ -16,6 +16,7 @@ import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DividendMetricsService } from '../../../src/balance/restapi/dividend-metrics.service.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
+import { DividendReader } from '../../../src/security/dividend.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
 import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
@@ -70,6 +71,7 @@ describe('DividendMetricsService.getDividendMetrics', () => {
         PurchaseReader,
         PurchaseRateReader,
         DailyPriceReader,
+        DividendReader,
         ExchangeRateReader,
         { provide: getRepositoryToken(PurchaseDateBalance), useValue: purchaseDateBalanceRepository },
         { provide: getRepositoryToken(Security), useValue: securityRepository },

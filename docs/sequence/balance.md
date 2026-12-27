@@ -1,6 +1,6 @@
 # BalanceController (`/balance`)
 
-`apps/api/src/balance/restapi/balance.controller.ts` → `BalanceService`, `DividendHistoryService`, `DividendMetricsService`, `PeriodReturnService`, `MonthlyBalanceService`, `CapitalGainsService` (`apps/api/src/balance/restapi/`)
+`apps/api/src/balance/restapi/balance.controller.ts` → `BalanceService`, `DividendHistoryService`, `DividendMetricsService`, `DividendForecastService`, `PeriodReturnService`, `MonthlyBalanceService`, `CapitalGainsService` (`apps/api/src/balance/restapi/`)
 
 - 모든 라우트가 JWT(Bearer) 인증이다(`@UseGuards(AuthGuard('jwt'))`). 요청 제한은 기본(IP당 분당 100회).
 - Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
@@ -1115,7 +1115,7 @@ sequenceDiagram
         TFRd-->>DHC: TaxFreeDividend[] → 종목별 묶음
         loop 배당마다
             DHC->>DHC: isEntitled: 배당락일 있으면 매수일이 락일 전이고 미매도 또는 매도일 ≥ 락일, 없으면 기준일 보유
-            DHC->>DHC: paidPurchases: USD는 계좌별 금액 0.01달러 미만 계좌 제외
+            DHC->>DHC: dividendPayout: USD는 계좌별 금액 0.01달러 미만 계좌 제외
             alt 받을 수량 0
                 DHC->>DHC: 건너뜀
             else 수량 있음
@@ -1181,7 +1181,7 @@ sequenceDiagram
         DMS->>RF: refresh(security) (daily-security.md 참고)
     end
     opt 종목 있음
-        DMS->>DR: find(where id IN·type MONEY·paymentDate BETWEEN previousFrom + 1일 ~ 오늘)
+        DMS->>DR: DividendReader.findCashPaidBetween: find(where id IN·type MONEY·paymentDate BETWEEN previousFrom + 1일 ~ 오늘)
         DR->>DB: SELECT dividend WHERE ... ORDER BY paymentDate, id
         DR-->>DMS: 최근 24개월 현금배당
     end
@@ -1239,6 +1239,52 @@ sequenceDiagram
     DMS->>DMS: total = 종목별 값의 합 (시세 있는 종목만으로 currentYield)
     DMS-->>BC: DividendMetricsResponse
     BC-->>C: 200 DividendMetricsResponse
+```
+
+## GET /balance/dividend-forecast
+
+앞으로 12개월(오늘 ~ 1년 뒤 전날)의 예상 배당. 공시된 배당은 확정, 나머지 회차는 지난 지급 기록으로 추정해 월별로 묶는다. 추정 규칙은 [docs/api/dividends.md](../api/dividends.md)에 있다.
+
+- 인증: JWT(Bearer)
+- 입력: query `dividendForecastSchema` (`accountId?`)
+- 응답: 200 `DividendForecastResponse` (`from`, `to`, `fromDate`, `toDate`, `months[12]`, `total`, `afterTaxMonthlyAverage`, `excludedSecurities`)
+- 예외: 예상 배당이 있는 USD 종목이 있는데 오늘 이전 환율 없음 404
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant BC as BalanceController
+    participant DFS as DividendForecastService
+    participant DFC as DividendForecastCalculator
+    participant RF as SecurityRefresher
+    participant DB as MySQL
+    C->>BC: GET /balance/dividend-forecast?accountId → getDividendForecast(user, query)
+    BC->>DFS: getDividendForecast(user, query)
+    DFS->>DFC: calculate(user, { today, to: forecastEnd(today), accountId })
+    DFC->>DB: PurchaseReader.findByUser: SELECT purchase_date_balance WHERE userId = ?
+    DFC->>DB: SecurityReader.findSupportedByIds: 보유 중이거나 매도 후 1년 이내인 종목
+    loop 종목마다 (순서대로)
+        DFC->>RF: refresh(security) (daily-security.md 참고)
+    end
+    DFC->>DB: DividendReader.findCashPaidBetween: 3년 전 ~ 1년 뒤 전날 현금배당
+    DFC->>DB: StockSplitReader·TaxFreeDividendReader.findBySecurityIds, AccountReader.findByUser
+    opt USD 종목 있음
+        DFC->>DB: ExchangeRateReader.findUsdOnOrBefore(today)
+    end
+    loop 종목마다
+        DFC->>DFC: 확정: 지급일 ≥ 오늘인 배당 × 배당락일 기준 권리 수량
+        opt 지금 보유 중
+            DFC->>DFC: 추정: projectDividends(특별배당 제외 지급 기록, today) × 현재 수량
+        end
+        DFC->>DFC: dividendPayout: 세전·세금·세후, 원화 환산, 계좌별 몫
+    end
+    DFC-->>DFS: { items, excluded }
+    alt 원화 금액이 null인 항목 (USD 환율 없음)
+        DFS-->>C: 404 오늘 이전의 USD 환율 정보가 없습니다.
+    end
+    DFS->>DFS: 12개월로 묶고(13번째 달 지급분은 마지막 달) 합계·월평균 계산
+    DFS-->>BC: DividendForecastResponse
+    BC-->>C: 200 DividendForecastResponse
 ```
 
 ## GET /balance/returns

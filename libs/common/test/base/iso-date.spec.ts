@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addDays,
+  addMonths,
   addYears,
+  daysBetween,
   formatIsoDate,
   fromYmd,
   isWeekend,
@@ -20,6 +22,20 @@ import {
 describe('iso-date', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('개월을 더하고 뺀다: 그 달에 없는 날이면 말일, day를 주면 그 일로 맞춘다', () => {
+    expect(addMonths('2026-12-15', 1)).toBe('2027-01-15');
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28');
+    expect(addMonths('2027-01-15', -12)).toBe('2026-01-15');
+    expect(addMonths('2028-02-29', 12)).toBe('2029-02-28');
+    expect(addMonths('2027-02-28', 1, 31)).toBe('2027-03-31');
+    expect(addMonths('2027-02-28', 2, 31)).toBe('2027-04-30');
+  });
+
+  it('두 날짜 사이의 일수 (to가 앞이면 음수)', () => {
+    expect(daysBetween('2026-12-28', '2027-01-01')).toBe(4);
+    expect(daysBetween('2027-01-01', '2026-12-28')).toBe(-4);
   });
 
   it('UTC 날짜로 더하고 뺀다 (월·연 경계, 윤년)', () => {

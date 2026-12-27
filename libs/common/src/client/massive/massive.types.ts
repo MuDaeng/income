@@ -45,6 +45,7 @@ export interface MassiveDividend {
   record_date?: string;
   pay_date?: string;
   frequency?: number;
+  /** recurring, special, supplemental, irregular, unknown */
   distribution_type?: string;
 }
 

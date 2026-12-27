@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   Dividend,
+  DividendGoal,
   PurchaseDateBalance,
   Security,
   User,
@@ -12,6 +13,10 @@ import { UserModule } from '../user/user.module.js';
 import { BalanceController } from './restapi/balance.controller.js';
 import { BalanceService } from './restapi/balance.service.js';
 import { CapitalGainsService } from './restapi/capital-gains.service.js';
+import { DividendForecastCalculator } from './dividend-forecast.calculator.js';
+import { DividendForecastService } from './restapi/dividend-forecast.service.js';
+import { DividendGoalController } from './restapi/dividend-goal.controller.js';
+import { DividendGoalService } from './restapi/dividend-goal.service.js';
 import { DividendHistoryCalculator } from './dividend-history.calculator.js';
 import { DividendHistoryService } from './restapi/dividend-history.service.js';
 import { DividendMetricsService } from './restapi/dividend-metrics.service.js';
@@ -32,12 +37,15 @@ import { SaleReader } from './sale.reader.js';
       User,
       Security,
       Dividend,
+      DividendGoal,
     ]),
   ],
-  controllers: [BalanceController],
+  controllers: [BalanceController, DividendGoalController],
   providers: [
     BalanceService,
     CapitalGainsService,
+    DividendForecastService,
+    DividendGoalService,
     DividendHistoryService,
     DividendMetricsService,
     PeriodReturnService,
@@ -47,7 +55,8 @@ import { SaleReader } from './sale.reader.js';
     PurchaseWriter,
     SaleReader,
     DividendHistoryCalculator,
+    DividendForecastCalculator,
   ],
-  exports: [DividendHistoryCalculator],
+  exports: [DividendHistoryCalculator, DividendForecastCalculator],
 })
 export class BalanceModule {}

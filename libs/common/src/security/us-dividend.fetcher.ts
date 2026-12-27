@@ -36,8 +36,17 @@ export interface ImportUsDividendsResult {
 
 export type UsDividendRow = Pick<
   Dividend,
-  'id' | 'paymentDate' | 'noticeDate' | 'exDividendDate' | 'amount' | 'type'
+  | 'id'
+  | 'paymentDate'
+  | 'noticeDate'
+  | 'exDividendDate'
+  | 'amount'
+  | 'type'
+  | 'special'
 >;
+
+/** Massive distribution_type 중 정기 지급이 아닌 것 (특별배당, 정기 배당에 더해 주는 추가 배당) */
+const SPECIAL_DISTRIBUTION_TYPES = ['special', 'supplemental'];
 
 /** 미국 주식 현금배당 가져오기 (batch us-daily-prices·us-dividends-backfill 잡) */
 @Injectable()
@@ -87,7 +96,7 @@ export class UsDividendFetcher {
 /**
  * Massive 현금배당 한 건 → dividend 행. noticeDate는 KRW와 같게 기준일(record_date), 없으면 배당락일.
  * exDividendDate는 배당락일(ex_dividend_date), 없으면 기준일 (미국은 T+1 결제라 둘이 같은 날).
- * 지급일이 없거나 금액이 0 이하면 건너뛴다. 금액은 소수 6자리 버림.
+ * special은 distribution_type으로 정한다. 지급일이 없거나 금액이 0 이하면 건너뛴다. 금액은 소수 6자리 버림.
  */
 export const fromMassiveDividend = (
   id: string,
@@ -110,6 +119,9 @@ export const fromMassiveDividend = (
       exDividendDate: exDate ?? noticeDate,
       amount: truncateByCurrency(cash, Currency.USD),
       type: DividendType.MONEY,
+      special: SPECIAL_DISTRIBUTION_TYPES.includes(
+        dividend.distribution_type ?? '',
+      ),
     },
   ];
 };
