@@ -25,7 +25,7 @@ const KRW = { id: 'KR7476800008', symbol: '476800', name: '리츠', currency: Cu
 const USD = { id: 'US0378331005', symbol: 'AAPL', name: '애플', currency: Currency.USD };
 const USER = { id: 1, rules: [] };
 const TODAY = '2026-12-28';
-const YEAR = { today: TODAY, to: '2027-12-27' };
+const YEAR = { today: TODAY, to: '2027-11-30' };
 
 const purchase = (
   securityId: string,
@@ -84,7 +84,7 @@ describe('DividendForecastCalculator.calculate', () => {
     exchangeRateRepository.findOne.mockResolvedValue({ date: '2026-12-24', closingRate: '1400.000000' });
   });
 
-  it('공시된 회차는 확정, 나머지 회차만 추정으로 넣어 분기배당이 4번이다', async () => {
+  it('공시된 회차는 확정, 나머지 회차만 추정으로 넣는다 (이번 달 지급분까지 분기배당 4번)', async () => {
     purchaseRepository.find.mockResolvedValue([purchase(KRW.id, '10.000000')]);
     dividendRepository.find.mockResolvedValue([
       ...quarterly(KRW.id, '100.000000'),
@@ -98,7 +98,7 @@ describe('DividendForecastCalculator.calculate', () => {
       where: {
         id: In([KRW.id]),
         type: DividendType.MONEY,
-        paymentDate: Between('2023-12-28', '2027-12-27'),
+        paymentDate: Between('2023-12-28', '2027-11-30'),
       },
       order: { paymentDate: 'ASC', id: 'ASC' },
     });
@@ -107,7 +107,6 @@ describe('DividendForecastCalculator.calculate', () => {
       ['CONFIRMED', '2027-03-20', '2027-03-01', '1200'],
       ['ESTIMATED', '2027-06-15', null, '1200'],
       ['ESTIMATED', '2027-09-15', null, '1200'],
-      ['ESTIMATED', '2027-12-15', null, '1200'],
     ]);
     expect(items[0]).toEqual({
       security: KRW,
@@ -123,14 +122,14 @@ describe('DividendForecastCalculator.calculate', () => {
     });
   });
 
-  it('오늘 지급되는 배당은 넣고 어제 지급된 배당은 넣지 않는다', async () => {
+  it('오늘까지 지급된 배당은 넣지 않고 내일 지급분부터 확정이다', async () => {
     purchaseRepository.find.mockResolvedValue([purchase(KRW.id, '1.000000')]);
     dividendRepository.find.mockResolvedValue([
-      dividend(KRW.id, '2026-12-27', '100.000000'),
       dividend(KRW.id, TODAY, '100.000000'),
+      dividend(KRW.id, '2026-12-29', '100.000000'),
     ]);
     const { items } = await calculator.calculate(USER, YEAR);
-    expect(items.filter((i) => i.type === 'CONFIRMED').map((i) => i.paymentDate)).toEqual([TODAY]);
+    expect(items.filter((i) => i.type === 'CONFIRMED').map((i) => i.paymentDate)).toEqual(['2026-12-29']);
   });
 
   it('배당락일이 지난 확정 배당은 락일 보유 수량(이후 매도 포함, 이후 매수 제외), 추정은 현재 수량', async () => {
@@ -161,7 +160,7 @@ describe('DividendForecastCalculator.calculate', () => {
       dividend(KRW.id, '2025-04-15', '500.000000', { exDividendDate: '2024-12-27' }),
       dividend(KRW.id, '2026-04-15', '500.000000', { exDividendDate: '2025-12-29' }),
     ]);
-    const { items } = await calculator.calculate(USER, { today: '2027-01-10', to: '2028-01-09' });
+    const { items } = await calculator.calculate(USER, { today: '2027-01-10', to: '2027-12-31' });
     expect(items.map((i) => [i.paymentDate, i.quantity])).toEqual([['2027-04-15', '10']]);
   });
 
@@ -173,7 +172,7 @@ describe('DividendForecastCalculator.calculate', () => {
     ]);
     dividendRepository.find.mockResolvedValue(quarterly(USD.id, '0.250000'));
     const { items } = await calculator.calculate(USER, YEAR);
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(3);
     expect(items[0]).toMatchObject({
       dividendPerShare: '0.250000',
       quantity: '40.000000',
@@ -208,7 +207,6 @@ describe('DividendForecastCalculator.calculate', () => {
       ['846', true],
       ['1000', false],
       ['846', true],
-      ['846', true],
     ]);
   });
 
@@ -221,7 +219,7 @@ describe('DividendForecastCalculator.calculate', () => {
     ]);
     const { items } = await calculator.calculate(USER, YEAR);
     expect(items.map((i) => [i.dividendPerShare, i.quantity, i.krwAmount])).toEqual(
-      Array.from({ length: 4 }, () => ['100', '100', '10000']),
+      Array.from({ length: 3 }, () => ['100', '100', '10000']),
     );
   });
 
@@ -234,7 +232,7 @@ describe('DividendForecastCalculator.calculate', () => {
     const { items } = await calculator.calculate(USER, YEAR);
     expect(items.map((i) => [i.type, i.krwAmount])).toEqual([
       ['CONFIRMED', '5000'],
-      ...Array.from({ length: 4 }, () => ['ESTIMATED', '100']),
+      ...Array.from({ length: 3 }, () => ['ESTIMATED', '100']),
     ]);
   });
 

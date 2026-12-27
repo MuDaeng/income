@@ -26,7 +26,7 @@ A split or reverse split must not change the value, cost, return or dividends of
 | `GET /balance/monthly` | the date of the close used for that month |
 | `GET /balance/dividends`, tax reserve financial income | the ex-dividend date (record date when missing) |
 | `GET /balance/dividend-metrics` | the close's date (today without a price); past per-share dividends are converted to the same date |
-| `GET /balance/dividend-forecast` | announced dividends: the ex-dividend date; estimated ones: today |
+| `GET /balance/dividend-forecast` | paid and announced dividends: the ex-dividend date; estimated ones: today |
 | `GET /balance/purchases` `adjustedAmount`/`adjustedPrice` | today; the sale date for sold rows |
 
 A dividend whose ex-date is the split date is taken as per new share: that day already trades at the split price, and the ex-dividend drop comes off that price.

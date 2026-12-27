@@ -1243,12 +1243,12 @@ sequenceDiagram
 
 ## GET /balance/dividend-forecast
 
-앞으로 12개월(오늘 ~ 1년 뒤 전날)의 예상 배당. 공시된 배당은 확정, 나머지 회차는 지난 지급 기록으로 추정해 월별로 묶는다. 추정 규칙은 [docs/api/dividends.md](../api/dividends.md)에 있다.
+이번 달 1일부터 달력으로 12개월의 배당. 오늘까지 지급된 배당은 배당 내역 그대로(PAID), 내일부터 공시된 배당은 확정, 나머지 회차는 지난 지급 기록으로 추정해 월별로 묶는다. 추정 규칙은 [docs/api/dividends.md](../api/dividends.md)에 있다.
 
 - 인증: JWT(Bearer)
 - 입력: query `dividendForecastSchema` (`accountId?`)
 - 응답: 200 `DividendForecastResponse` (`from`, `to`, `fromDate`, `toDate`, `months[12]`, `total`, `afterTaxMonthlyAverage`, `excludedSecurities`)
-- 예외: 예상 배당이 있는 USD 종목이 있는데 오늘 이전 환율 없음 404
+- 예외: USD 배당을 환산할 환율 없음 404
 
 ```mermaid
 sequenceDiagram
@@ -1256,6 +1256,7 @@ sequenceDiagram
     participant BC as BalanceController
     participant DFS as DividendForecastService
     participant DFC as DividendForecastCalculator
+    participant DHC as DividendHistoryCalculator
     participant RF as SecurityRefresher
     participant DB as MySQL
     C->>BC: GET /balance/dividend-forecast?accountId → getDividendForecast(user, query)
@@ -1266,23 +1267,26 @@ sequenceDiagram
     loop 종목마다 (순서대로)
         DFC->>RF: refresh(security) (daily-security.md 참고)
     end
-    DFC->>DB: DividendReader.findCashPaidBetween: 3년 전 ~ 1년 뒤 전날 현금배당
+    DFC->>DB: DividendReader.findCashPaidBetween: 3년 전 ~ 11개월 뒤 말일 현금배당
     DFC->>DB: StockSplitReader·TaxFreeDividendReader.findBySecurityIds, AccountReader.findByUser
     opt USD 종목 있음
         DFC->>DB: ExchangeRateReader.findUsdOnOrBefore(today)
     end
     loop 종목마다
-        DFC->>DFC: 확정: 지급일 ≥ 오늘인 배당 × 배당락일 기준 권리 수량
+        DFC->>DFC: 확정: 지급일 > 오늘인 배당 × 배당락일 기준 권리 수량
         opt 지금 보유 중
             DFC->>DFC: 추정: projectDividends(특별배당 제외 지급 기록, today) × 현재 수량
         end
         DFC->>DFC: dividendPayout: 세전·세금·세후, 원화 환산, 계좌별 몫
     end
     DFC-->>DFS: { items, excluded }
+    DFS->>DHC: calculate(user, { from: 이번 달 1일, to: today, accountId }, undefined, refresh = false)
+    DHC-->>DFS: 이번 달 지급분 (GET /balance/dividends 참고)
+    DFS->>DB: SecurityReader.findByIds: 지급분 종목의 심볼
     alt 원화 금액이 null인 항목 (USD 환율 없음)
-        DFS-->>C: 404 오늘 이전의 USD 환율 정보가 없습니다.
+        DFS-->>C: 404 배당 환산에 쓸 USD 환율 정보가 없습니다.
     end
-    DFS->>DFS: 12개월로 묶고(13번째 달 지급분은 마지막 달) 합계·월평균 계산
+    DFS->>DFS: 12개월로 묶고 합계·월평균 계산
     DFS-->>BC: DividendForecastResponse
     BC-->>C: 200 DividendForecastResponse
 ```

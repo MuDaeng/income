@@ -13,7 +13,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `accounts.md`: `Account` entity and API, account resolution (`AccountWriter.resolve`)
 - `purchases.md`: `POST /balance`, sell and bulk sell, sale price and realized profit, `/balance/purchases` list/edit/delete/move, purchase exchange rate, `PurchaseBalanceResponse`
 - `broker-import.md`: Toss, KIS and Kiwoom bulk imports, stock lending
-- `dividends.md`: `/balance/dividends`, pre-tax and after-tax, tax-free dividends, `/balance/dividend-metrics`
+- `dividends.md`: `/balance/dividends`, pre-tax and after-tax, tax-free dividends, `/balance/dividend-metrics`, `/balance/dividend-forecast` (12-month forecast), `/dividend-goal`
 - `returns.md`: `/balance/returns`, real return (reinvestment), cumulative split, `/balance/monthly`
 - `capital-gains.md`: `/balance/capital-gains` overseas capital gains tax estimate, its rules, sources and limits
 - `auth.md`: login flow, refresh-token context, OAuth state, user rules, JWT signing
@@ -71,7 +71,7 @@ The rules keep barrels in step with modules and avoid import cycles:
 Reuse these instead of writing a private copy in a feature file.
 
 - `libs/common/src/base/`:
-  - `iso-date.ts`: all 'YYYY-MM-DD' / 'YYYY-MM' math (`addDays`, `addYears`, `formatIsoDate`, `parseIsoDate`, `nextMonthFirst`, `lastDayOfMonth`, `isWeekend`, `toYmd`/`fromYmd`, `normalizeIsoDate`, `lastIndexOnOrBefore`, `todayUtc`, `todayIn`, `todayInSeoul`, `monthCount`, `monthsBetween`) and the time zone names `SEOUL_TIME_ZONE`/`US_EASTERN_TIME_ZONE`. Time zone string literals elsewhere in `src/` fail `architecture.spec.ts`.
+  - `iso-date.ts`: all 'YYYY-MM-DD' / 'YYYY-MM' math (`addDays`, `addMonths`, `addYears`, `daysBetween`, `formatIsoDate`, `parseIsoDate`, `nextMonthFirst`, `lastDayOfMonth`, `isWeekend`, `toYmd`/`fromYmd`, `normalizeIsoDate`, `lastIndexOnOrBefore`, `todayUtc`, `todayIn`, `todayInSeoul`, `monthCount`, `monthsBetween`) and the time zone names `SEOUL_TIME_ZONE`/`US_EASTERN_TIME_ZONE`. Time zone string literals elsewhere in `src/` fail `architecture.spec.ts`.
   - `date-range.ts`: `isOrderedDateRange`, `isIsoDate`, `dateRangeFilter`, `YEAR_MONTH`/`isYearMonth` ('YYYY-MM' check for schemas).
   - `error-message.ts` (`errorMessage`), `sleep.ts`, `upsert-in-chunks.ts` (`upsertInChunks`, 1,000 rows per `upsert`), `insert-in-chunks.ts` (`insertInChunks`, 1,000 rows per `insert`), both on `in-chunks.ts` (`forEachChunk`, `DB_WRITE_CHUNK`), `collection.ts` (`groupBy` → `Map<string, T[]>` in first-seen key order), `like-pattern.ts` (`escapeLike`, escapes `\ % _` for a `Like()` pattern), `kst-date-time.ts` (`parseKstDateTime`/`formatKstDateTime`, KST wall-clock `YYYY-MM-DDTHH:mm:ss` ↔ `Date` for `DATETIME` columns).
 - `libs/common/src/security/`: `currency-decimal.ts` (`truncateByCurrency`, `toKrw`/`toUsd`, `truncateRate` = 6 decimals for exchange and percent rates, `parseKrwPrice`, `parseDecimalOrZero`) and `isSupportedCurrency` (`currency.enum.ts`, KRW·USD).

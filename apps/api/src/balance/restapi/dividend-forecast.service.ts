@@ -1,63 +1,76 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { addMonths, groupBy, monthsBetween, todayInSeoul, toKrw } from '@app/common';
+import { groupBy, monthsBetween, type Security, todayInSeoul, toKrw } from '@app/common';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
+import { SecurityReader } from '../../security/security.reader.js';
 import {
   DividendForecastCalculator,
   type ForecastDividend,
 } from '../dividend-forecast.calculator.js';
-import { forecastEnd } from '../dividend-projection.js';
+import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
+import { forecastEnd, forecastStart } from '../dividend-projection.js';
 import { sumDecimals } from '../money.js';
 import type {
   DividendForecastItemDto,
   DividendForecastResponse,
+  DividendForecastType,
 } from './dto/dividend-forecast.dto.js';
 import type { DividendForecastRequest } from './dto/dividend-forecast.schema.js';
-
-const MONTHS = 12;
 
 @Injectable()
 export class DividendForecastService {
   constructor(
     private readonly dividendForecastCalculator: DividendForecastCalculator,
+    private readonly dividendHistoryCalculator: DividendHistoryCalculator,
+    private readonly securityReader: SecurityReader,
   ) {}
 
   /**
-   * 오늘부터 1년(오늘 ~ 1년 뒤 전날)의 예상 배당을 이번 달부터 12개월로 묶는다.
-   * 1일이 아니면 그 1년은 13번째 달 앞부분까지 걸치므로, 그 지급분은 마지막 달에 넣는다
-   * (이번 달에는 정말 이번 달에 남은 배당만 보이고, 월배당은 합해서 12번이 된다)
+   * 이번 달 1일부터 달력으로 12개월의 배당을 월별로 묶는다. 오늘까지 지급된 배당은 배당 내역 그대로(PAID, 이미 판 종목 포함),
+   * 내일부터는 DividendForecastCalculator의 확정·추정이라 두 쪽에 같은 배당이 들어가지 않는다
    */
   async getDividendForecast(
     authUser: AuthUser,
     { accountId }: DividendForecastRequest,
   ): Promise<DividendForecastResponse> {
-    const fromDate = todayInSeoul();
-    const toDate = forecastEnd(fromDate);
+    const today = todayInSeoul();
+    const fromDate = forecastStart(today);
+    const toDate = forecastEnd(today);
     const forecast = await this.dividendForecastCalculator.calculate(authUser, {
-      today: fromDate,
+      today,
       to: toDate,
       accountId,
     });
-    const items = forecast.items.map(toItemDto);
+    const items = [
+      // 원천 갱신은 바로 위 예상 계산이 했다
+      ...(await this.paidItems(authUser, fromDate, today, accountId)),
+      ...forecast.items.map((item) => ({
+        ...securityFields(item.security),
+        type: item.type,
+        paymentDate: item.paymentDate,
+        exDividendDate: item.exDividendDate,
+        dividendPerShare: item.dividendPerShare,
+        quantity: item.quantity,
+        ...krwAmounts(item),
+      })),
+    ];
 
     const from = fromDate.slice(0, 7);
-    const to = addMonths(`${from}-01`, MONTHS - 1).slice(0, 7);
-    const byMonth = groupBy(items, ({ paymentDate }) => {
-      const month = paymentDate.slice(0, 7);
-      return month > to ? to : month;
-    });
+    const to = toDate.slice(0, 7);
+    const months = monthsBetween(from, to);
+    const byMonth = groupBy(items, ({ paymentDate }) => paymentDate.slice(0, 7));
     const total = summarize(items);
     return {
       from,
       to,
       fromDate,
       toDate,
-      months: monthsBetween(from, to).map((month) => {
+      months: months.map((month) => {
         const monthItems = byMonth.get(month) ?? [];
         return { month, ...summarize(monthItems), items: monthItems };
       }),
       total,
       afterTaxMonthlyAverage: toKrw(
-        sumDecimals([total.afterTaxKrwAmount]).dividedBy(MONTHS),
+        sumDecimals([total.afterTaxKrwAmount]).dividedBy(months.length),
       ),
       excludedSecurities: forecast.excluded.map(({ security, reason }) => ({
         securityId: security.id,
@@ -67,47 +80,67 @@ export class DividendForecastService {
       })),
     };
   }
+
+  /** [from, today]에 지급된 배당. GET /balance/dividends와 같은 금액, 지급일순 */
+  private async paidItems(
+    authUser: AuthUser,
+    from: string,
+    today: string,
+    accountId?: number,
+  ): Promise<DividendForecastItemDto[]> {
+    const { months } = await this.dividendHistoryCalculator.calculate(
+      authUser,
+      { from, to: today, accountId },
+      undefined,
+      false,
+    );
+    const paid = months.flatMap(({ items }) => items);
+    const securities = new Map(
+      (await this.securityReader.findByIds(paid.map((item) => item.securityId))).map(
+        (security) => [security.id, security],
+      ),
+    );
+    return paid.map((item) => ({
+      ...securityFields(securities.get(item.securityId)!),
+      type: 'PAID',
+      paymentDate: item.paymentDate,
+      exDividendDate: item.exDividendDate,
+      dividendPerShare: item.perShareAmount,
+      quantity: item.quantity,
+      ...krwAmounts(item),
+    }));
+  }
 }
 
-const toItemDto = ({
-  security,
-  type,
-  paymentDate,
-  exDividendDate,
-  dividendPerShare,
-  quantity,
+const securityFields = ({ id, symbol, name, currency }: Security) => ({
+  securityId: id,
+  symbol,
+  name,
+  currency,
+});
+
+const krwAmounts = ({
   krwAmount,
   afterTaxKrwAmount,
-}: ForecastDividend): DividendForecastItemDto => {
+}: Pick<ForecastDividend, 'krwAmount' | 'afterTaxKrwAmount'>) => {
   if (krwAmount === null || afterTaxKrwAmount === null) {
-    throw new NotFoundException('오늘 이전의 USD 환율 정보가 없습니다.');
+    throw new NotFoundException('배당 환산에 쓸 USD 환율 정보가 없습니다.');
   }
-  return {
-    securityId: security.id,
-    symbol: security.symbol,
-    name: security.name,
-    currency: security.currency,
-    type,
-    paymentDate,
-    exDividendDate,
-    dividendPerShare,
-    quantity,
-    krwAmount,
-    afterTaxKrwAmount,
-  };
+  return { krwAmount, afterTaxKrwAmount };
 };
 
 const summarize = (items: DividendForecastItemDto[]) => {
-  const sumOf = (type: ForecastDividend['type']) =>
-    sumDecimals(
-      items.filter((item) => item.type === type).map((item) => item.krwAmount),
+  const sumOf = (type: DividendForecastType) =>
+    toKrw(
+      sumDecimals(
+        items.filter((item) => item.type === type).map((item) => item.krwAmount),
+      ),
     );
-  const confirmed = sumOf('CONFIRMED');
-  const estimated = sumOf('ESTIMATED');
   return {
-    confirmedKrwAmount: toKrw(confirmed),
-    estimatedKrwAmount: toKrw(estimated),
-    krwAmount: toKrw(confirmed.plus(estimated)),
+    paidKrwAmount: sumOf('PAID'),
+    confirmedKrwAmount: sumOf('CONFIRMED'),
+    estimatedKrwAmount: sumOf('ESTIMATED'),
+    krwAmount: toKrw(sumDecimals(items.map((item) => item.krwAmount))),
     afterTaxKrwAmount: toKrw(
       sumDecimals(items.map((item) => item.afterTaxKrwAmount)),
     ),

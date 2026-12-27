@@ -342,7 +342,7 @@ export class BalanceController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '앞으로 12개월 예상 배당 조회: 공시된 배당(확정)과 지난 지급 기록으로 추정한 배당을 월별로, 세전·세후와 월평균 세후 배당 (accountId를 주면 그 계좌 보유분만)',
+      '이번 달부터 12개월 예상 배당 조회: 이번 달에 지급된 배당, 공시된 배당(확정), 지난 지급 기록으로 추정한 배당을 월별로, 세전·세후와 월평균 세후 배당 (accountId를 주면 그 계좌 보유분만)',
   })
   @ApiOkResponse({ type: DividendForecastResponse })
   getDividendForecast(

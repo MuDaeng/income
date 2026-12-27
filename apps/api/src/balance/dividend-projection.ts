@@ -1,5 +1,5 @@
 import { Decimal } from 'decimal.js';
-import { addDays, addMonths, addYears, daysBetween, lastDayOfMonth } from '@app/common';
+import { addDays, addMonths, daysBetween, lastDayOfMonth } from '@app/common';
 import { sumDecimals } from './money.js';
 
 /** 지급 기록 한 회차. perShare는 모든 회차가 같은 날짜의 주식 수 기준이어야 한다 */
@@ -29,9 +29,13 @@ const SCHEDULE_SHIFT_DAYS = 15;
 /** 최근 금액을 볼 때 쓰는 회차 수 */
 const RECENT_PAYMENTS = 5;
 
-/** 예상 기간의 끝 = 1년 뒤 전날. today부터 이 날까지가 "앞으로 12개월" */
+/** 예상 기간의 시작 = 이번 달 1일 */
+export const forecastStart = (today: string): string =>
+  `${today.slice(0, 7)}-01`;
+
+/** 예상 기간의 끝 = 11개월 뒤 달의 말일. forecastStart부터 이 날까지가 달력으로 12개월 */
 export const forecastEnd = (today: string): string =>
-  addDays(addYears(today, 1), -1);
+  lastDayOfMonth(addMonths(forecastStart(today), 11));
 
 /** 평균 지급 간격(일)에 가장 가까운 연간 횟수 */
 const nearestCount = (gapDays: number): number =>
@@ -125,12 +129,13 @@ const nextDate = (dates: string[], count: number, step: number): string => {
 };
 
 /**
- * 지급 기록(지급일 오름차순, 공시된 지급 예정 포함, 특별배당 제외)으로 today부터 1년(forecastEnd) 안의
+ * 지급 기록(지급일 오름차순, 공시된 지급 예정 포함, 특별배당 제외)으로 today 다음 날부터 forecastEnd까지의
  * 아직 공시되지 않은 회차를 추정한다.
- * - 횟수: 연간 횟수 − 공시된 회차. 날짜가 며칠씩 달라져도 월배당은 공시분과 합해 12번, 분기배당은 4번이 된다
+ * - 횟수: 연간 횟수 − 이번 달 1일부터의 기록(이번 달 지급분 + 공시분). 날짜가 며칠씩 달라져도 달력 12개월에
+ *   월배당은 모두 합해 12번, 분기배당은 4번이 된다
  * - 지급일: 지난해 같은 회차의 날짜. 지급월이 바뀌었거나 1년치 기록이 없으면 마지막 지급일에서 주기만큼씩.
  *   배당락일·기준일은 근거 회차의 지급일과의 간격을 유지한다
- * - 예상일이 지났는데 공시가 없으면 주기의 절반(최대 45일)까지는 today에 늦게 지급되는 것으로, 더 지났으면 건너뛴 회차로 본다
+ * - 예상일이 지났는데 공시가 없으면 주기의 절반(최대 45일)까지는 내일 지급되는 것으로, 더 지났으면 건너뛴 회차로 본다
  * - 주기로 볼 수 없는 횟수(연 5·7번 등)면 지난 1년 지급을 1년 뒤로 옮긴다
  */
 export const projectDividends = (
@@ -167,7 +172,9 @@ export const projectDividends = (
         SCHEDULE_SHIFT_DAYS);
   const lateDays = regular ? Math.min(SAME_PAYMENT_DAYS, cycleDays / 2) : 0;
   const end = forecastEnd(today);
-  const remaining = count - dates.filter((date) => date >= today).length;
+  const tomorrow = addDays(today, 1);
+  const remaining =
+    count - dates.filter((date) => date >= forecastStart(today)).length;
 
   const payments: DividendPayment[] = [];
   for (let index = 0; payments.length < remaining; index += 1) {
@@ -180,14 +187,14 @@ export const projectDividends = (
     if (daysBetween(expected, today) > lateDays) {
       continue;
     }
-    // 1년치 회차 안이면 며칠 넘쳐도 이번 12개월의 회차다
+    // 연간 횟수 안이면 며칠 넘쳐도 이번 12개월의 회차다
     if (expected > end && (!regular || index >= remaining)) {
       break;
     }
     const moveFromSource = (date: string): string =>
       addDays(expected, daysBetween(source.paymentDate, date));
     payments.push({
-      paymentDate: expected < today ? today : expected > end ? end : expected,
+      paymentDate: expected < tomorrow ? tomorrow : expected > end ? end : expected,
       noticeDate: moveFromSource(source.noticeDate),
       exDividendDate:
         source.exDividendDate && moveFromSource(source.exDividendDate),

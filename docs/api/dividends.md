@@ -84,17 +84,22 @@ Percentages use `percentOf` (`balance/return-rate.ts`, 2 decimals `ROUND_DOWN`, 
 
 ## `GET /balance/dividend-forecast?accountId`
 
-JWT. `DividendForecastService` → `DividendForecastCalculator.calculate` (`balance/dividend-forecast.calculator.ts`) → `projectDividends` (`balance/dividend-projection.ts`, a pure function). Dividends expected over the next 12 months, before and after tax.
+JWT. `DividendForecastService` combines `DividendHistoryCalculator` (paid up to today) with `DividendForecastCalculator` (`balance/dividend-forecast.calculator.ts`, from tomorrow), which uses `projectDividends` (`balance/dividend-projection.ts`, a pure function). Dividends of 12 calendar months from this month, before and after tax.
 
 ### Period and months
 
-- The period is today (Asia/Seoul) to the day before the same date next year (`fromDate`/`toDate`). Dividends already paid this month are left out; one paid today is in.
-- `months` always has 12 entries, this month to 11 months later (`from`/`to`, 'YYYY-MM'). Unless today is the 1st, the period reaches into a 13th month. Payments in that part go into the last month, so every month is one continuous stretch of the period, this month shows only what is really still to come, and a monthly payer adds up to 12 payments.
+- The period is the 1st of this month (Asia/Seoul) to the last day of the month 11 months later (`fromDate`/`toDate`). `months` always has these 12 months (`from`/`to`, 'YYYY-MM'), each with only its own payments.
+- Each item has a `type`: `PAID` (this month up to and including today), `CONFIRMED` (announced, from tomorrow) or `ESTIMATED` (from tomorrow). Today is the boundary of `/balance/dividends` too, so no dividend is counted twice.
+- `krwAmount` = `paidKrwAmount` + `confirmedKrwAmount` + `estimatedKrwAmount`; `afterTaxKrwAmount` covers all three.
 - `afterTaxMonthlyAverage` = after-tax total ÷ 12, truncated. The frontend divides it by the goal.
+
+### Paid items
+
+The `months` items of `DividendHistoryCalculator.calculate` for this month up to today, so the amounts equal `/balance/dividends` (payment-date rate for USD). Securities sold since then are included, because the money was received.
 
 ### Confirmed items
 
-Announced cash dividends paid in the period, with the same entitlement, tax, tax-free and minimum-payment rules as `/balance/dividends` (`entitledShares`, `dividendPayout`). So a past ex-date uses the shares held then, a future one the shares held now. A dividend without a payment date is not stored, so it is estimated until the date is set.
+Announced cash dividends paid from tomorrow, with the same entitlement, tax, tax-free and minimum-payment rules as `/balance/dividends` (`entitledShares`, `dividendPayout`). So a past ex-date uses the shares held then, a future one the shares held now. A dividend without a payment date is not stored, so it is estimated until the date is set.
 
 ### Estimated items
 
@@ -104,12 +109,12 @@ Only for securities held now, only for payments not announced yet. Amounts are c
   1. The last three gaps agree on one cycle (yearly, half-yearly, every 4 months, quarterly, every 2 months, monthly, weekly): that cycle.
   2. Else the number of payments after the one made about a year before the last (±45 days). Uneven schedules such as April/May/August/November work this way.
   3. Else (less than a year of history) the cycle nearest to the average gap.
-- Number of estimates = payments per year − announced regular payments, so confirmed and estimated always add up to 12 for a monthly payer and 4 for a quarterly one, even when the dates move by a few days.
+- Number of estimates = payments per year − regular payments on record since the 1st of this month (paid or announced), so the period holds 12 payments of a monthly payer and 4 of a quarterly one on any day of the month. When payment dates drift across a month end, a month can hold two and the next none; the total stays the same.
 - Date = last year's date of the same payment. When the last payment is more than 15 days off its counterpart a year earlier (the payment months changed), or there is less than a year of history: the last payment date plus the cycle, keeping month-end days.
 - Amount per share:
   - Monthly or more often, or less than a year of history: the median of the last 5 payments. Monthly ETF distributions vary every month; repeating the last one swings the yearly total, and last year's amounts miss a changed payout level. The median ignores one outlier and follows a new level after three payments.
   - Otherwise last year's amount for the same payment, because year-end dividends are often much larger than interim ones. If the last year only stayed level or moved in one direction it is a raise or a cut, not a seasonal pattern, so the latest amount is used.
-- An expected payment that is late and not announced counts as paid today for up to half a cycle (at most 45 days); later than that it is taken as skipped.
+- An expected payment that is late and not announced counts as paid tomorrow for up to half a cycle (at most 45 days); later than that it is taken as skipped.
 - A count that is no cycle (5, 7… a year) repeats last year's payments one year later.
 - Quantity = shares held now that were bought before the expected ex-date (the source payment's distance between ex-date and payment). It matters for year-end record dates paid the next April.
 - Special dividends (`Dividend.special`) appear when announced but are never repeated and never replace a regular payment. Only Massive marks them (`distribution_type` `special` or `supplemental`); KIS has no such field, so a KRW special dividend is treated as a regular one. Rows stored before the column existed are `false` until `--run=us-dividends-backfill` runs.
@@ -117,10 +122,10 @@ Only for securities held now, only for payments not announced yet. Amounts are c
 
 ### Other rules
 
-- USD converts at the latest rate on or before today; without one → 404.
+- USD converts at the latest rate on or before today; without one → 404. Paid items keep their payment-date rate.
 - Refresh: `SecurityRefresher` in turn, for held securities and those sold within a year (`needsRefresh`).
 - Estimated `paymentDate` is the expected date and `exDividendDate` is null.
-- `calculate(authUser, { today, to, accountId }, refresh?)` takes any end date up to a year ahead, and each item keeps `accounts` (`taxed`, pre-tax `krwAmount` per account). That is for the year-end financial income estimate; the API does not return it. Without a USD rate it returns null amounts instead of throwing.
+- `calculate(authUser, { today, to, accountId }, refresh?)` returns payments after `today` up to any end date within the period, and each item keeps `accounts` (`taxed`, pre-tax `krwAmount` per account). That is for the year-end financial income estimate; the API does not return it. Without a USD rate it returns null amounts instead of throwing.
 
 ## `GET /dividend-goal`, `PUT /dividend-goal`
 

@@ -1,7 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Currency } from '@app/common';
-import type { ForecastDividend } from '../../dividend-forecast.calculator.js';
 import type { ProjectionExclusion } from '../../dividend-projection.js';
+
+/** PAID: 이번 달에 이미 지급됨(오늘 포함), CONFIRMED: 공시된 지급 예정, ESTIMATED: 지난 지급 기록으로 추정 */
+export type DividendForecastType = 'PAID' | 'CONFIRMED' | 'ESTIMATED';
 
 /** 예상 배당 응답 DTO. 원화 금액은 정수 문자열(버림), 합계는 항목 값(버림 후)의 합 */
 export class DividendForecastItemDto {
@@ -18,10 +20,11 @@ export class DividendForecastItemDto {
   currency: Currency;
 
   @ApiProperty({
-    enum: ['CONFIRMED', 'ESTIMATED'],
-    description: 'CONFIRMED: 공시된 배당, ESTIMATED: 지난 지급 기록으로 추정',
+    enum: ['PAID', 'CONFIRMED', 'ESTIMATED'],
+    description:
+      'PAID: 이번 달 1일 ~ 오늘 지급된 배당, CONFIRMED: 공시된 내일 이후 배당, ESTIMATED: 지난 지급 기록으로 추정',
   })
-  type: ForecastDividend['type'];
+  type: DividendForecastType;
 
   @ApiProperty({ description: '지급일 YYYY-MM-DD (추정이면 예상일)' })
   paymentDate: string;
@@ -35,10 +38,10 @@ export class DividendForecastItemDto {
   })
   dividendPerShare: string;
 
-  @ApiProperty({ description: '배당을 받는 수량. 확정은 배당락일, 추정은 오늘의 주식 수 기준' })
+  @ApiProperty({ description: '배당을 받는 수량. PAID·CONFIRMED는 배당락일, ESTIMATED는 오늘의 주식 수 기준' })
   quantity: string;
 
-  @ApiProperty({ description: '세전 배당금 (원화, USD는 최신 환율로 환산)' })
+  @ApiProperty({ description: '세전 배당금 (원화, USD는 PAID면 지급일 환율, 나머지는 최신 환율로 환산)' })
   krwAmount: string;
 
   @ApiProperty({ description: '세후 배당금 (원화)' })
@@ -46,16 +49,19 @@ export class DividendForecastItemDto {
 }
 
 export class DividendForecastSummaryDto {
-  @ApiProperty({ description: '공시된 배당 합계 (원화, 세전)' })
+  @ApiProperty({ description: '이미 지급된 배당 합계 (원화, 세전). 이번 달에만 있다' })
+  paidKrwAmount: string;
+
+  @ApiProperty({ description: '공시된 지급 예정 배당 합계 (원화, 세전)' })
   confirmedKrwAmount: string;
 
   @ApiProperty({ description: '추정 배당 합계 (원화, 세전)' })
   estimatedKrwAmount: string;
 
-  @ApiProperty({ description: '확정 + 추정 (원화, 세전)' })
+  @ApiProperty({ description: '지급 + 확정 + 추정 (원화, 세전)' })
   krwAmount: string;
 
-  @ApiProperty({ description: '확정 + 추정 (원화, 세후)' })
+  @ApiProperty({ description: '지급 + 확정 + 추정 (원화, 세후)' })
   afterTaxKrwAmount: string;
 }
 
@@ -65,7 +71,7 @@ export class MonthlyDividendForecastDto extends DividendForecastSummaryDto {
 
   @ApiProperty({
     type: [DividendForecastItemDto],
-    description: '지급일순. 마지막 달에는 그다음 달 toDate까지의 지급분도 들어간다',
+    description: '그 달에 지급되는 배당, 지급일순',
   })
   items: DividendForecastItemDto[];
 }
@@ -95,10 +101,10 @@ export class DividendForecastResponse {
   @ApiProperty({ description: '마지막 달 YYYY-MM (첫 달 + 11개월)' })
   to: string;
 
-  @ApiProperty({ description: '예상 기간의 시작일 YYYY-MM-DD (오늘)' })
+  @ApiProperty({ description: '기간의 시작일 YYYY-MM-DD (이번 달 1일)' })
   fromDate: string;
 
-  @ApiProperty({ description: '예상 기간의 마지막 날 YYYY-MM-DD (1년 뒤 전날)' })
+  @ApiProperty({ description: '기간의 마지막 날 YYYY-MM-DD (마지막 달 말일)' })
   toDate: string;
 
   @ApiProperty({ type: [MonthlyDividendForecastDto], description: '항상 12개 (배당이 없는 달은 0)' })

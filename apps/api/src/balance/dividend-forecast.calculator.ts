@@ -43,7 +43,7 @@ import { PurchaseReader } from './purchase.reader.js';
 const HISTORY_YEARS = 3;
 
 export type DividendForecastInput = {
-  /** 기준일(오늘). 지급일이 이 날 이후인 배당만 넣는다 */
+  /** 기준일(오늘). 지급일이 이 날보다 뒤인 배당만 넣는다 (당일까지는 배당 내역의 지급분) */
   today: string;
   /** 지급일의 끝(포함). forecastEnd(today)를 넘으면 그 날까지만 추정한다 */
   to: string;
@@ -96,7 +96,7 @@ export class DividendForecastCalculator {
   ) {}
 
   /**
-   * today ~ to에 지급될 배당.
+   * today 다음 날부터 to까지 지급될 배당. 오늘까지 지급된 배당은 DividendHistoryCalculator가 계산한다.
    * 1. 확정: 공시된 현금배당. 수량은 배당 내역과 같이 배당락일 기준 권리(entitledShares)라서
    *    락일이 지났으면 그때 보유분(이후 매도분 포함), 아직이면 현재 보유분이다
    * 2. 추정: 지금 보유한 종목만, 공시되지 않은 회차를 projectDividends로 만든다. 수량은 현재 보유분 중 예상 배당락일 전에 산 것
@@ -173,7 +173,7 @@ export class DividendForecastCalculator {
       };
 
       for (const dividend of securityDividends) {
-        if (dividend.paymentDate >= today) {
+        if (dividend.paymentDate > today) {
           add(
             'CONFIRMED',
             toPayment(dividend, new Decimal(dividend.amount)),
