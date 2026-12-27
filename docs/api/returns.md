@@ -74,7 +74,7 @@ The user is assumed to reinvest every dividend and every sale. Reinvested buys a
   - `profit` (real profit = (evaluation − base) + realized profit + dividends = evaluation − real principal),
   - `returnRate` (profit / real principal, `percentOf`, null when the real principal ≤ 0 or nothing is held (base 0): a security sold out has no money left to measure against).
 - `/balance/returns` uses it per security and for the total, pre-tax (`dividendAmount`) and after-tax (`afterTaxDividendAmount` → `afterTax*`).
-- After-tax values use the same realized profit; capital gains tax is not deducted.
+- After-tax values use the same realized profit; capital gains tax is not deducted (see `capital-gains.md`).
 - Limit: sale money that was withdrawn instead of reinvested still counts as reinvested. The base no longer has the sold cost but the realized profit is subtracted, so the real principal comes out smaller than what was put in and the return rate larger (a realized loss does the opposite). Example: buy A and B for 100 each, sell A at 150 and withdraw it. Base 100 − 50 = principal 50, profit 50, +100 %, though 200 was invested.
 - `/balance/monthly` uses it per security and per month total with the cumulative pre-tax `dividendAmount` and realized profit.
 - Per security the principal is only approximate when a dividend or a sale was reinvested in another security (a mostly sold security can show a negative principal or an extreme rate); the portfolio total is right.

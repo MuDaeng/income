@@ -15,6 +15,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `broker-import.md`: Toss, KIS and Kiwoom bulk imports, stock lending
 - `dividends.md`: `/balance/dividends`, pre-tax and after-tax, tax-free dividends, `/balance/dividend-metrics`
 - `returns.md`: `/balance/returns`, real return (reinvestment), cumulative split, `/balance/monthly`
+- `capital-gains.md`: `/balance/capital-gains` overseas capital gains tax estimate, its rules, sources and limits
 - `auth.md`: login flow, refresh-token context, OAuth state, user rules, JWT signing
 - `admin.md`: admin API
 - `request-log.md`: `RequestLog` per-request log (what is and is not recorded, `userId` source), 90-day cleanup

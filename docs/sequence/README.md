@@ -13,11 +13,11 @@
 | [admin.md](./admin.md) | `AdminController` (`/admin`) | 10 |
 | [auth.md](./auth.md) | `AuthController` (`/auth`) | 5 |
 | [account.md](./account.md) | `AccountController` (`/accounts`) | 4 |
-| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 16 |
+| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 17 |
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 38 |
+| 합계 | | 39 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
@@ -61,6 +61,7 @@
 - [GET /balance/dividend-metrics](./balance.md#get-balancedividend-metrics)
 - [GET /balance/returns](./balance.md#get-balancereturns)
 - [GET /balance/monthly](./balance.md#get-balancemonthly)
+- [GET /balance/capital-gains](./balance.md#get-balancecapital-gains)
 
 ### daily-security.md
 - [GET /daily-securities](./daily-security.md#get-daily-securities)

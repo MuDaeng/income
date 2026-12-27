@@ -1,6 +1,6 @@
 # BalanceController (`/balance`)
 
-`apps/api/src/balance/restapi/balance.controller.ts` → `BalanceService`, `DividendHistoryService`, `DividendMetricsService`, `PeriodReturnService`, `MonthlyBalanceService` (`apps/api/src/balance/restapi/`)
+`apps/api/src/balance/restapi/balance.controller.ts` → `BalanceService`, `DividendHistoryService`, `DividendMetricsService`, `PeriodReturnService`, `MonthlyBalanceService`, `CapitalGainsService` (`apps/api/src/balance/restapi/`)
 
 - 모든 라우트가 JWT(Bearer) 인증이다(`@UseGuards(AuthGuard('jwt'))`). 요청 제한은 기본(IP당 분당 100회).
 - Guard 흐름(인증 실패 401·권한 없음 403·요청 제한 429)과 입력 검증(400)은 [README](./README.md#공통-요청-흐름)에 한 번만 적고, 다이어그램에는 그리지 않는다.
@@ -1434,4 +1434,51 @@ sequenceDiagram
     end
     MBS-->>BC: MonthlyBalanceResponse
     BC-->>C: 200 MonthlyBalanceResponse
+```
+
+## GET /balance/capital-gains
+
+일반 계좌의 USD 종목 매도분으로 한 해(결제일 기준)의 해외주식 양도소득세를 추정한다. 취득가액은 계좌·종목별 선입선출로 다시 배정한다. 온라인 갱신은 하지 않는다. 계산 근거와 한계는 [docs/api/capital-gains.md](../api/capital-gains.md).
+
+- 인증: JWT(Bearer)
+- 입력: query `capitalGainsSchema` (`year?`: 2000~2100 정수, 생략 = 올해)
+- 응답: 200 `CapitalGainsResponse` (`year`, `items[]`, `total`)
+- 예외: 없음 (시세·환율이 없는 매도는 `missingSaleCount`로 알림)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant BC as BalanceController
+    participant CGS as CapitalGainsService
+    participant ARd as AccountReader
+    participant PR as PurchaseReader
+    participant SRd as SecurityReader
+    participant SSR as StockSplitReader
+    participant SaR as SaleReader
+    participant ERR as ExchangeRateReader
+    participant DB as MySQL
+    C->>BC: GET /balance/capital-gains?year → getCapitalGains(user, query)
+    BC->>CGS: getCapitalGains(user, query)
+    CGS->>ARd: findByUser(userId)
+    ARd->>DB: SELECT account WHERE userId = ?
+    CGS->>PR: findByUser(userId)
+    PR->>DB: SELECT purchase_date_balance WHERE userId = ?
+    CGS->>CGS: 일반 계좌 매수분만 종목별 Map
+    CGS->>SRd: findSupportedByIds(종목 ids)
+    SRd->>DB: SELECT security WHERE id IN (...)
+    CGS->>SSR: findBySecurityIds(USD 종목 ids)
+    SSR->>DB: SELECT stock_split WHERE id IN (...)
+    loop 종목·계좌마다
+        CGS->>CGS: matchFifo(매수분, splits)
+        loop 매매로 매도한 행 중 결제일(usdSettlementDate)이 year인 것
+            CGS->>SaR: findSale(저장 매도가, 없으면 매도일 이전 최근 종가)
+            SaR->>DB: SELECT daily_security ... LIMIT 1 (저장 매도가가 없을 때)
+            CGS->>ERR: findUsdOnOrBefore(매도·매수 결제일, 캐시)
+            ERR->>DB: SELECT daily_exchange_rate ... LIMIT 1 (캐시에 없을 때)
+            CGS->>CGS: 양도가액·취득가액(원), 매도가나 환율을 모르면 누락 건수
+        end
+    end
+    CGS->>CGS: 종목별 합, 연간 합계에 capitalGainsTax(공제 250만원, 22%)
+    CGS-->>BC: CapitalGainsResponse
+    BC-->>C: 200 CapitalGainsResponse
 ```

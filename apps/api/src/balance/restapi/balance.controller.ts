@@ -25,6 +25,12 @@ import {
   type BulkSellBalanceRequest,
   bulkSellBalanceSchema,
 } from './dto/bulk-sell-balance.schema.js';
+import { CapitalGainsService } from './capital-gains.service.js';
+import { CapitalGainsResponse } from './dto/capital-gains.dto.js';
+import {
+  type CapitalGainsRequest,
+  capitalGainsSchema,
+} from './dto/capital-gains.schema.js';
 import { BulkRegisterBalanceKisResponse } from './dto/bulk-register-balance-kis.dto.js';
 import {
   type BulkRegisterBalanceKisRequest,
@@ -105,6 +111,7 @@ export class BalanceController {
     private readonly dividendHistoryService: DividendHistoryService,
     private readonly periodReturnService: PeriodReturnService,
     private readonly monthlyBalanceService: MonthlyBalanceService,
+    private readonly capitalGainsService: CapitalGainsService,
     private readonly dividendMetricsService: DividendMetricsService,
   ) {}
 
@@ -328,7 +335,7 @@ export class BalanceController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '기간 총수익률 조회: 종료일 보유분 평가수익 + 기간 배당금, 기준금액 대비 수익금·수익률 (from 생략 = 처음부터, to 생략 = 오늘, accountId를 주면 그 계좌만)',
+      '기간 총수익률 조회: 종료일 보유분 평가수익 + 기간 매매손익 + 기간 배당금, 기준금액 대비 수익금·수익률 (from 생략 = 처음부터, to 생략 = 오늘, accountId를 주면 그 계좌만)',
   })
   @ApiOkResponse({ type: PeriodReturnResponse })
   getPeriodReturn(
@@ -343,7 +350,7 @@ export class BalanceController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '월말별 원금·평가금액·평가금액+누적배당금 조회 (from~to 년월, 이번 달은 오늘 기준, 월별 합계 + 종목별, accountId를 주면 그 계좌만)',
+      '월말별 원금·평가금액·누적 매매손익·누적배당금 조회 (from~to 년월, 이번 달은 오늘 기준, 월별 합계 + 종목별, accountId를 주면 그 계좌만)',
   })
   @ApiOkResponse({ type: MonthlyBalanceResponse })
   getMonthlyBalance(
@@ -351,5 +358,20 @@ export class BalanceController {
     @Query({ schema: monthlyBalanceSchema }) query: MonthlyBalanceRequest,
   ): Promise<MonthlyBalanceResponse> {
     return this.monthlyBalanceService.getMonthlyBalance(user, query);
+  }
+
+  @Get('capital-gains')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '해외주식 양도소득세 추정: 일반 계좌의 USD 종목 매도분, 결제일 기준 연도, 계좌별 선입선출, 연 250만원 공제 후 22% (수수료 미반영, year 생략 = 올해)',
+  })
+  @ApiOkResponse({ type: CapitalGainsResponse })
+  getCapitalGains(
+    @CurrentUser() user: AuthUser,
+    @Query({ schema: capitalGainsSchema }) query: CapitalGainsRequest,
+  ): Promise<CapitalGainsResponse> {
+    return this.capitalGainsService.getCapitalGains(user, query);
   }
 }

@@ -1,4 +1,4 @@
-import { krwTradingDayBefore } from '../../src/security/trading-day.js';
+import { krwTradingDayBefore, usdSettlementDate } from '../../src/security/trading-day.js';
 
 // 2024-12-31(화) 휴장, 12-25(수) 휴장
 const tradingDays = [
@@ -14,6 +14,17 @@ const tradingDays = [
   '2024-12-30',
   '2025-01-02',
 ];
+
+describe('usdSettlementDate', () => {
+  it.each([
+    ['평일 이틀 뒤', '2026-12-28', '2026-12-30'],
+    ['주말은 건너뜀', '2026-12-31', '2027-01-04'],
+    ['T+1 시행(2024-05-28) 전 체결은 평일 사흘 뒤', '2024-05-24', '2024-05-29'],
+    ['시행일 체결부터 이틀 뒤', '2024-05-28', '2024-05-30'],
+  ])('%s', (_, tradeDate, expected) => {
+    expect(usdSettlementDate(tradeDate)).toBe(expected);
+  });
+});
 
 describe('krwTradingDayBefore', () => {
   it('마지막 거래일에서 count거래일 앞 (휴장일 건너뜀)', () => {

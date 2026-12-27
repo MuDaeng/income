@@ -11,6 +11,7 @@ import { SecurityModule } from '../security/security.module.js';
 import { UserModule } from '../user/user.module.js';
 import { BalanceController } from './restapi/balance.controller.js';
 import { BalanceService } from './restapi/balance.service.js';
+import { CapitalGainsService } from './restapi/capital-gains.service.js';
 import { DividendHistoryCalculator } from './dividend-history.calculator.js';
 import { DividendHistoryService } from './restapi/dividend-history.service.js';
 import { DividendMetricsService } from './restapi/dividend-metrics.service.js';
@@ -36,6 +37,7 @@ import { SaleReader } from './sale.reader.js';
   controllers: [BalanceController],
   providers: [
     BalanceService,
+    CapitalGainsService,
     DividendHistoryService,
     DividendMetricsService,
     PeriodReturnService,
