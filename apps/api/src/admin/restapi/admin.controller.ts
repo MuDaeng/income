@@ -30,6 +30,13 @@ import {
   type RequestLogRequest,
   requestLogSchema,
 } from './dto/request-log.schema.js';
+import { StockSplitItemDto } from './dto/stock-split.dto.js';
+import {
+  type RegisterStockSplitRequest,
+  registerStockSplitSchema,
+  type StockSplitKeyRequest,
+  stockSplitKeySchema,
+} from './dto/stock-split.schema.js';
 import { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
 import {
   type RegisterTaxFreeDividendRequest,
@@ -121,5 +128,39 @@ export class AdminController {
     query: TaxFreeDividendKeyRequest,
   ): Promise<void> {
     return this.adminService.deleteTaxFreeDividend(query);
+  }
+
+  @Get('stock-splits')
+  @ApiOperation({
+    summary:
+      '주식 분할·병합 목록 (관리자): 자동 수집분(KIS·MASSIVE)과 직접 등록분(MANUAL), 적용일 최신순',
+  })
+  @ApiOkResponse({ type: [StockSplitItemDto] })
+  getStockSplits(): Promise<StockSplitItemDto[]> {
+    return this.adminService.getStockSplits();
+  }
+
+  @Post('stock-splits')
+  @ApiOperation({
+    summary:
+      '주식 분할·병합 등록 (관리자): 옛 ratioFrom주 → 새 ratioTo주. KRW·USD 종목, 같은 종목·적용일이면 자동 수집분도 덮어씀',
+  })
+  @ApiCreatedResponse({ type: StockSplitItemDto })
+  registerStockSplit(
+    @Body({ schema: registerStockSplitSchema }) body: RegisterStockSplitRequest,
+  ): Promise<StockSplitItemDto> {
+    return this.adminService.registerStockSplit(body);
+  }
+
+  @Delete('stock-splits')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      '주식 분할·병합 삭제 (관리자): 종목 + 적용일. 직접 등록분만 (자동 수집분은 400)',
+  })
+  deleteStockSplit(
+    @Query({ schema: stockSplitKeySchema }) query: StockSplitKeyRequest,
+  ): Promise<void> {
+    return this.adminService.deleteStockSplit(query);
   }
 }

@@ -14,11 +14,12 @@ import {
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
 import { DailyPriceReader } from './daily-price.reader.js';
 import { DividendFetcher } from './dividend.fetcher.js';
+import { StockSplitFetcher } from './stock-split.fetcher.js';
 import { krwPriceDate, usdPriceDate } from './price-date.js';
 
-/** 국내(KRW) 배당을 받는 시작일 (KIS 예탁원 배당일정은 2000년부터) */
+/** 국내(KRW) 배당·분할을 받는 시작일 (KIS 예탁원 배당일정은 2000년부터) */
 export const KRW_DIVIDEND_START = '2000-01-01';
-/** 공시된 앞으로의 배당까지 받으려고 오늘 이후로도 조회 */
+/** 공시된 앞으로의 배당·분할까지 받으려고 오늘 이후로도 조회 */
 const DIVIDEND_FUTURE_YEARS = 1;
 /** 이미 받아 둔 종목은 마지막 조회일에서 이만큼 앞부터만 다시 받는다 (지급일이 나중에 정해지거나 바뀐 기준일을 다시 받으려고) */
 const DIVIDEND_LOOKBACK_YEARS = 1;
@@ -29,6 +30,8 @@ const DIVIDEND_LOOKBACK_YEARS = 1;
  * - INCOME(배당): KRW만, 하루에 한 번. 2000-01-01부터 오늘+1년까지 (KIS 예탁원 배당일정).
  *   받아 둔 구간(fromDate)이 이미 시작일을 덮으면 마지막 조회일 − 1년부터만 받는다.
  *   USD 배당은 batch us-daily-prices 잡(Massive)이 받는다.
+ * - SPLIT(액면분할·병합): KRW만, 하루에 한 번. 기간 규칙은 INCOME과 같다(처음 한 번만 2000-01-01부터).
+ *   USD 분할은 batch us-daily-prices 잡(Massive)이 받는다.
  * - PRICE(일별 시세): KRW·USD, 하루치. 채울 날짜는 KRW = krwPriceDate(한국 15:30 전이면 어제, 이후 오늘),
  *   USD = usdPriceDate(미국 동부 16:30 전이면 그쪽 어제, 이후 그쪽 오늘 = 마지막으로 끝난 미국 거래일).
  *   그 시세가 daily_security에 없을 때만 KIS로 받는다. 그 날짜로 이미 조회했으면(lastSearchDate) 휴장일이라도 다시 부르지 않는다.
@@ -54,6 +57,7 @@ export class SecurityRefresher {
     private readonly dividendFetcher: DividendFetcher,
     private readonly dailyPriceFetcher: DailyPriceFetcher,
     private readonly dailyPriceReader: DailyPriceReader,
+    private readonly stockSplitFetcher: StockSplitFetcher,
   ) {}
 
   async refresh(security: Security): Promise<void> {
@@ -83,27 +87,32 @@ export class SecurityRefresher {
       searches.find((search) => search.type === type);
 
     const label = `${security.symbol}(${security.id})`;
-    const income = searchOf(SearchType.INCOME);
-    if (
-      security.currency === Currency.KRW &&
-      income?.lastSearchDate !== today
-    ) {
-      const range = rangeOf(income, KRW_DIVIDEND_START, (last) =>
-        addYears(last, -DIVIDEND_LOOKBACK_YEARS),
-      );
-      await this.refreshType(
-        security,
-        SearchType.INCOME,
-        { lastSearchDate: today, fromDate: range.fromDate },
-        async () => {
-          const { fetched, saved } = await this.dividendFetcher.fetchAndSave(
-            security,
-            range.from,
-            addYears(today, DIVIDEND_FUTURE_YEARS),
-          );
-          return `배당 갱신 ${label} ${range.from}~: ${fetched}건 중 ${saved}건 저장`;
-        },
-      );
+    if (security.currency === Currency.KRW) {
+      for (const { type, name, fetcher } of [
+        { type: SearchType.INCOME, name: '배당', fetcher: this.dividendFetcher },
+        { type: SearchType.SPLIT, name: '분할', fetcher: this.stockSplitFetcher },
+      ]) {
+        const search = searchOf(type);
+        if (search?.lastSearchDate === today) {
+          continue;
+        }
+        const range = rangeOf(search, KRW_DIVIDEND_START, (last) =>
+          addYears(last, -DIVIDEND_LOOKBACK_YEARS),
+        );
+        await this.refreshType(
+          security,
+          type,
+          { lastSearchDate: today, fromDate: range.fromDate },
+          async () => {
+            const { fetched, saved } = await fetcher.fetchAndSave(
+              security,
+              range.from,
+              addYears(today, DIVIDEND_FUTURE_YEARS),
+            );
+            return `${name} 갱신 ${label} ${range.from}~: ${fetched}건 중 ${saved}건 저장`;
+          },
+        );
+      }
     }
 
     const priceDate =

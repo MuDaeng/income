@@ -1,4 +1,5 @@
 export enum SearchType {
     INCOME = 'income',
-    PRICE = 'price'
+    PRICE = 'price',
+    SPLIT = 'split'
 }

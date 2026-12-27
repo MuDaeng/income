@@ -15,6 +15,7 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
+import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 import { ACCOUNT, accountProviders } from '../account-providers.js';
 
 // 1: 키움, 2: 토스, 3: 미래에셋 (모두 일반 계좌)
@@ -33,6 +34,8 @@ const KRW_SECURITY = { id: '005930', symbol: '005930', name: '삼성전자', cur
 const USD_SECURITY = { id: 'AAPL', symbol: 'AAPL', name: 'Apple', currency: Currency.USD };
 
 describe('BalanceService.getIntegratedBalance', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const userBalanceRepository = { find: vi.fn() };
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const dailySecurityRepository = { findOne: vi.fn() };
@@ -43,6 +46,7 @@ describe('BalanceService.getIntegratedBalance', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         BalanceService,
         DailyPriceReader,
@@ -326,5 +330,118 @@ describe('BalanceService.getIntegratedBalance', () => {
     await expect(service.getIntegratedBalance({ id: 1, rules: [] })).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    const given = (security: typeof KRW_SECURITY, purchases: object[], date: string, closingPrice: string) => {
+      userBalanceRepository.find.mockResolvedValue([
+        { userId: 1, securityId: security.id, security },
+      ]);
+      purchaseDateBalanceRepository.find.mockResolvedValue(
+        purchases.map((purchase) => ({ securityId: security.id, accountId: 1, basisDate: null, ...purchase })),
+      );
+      dailySecurityRepository.findOne.mockResolvedValue({ id: security.id, date, closingPrice });
+      dailyExchangeRateRepository.findOne.mockResolvedValue({
+        date: '2026-11-06',
+        currency: Currency.USD,
+        closingRate: '1400.000000',
+      });
+    };
+    const item = async () =>
+      (await service.getIntegratedBalance({ id: 1, rules: [] })).items[0];
+
+    it('10:1 분할 뒤에도 원금·평가금액·수익률이 그대로이고 수량·평균가·계좌별 수량은 분할 후 기준이다', async () => {
+      const purchases = [
+        { purchaseDate: '2026-01-05', amount: '10.000000', price: '70000.000000' },
+        { purchaseDate: '2026-01-06', amount: '10.000000', price: '80000.000000', accountId: 2 },
+      ];
+      given(KRW_SECURITY, purchases, '2026-11-05', '90000.000000');
+      const before = await item();
+      splits[KRW_SECURITY.id] = [splitOf('2026-11-06')];
+      given(KRW_SECURITY, purchases, '2026-11-06', '9000.000000');
+      const after = await item();
+
+      expect(before.returnRate).toBe('20.00');
+      expect(after).toMatchObject({
+        amount: '200',
+        currentPrice: '9000',
+        krwAveragePrice: '7500',
+        accountAmounts: [
+          expect.objectContaining({ accountId: 1, amount: '100' }),
+          expect.objectContaining({ accountId: 2, amount: '100' }),
+        ],
+        returnRate: before.returnRate,
+        krwPurchaseAmount: before.krwPurchaseAmount,
+        krwEvaluationAmount: before.krwEvaluationAmount,
+      });
+    });
+
+    it('분할 당일이라도 고른 종가가 전날 것이면 수량도 분할 전 기준이다', async () => {
+      splits[KRW_SECURITY.id] = [splitOf('2026-11-06')];
+      given(
+        KRW_SECURITY,
+        [
+          { purchaseDate: '2026-01-05', amount: '10.000000', price: '70000.000000' },
+          // 분할 당일 매수분(분할 후 100주)은 전날 기준 10주
+          { purchaseDate: '2026-11-06', amount: '100.000000', price: '8000.000000' },
+        ],
+        '2026-11-05',
+        '90000.000000',
+      );
+
+      expect(await item()).toMatchObject({
+        amount: '20',
+        krwPurchaseAmount: '1500000',
+        krwEvaluationAmount: '1800000',
+      });
+    });
+
+    it('1:10 병합으로 KRW 수량에 소수가 생겨도 자르지 않는다', async () => {
+      splits[KRW_SECURITY.id] = [splitOf('2026-11-06', '10.000000', '1.000000')];
+      given(
+        KRW_SECURITY,
+        [{ purchaseDate: '2026-01-05', amount: '15.000000', price: '1000.000000' }],
+        '2026-11-06',
+        '12000.000000',
+      );
+
+      expect(await item()).toMatchObject({
+        amount: '1.500000',
+        accountAmounts: [expect.objectContaining({ amount: '1.500000' })],
+        krwAveragePrice: '10000',
+        krwPurchaseAmount: '15000',
+        krwEvaluationAmount: '18000',
+        returnRate: '20.00',
+      });
+    });
+
+    it('3:1 병합처럼 나누어떨어지지 않아도 원금·평가금액이 1원도 줄지 않는다 (분할 두 번)', async () => {
+      splits[USD_SECURITY.id] = [
+        splitOf('2026-05-01', '3.000000', '1.000000'),
+        splitOf('2026-06-01', '3.000000', '1.000000'),
+      ];
+      given(
+        USD_SECURITY,
+        [{ purchaseDate: '2026-01-05', amount: '10.000000', price: '100.000000', exchangeRate: '1400.000000' }],
+        '2026-11-06',
+        '900.000000',
+      );
+
+      expect(await item()).toMatchObject({
+        amount: '1.111111',
+        usdAveragePrice: '900.000000',
+        usdPurchaseAmount: '1000.000000',
+        usdEvaluationAmount: '1000.000000',
+        krwPurchaseAmount: '1400000',
+        krwEvaluationAmount: '1400000',
+        returnRate: '0.00',
+      });
+    });
   });
 });

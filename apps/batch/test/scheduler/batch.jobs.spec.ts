@@ -11,6 +11,7 @@ import {
   type TokenProvider,
   type UsDailyPriceFetcher,
   type UsDividendFetcher,
+  type UsStockSplitFetcher,
 } from '@app/common';
 import { BATCH_TIME_ZONE, BatchJobs } from '../../src/scheduler/batch.jobs.js';
 
@@ -32,6 +33,7 @@ describe('BatchJobs', () => {
   const importFromToss = vi.fn();
   const importUsFromMassive = vi.fn();
   const importUsDividends = vi.fn();
+  const importUsSplits = vi.fn();
   const importFromDataGoKr = vi.fn();
   const deleteExpiredRefreshTokens = vi.fn();
   const deleteBefore = vi.fn();
@@ -60,6 +62,7 @@ describe('BatchJobs', () => {
       { deleteExpiredRefreshTokens } as unknown as TokenProvider,
       { start, finish } as unknown as BatchHistoryWriter,
       { deleteBefore } as unknown as RequestLogWriter,
+      { importFromMassive: importUsSplits } as unknown as UsStockSplitFetcher,
     );
     start.mockResolvedValue(HISTORY);
   });
@@ -156,6 +159,7 @@ describe('BatchJobs', () => {
     vi.setSystemTime(new Date(now));
     importUsFromMassive.mockResolvedValue({ saved: 52_000 });
     importUsDividends.mockResolvedValue({ saved: 300 });
+    importUsSplits.mockResolvedValue({ saved: 12 });
 
     await expect(jobs.importUsDailyPrices()).resolves.toBe(true);
     expect(importUsFromMassive).toHaveBeenCalledWith({ from, to });
@@ -170,8 +174,36 @@ describe('BatchJobs', () => {
     expect(finish).toHaveBeenCalledWith(
       HISTORY,
       BatchStatus.SUCCESS,
-      '{"prices":{"saved":52000},"dividends":{"saved":300}}',
+      '{"prices":{"saved":52000},"dividends":{"saved":300},"splits":{"saved":12}}',
     );
+  });
+
+  it('분할 수집만 실패하면 시세·배당 결과를 남기고 FAILED로 기록한다', async () => {
+    importUsFromMassive.mockResolvedValue({ saved: 52_000 });
+    importUsDividends.mockResolvedValue({ saved: 300 });
+    importUsSplits.mockRejectedValue(new Error('Massive 분할 조회 실패: 500'));
+
+    await expect(jobs.importUsDailyPrices()).resolves.toBe(false);
+    expect(finish).toHaveBeenCalledWith(
+      HISTORY,
+      BatchStatus.FAILED,
+      '미국 분할 수집 실패: Massive 분할 조회 실패: 500 (시세·배당은 저장됨: {"prices":{"saved":52000},"dividends":{"saved":300}})',
+    );
+  });
+
+  it('us-daily-prices-backfill은 스케줄 없이 --run으로만, 미국 동부 기준 2년 전 다음 날부터 어제까지 시세만 받는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-17T04:30:00Z')); // 미국 동부 11-16 23:30
+    importUsFromMassive.mockResolvedValue({ saved: 5_000_000 });
+
+    await expect(jobs.runByName('us-daily-prices-backfill')).resolves.toBe(true);
+    expect(importUsFromMassive).toHaveBeenCalledWith({
+      from: '2024-11-17',
+      to: '2026-11-15',
+    });
+    expect(importUsDividends).not.toHaveBeenCalled();
+    expect(importUsSplits).not.toHaveBeenCalled();
+    expect(cronOf('backfillUsDailyPrices')).toBeUndefined();
   });
 
   it('us-dividends-backfill은 스케줄 없이 --run으로만, 기본 범위(2년 전 ~ 1년 후)로 미국 배당을 적재한다', async () => {

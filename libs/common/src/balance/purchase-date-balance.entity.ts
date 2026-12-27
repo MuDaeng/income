@@ -27,6 +27,13 @@ export class PurchaseDateBalance extends BaseTimeEntity{
     @Column(decimalColumn)
     price: string;
 
+    /**
+     * amount·price가 어느 날짜의 주식 수 기준인지 'YYYY-MM-DD'. null이면 purchaseDate.
+     * 분할 뒤에 판 행만 매도일로 바뀐다(PurchaseWriter). 그 밖에는 분할이 있어도 amount·price를 고치지 않는다
+     */
+    @Column({ type: 'date', nullable: true })
+    basisDate: string | null;
+
     /** 'YYYY-MM-DD', 매도 전이면 null */
     @Column({ type: 'date', nullable: true })
     saleDate: string | null;

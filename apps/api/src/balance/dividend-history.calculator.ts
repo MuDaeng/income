@@ -20,6 +20,12 @@ import { SecurityReader } from '../security/security.reader.js';
 import type { AuthUser } from '../auth/restapi/jwt.strategy.js';
 import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../security/security.refresher.js';
+import {
+  dividendBasisDate,
+  formatShares,
+  multiplyShares,
+} from '../security/stock-split.js';
+import { StockSplitReader } from '../security/stock-split.reader.js';
 import { TaxFreeDividendReader } from '../security/tax-free-dividend.reader.js';
 import { AccountReader } from '../user/account.reader.js';
 import { dividendTax, isTaxedAccount, isTaxFree } from './dividend-tax.js';
@@ -30,6 +36,7 @@ import type {
   DividendSummaryDto,
 } from './restapi/dto/dividend-history.dto.js';
 import type { DividendHistoryRequest } from './restapi/dto/dividend-history.schema.js';
+import { quantityOn } from './purchase-basis.js';
 import { PurchaseReader } from './purchase.reader.js';
 
 /**
@@ -47,6 +54,7 @@ export class DividendHistoryCalculator {
     private readonly securityRefresher: SecurityRefresher,
     private readonly accountReader: AccountReader,
     private readonly taxFreeDividendReader: TaxFreeDividendReader,
+    private readonly stockSplitReader: StockSplitReader,
   ) {}
 
   /**
@@ -57,7 +65,8 @@ export class DividendHistoryCalculator {
    * 2. 그 종목들의 현금배당(MONEY) 중 지급일이 [from, to]인 것 (입력이 없으면 그쪽은 제한 없음, 지급 예정 포함)
    * 3. 배당마다 받을 권리가 있는 수량 = 배당락일 전날까지 매수하고 배당락일 이후(당일 포함) 매도했거나 보유 중인
    *    매수분 수량 합 (purchaseDate < 배당락일 <= saleDate). 배당락일이 없는 예전 행은 기준일 보유
-   *    (purchaseDate <= 기준일 < saleDate)로 판정. 0이면 받지 않은 배당이라 제외
+   *    (purchaseDate <= 기준일 < saleDate)로 판정. 수량은 배당락일(없으면 기준일)의 주식 수 기준으로 분할을
+   *    환산한다(dividendBasisDate). 0이면 받지 않은 배당이라 제외
    * 4. 배당금 = 주당 배당금 × 보유 수량 (종목 통화로 버림). USD는 계좌별 금액이 0.01달러(MIN_USD_DIVIDEND) 미만인
    *    계좌의 수량은 지급되지 않은 것으로 빼고(paidPurchases), 남은 수량이 0이면 제외.
    *    USD는 지급일(없으면 직전) USD 종가 환율로 원화 환산.
@@ -141,6 +150,10 @@ export class DividendHistoryCalculator {
       (range) => range.id,
     );
 
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      dividends.map((dividend) => dividend.id),
+    );
+
     // 3~4. 배당별 수령액
     const rateCache = new Map<string, DailyExchangeRate | null>();
     const items: DividendItemDto[] = [];
@@ -151,18 +164,25 @@ export class DividendHistoryCalculator {
       }
       const currency = security.currency as Currency.KRW | Currency.USD;
       const entitled = paidPurchases(
-        (purchasesBySecurity.get(dividend.id) ?? []).filter((purchase) =>
-          isEntitled(purchase, dividend),
-        ),
+        (purchasesBySecurity.get(dividend.id) ?? [])
+          .filter((purchase) => isEntitled(purchase, dividend))
+          .map((purchase) => ({
+            accountId: purchase.accountId,
+            quantity: quantityOn(
+              purchase,
+              splits.of(dividend.id),
+              dividendBasisDate(dividend),
+            ),
+          })),
         dividend.amount,
         currency,
       );
-      const quantity = sumAmount(entitled);
+      const quantity = sumQuantity(entitled);
       if (quantity.lte(0)) {
         continue;
       }
       const amount = truncateByCurrency(
-        new Decimal(dividend.amount).times(quantity),
+        multiplyShares(quantity, dividend.amount),
         currency,
       );
       const taxFree = isTaxFree(
@@ -171,13 +191,13 @@ export class DividendHistoryCalculator {
       );
       const taxableQuantity = taxFree
         ? new Decimal(0)
-        : sumAmount(
+        : sumQuantity(
             entitled.filter((purchase) =>
               taxedAccountIds.has(purchase.accountId),
             ),
           );
       const taxAmount = dividendTax(
-        new Decimal(dividend.amount).times(taxableQuantity),
+        multiplyShares(taxableQuantity, dividend.amount),
         currency,
       );
       const afterTaxAmount = truncateByCurrency(
@@ -192,7 +212,7 @@ export class DividendHistoryCalculator {
         exDividendDate: dividend.exDividendDate ?? null,
         paymentDate: dividend.paymentDate,
         perShareAmount: truncateByCurrency(dividend.amount, currency),
-        quantity: truncateByCurrency(quantity, currency),
+        quantity: formatShares(quantity, currency),
         amount,
         taxAmount,
         taxFree,
@@ -248,6 +268,9 @@ export class DividendHistoryCalculator {
   }
 }
 
+/** 배당을 받을 권리가 있는 매수분 하나의 계좌와 배당락일 기준 수량 */
+type EntitledShares = { accountId: number; quantity: Decimal };
+
 /** USD 배당 한 건의 계좌별 최소 지급액(세전). 이보다 작으면 그 계좌에는 지급되지 않은 것으로 본다 */
 const MIN_USD_DIVIDEND = '0.01';
 
@@ -255,11 +278,11 @@ const MIN_USD_DIVIDEND = '0.01';
  * 배당을 실제로 받는 매수분만 남긴다. 증권사는 계좌별로 지급하고 1센트 미만 USD 배당은 지급하지 않으므로,
  * USD는 계좌별 금액(주당 배당 × 그 계좌 수량, 버림)이 MIN_USD_DIVIDEND 미만인 계좌의 매수분을 뺀다. KRW는 그대로
  */
-const paidPurchases = <T extends Pick<PurchaseDateBalance, 'amount' | 'accountId'>>(
-  entitled: T[],
+const paidPurchases = (
+  entitled: EntitledShares[],
   perShare: Decimal.Value,
   currency: Currency.KRW | Currency.USD,
-): T[] => {
+): EntitledShares[] => {
   if (currency !== Currency.USD) {
     return entitled;
   }
@@ -267,12 +290,17 @@ const paidPurchases = <T extends Pick<PurchaseDateBalance, 'amount' | 'accountId
   for (const purchase of entitled) {
     quantityByAccount.set(
       purchase.accountId,
-      (quantityByAccount.get(purchase.accountId) ?? new Decimal(0)).plus(purchase.amount),
+      (quantityByAccount.get(purchase.accountId) ?? new Decimal(0)).plus(purchase.quantity),
     );
   }
   return entitled.filter((purchase) =>
     new Decimal(
-      toUsd(new Decimal(perShare).times(quantityByAccount.get(purchase.accountId) ?? 0)),
+      toUsd(
+        multiplyShares(
+          quantityByAccount.get(purchase.accountId) ?? new Decimal(0),
+          perShare,
+        ),
+      ),
     ).gte(MIN_USD_DIVIDEND),
   );
 };
@@ -309,8 +337,8 @@ export const isEntitled = (
         (p.saleDate === null || p.saleDate > dividend.noticeDate);
 };
 
-const sumAmount = (purchases: Pick<PurchaseDateBalance, 'amount'>[]): Decimal =>
-  sumDecimals(purchases.map((p) => p.amount));
+const sumQuantity = (shares: EntitledShares[]): Decimal =>
+  sumDecimals(shares.map(({ quantity }) => quantity));
 
 type CurrencySum = { krw: Decimal; usd: Decimal; usdKrw: Decimal };
 

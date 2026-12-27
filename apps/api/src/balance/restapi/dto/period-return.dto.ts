@@ -15,10 +15,10 @@ export class EvaluationItemDto {
   @ApiProperty({ enum: Currency, description: '종목 통화' })
   currency: Currency;
 
-  @ApiProperty({ description: '종료일 보유 수량 (기간 중 전량 매도면 0)' })
+  @ApiProperty({ description: '종료일 보유 수량 (종가 기준일의 주식 수 기준으로 분할 반영, 기간 중 전량 매도면 0)' })
   quantity: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '기준금액에 쓴 시작일 전날(이전 최근) 종가, 종목 통화 (시작일 전 매수분이 없거나 시세가 없어 원금으로 대신했으면 null)' })
+  @ApiProperty({ type: String, nullable: true, description: '기준금액에 쓴 시작일 전날(이전 최근) 종가, 종목 통화 (시작일 전 매수분이 없거나 시세가 없어 원금으로 대신했으면 null). 분할을 반영하지 않은 그날의 실제 가격' })
   startClosingPrice: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: '시작 종가 기준일 YYYY-MM-DD' })

@@ -8,12 +8,20 @@ import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import {
   type Currency,
   PurchaseDateBalance,
-  truncateByCurrency,
   UserBalance,
 } from '@app/common';
+import {
+  formatShares,
+  type SplitRatio,
+} from '../security/stock-split.js';
 import { sumDecimals } from './money.js';
+import {
+  restatePurchase,
+  saleTolerance,
+  truncateSaleAmount,
+} from './purchase-basis.js';
 
-/** sequence를 뺀 새 매수분 값 (sequence는 append가 매긴다) */
+/** sequence를 뺀 새 매수분 값 (sequence는 append가 매긴다). basisDate를 생략하면 null(매수일 기준) */
 export type NewPurchase = Pick<
   PurchaseDateBalance,
   | 'userId'
@@ -24,7 +32,8 @@ export type NewPurchase = Pick<
   | 'price'
   | 'saleDate'
   | 'exchangeRate'
->;
+> &
+  Partial<Pick<PurchaseDateBalance, 'basisDate'>>;
 
 /**
  * 매수일별 잔고(PurchaseDateBalance)와 보유 종목(UserBalance, 계좌별) 쓰기.
@@ -53,13 +62,32 @@ export class PurchaseWriter {
   }
 
   /**
-   * 미매도 매수분 하나(source)에서 amount(≤ 보유 수량)만큼 saleDate로 매도 처리한다.
-   * - 전량: 같은 매도일·매수가·환율·계좌의 매도 행이 있으면 거기에 더하고 미매도 행은 삭제, 없으면 미매도 행에 saleDate만 저장
-   * - 일부: 미매도 행에서 빼고, 같은 매도 행이 있으면 거기에 더하고,
-   *   없으면 새 행(매수가·환율·계좌는 미매도 행 값, sequence는 같은 매수일 안의 max + 1)을 저장
-   * 매도 처리된 행(saleDate가 찍힌 행, 합쳐진 행 또는 새 매도 행)을 돌려준다.
+   * 미매도 매수분 하나(source)에서 amount(매도일 기준 주식 수)만큼 saleDate로 매도 처리한다. 보유 수량보다 많으면 400.
+   * 기준일과 매도일 사이에 분할(splits)이 있으면 행을 매도일 기준으로 다시 나타낸 뒤(restatePurchase) 나눈다.
    */
   async sell(
+    source: PurchaseDateBalance,
+    amount: Decimal.Value,
+    saleDate: string,
+    currency: Currency,
+    splits: readonly SplitRatio[],
+  ): Promise<PurchaseDateBalance> {
+    restatePurchase(source, splits, saleDate, currency);
+    const portion = truncateSaleAmount(amount, [source], currency);
+    if (portion.gt(saleTolerance([source]).plus(source.amount))) {
+      throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
+    }
+    return this.sellPortion(source, portion, saleDate, currency);
+  }
+
+  /**
+   * 매도일 기준으로 나타낸 매수분 하나에서 amount(≤ 보유 수량)만큼 매도 처리한다.
+   * - 전량: 같은 매도일·매수가·환율·계좌·수량 기준일의 매도 행이 있으면 거기에 더하고 미매도 행은 삭제, 없으면 미매도 행에 saleDate만 저장
+   * - 일부: 미매도 행에서 빼고, 같은 매도 행이 있으면 거기에 더하고,
+   *   없으면 새 행(매수가·환율·계좌·수량 기준일은 미매도 행 값, sequence는 같은 매수일 안의 max + 1)을 저장
+   * 매도 처리된 행(saleDate가 찍힌 행, 합쳐진 행 또는 새 매도 행)을 돌려준다.
+   */
+  private async sellPortion(
     source: PurchaseDateBalance,
     amount: Decimal,
     saleDate: string,
@@ -68,7 +96,7 @@ export class PurchaseWriter {
     const { userId, accountId, securityId, purchaseDate, sequence } = source;
     const held = new Decimal(source.amount);
 
-    // 매수가·구매 환율·계좌까지 같은 매도 행만 합친다
+    // 매수가·구매 환율·계좌·수량 기준일까지 같은 매도 행만 합친다
     const sold = await this.purchaseDateBalanceRepository.findOne({
       where: {
         userId,
@@ -78,16 +106,17 @@ export class PurchaseWriter {
         saleDate,
         price: source.price,
         exchangeRate: source.exchangeRate ?? IsNull(),
+        basisDate: source.basisDate ?? IsNull(),
       },
     });
 
-    // 전량 매도
-    if (amount.eq(held)) {
+    // 전량 매도 (환산 반올림 차이는 같은 것으로 본다)
+    if (amount.minus(held).abs().lte(saleTolerance([source]))) {
       if (!sold) {
         source.saleDate = saleDate;
         return this.purchaseDateBalanceRepository.save(source);
       }
-      sold.amount = truncateByCurrency(amount.plus(sold.amount), currency);
+      sold.amount = formatShares(held.plus(sold.amount), currency);
       await this.purchaseDateBalanceRepository.delete({
         userId,
         accountId,
@@ -99,12 +128,12 @@ export class PurchaseWriter {
     }
 
     // 일부 매도
-    source.amount = truncateByCurrency(held.minus(amount), currency);
+    source.amount = formatShares(held.minus(amount), currency);
     await this.purchaseDateBalanceRepository.save(source);
 
     // 같은 매도일 행에 더함
     if (sold) {
-      sold.amount = truncateByCurrency(amount.plus(sold.amount), currency);
+      sold.amount = formatShares(amount.plus(sold.amount), currency);
       return this.purchaseDateBalanceRepository.save(sold);
     }
 
@@ -114,8 +143,9 @@ export class PurchaseWriter {
       accountId,
       securityId,
       purchaseDate,
-      amount: truncateByCurrency(amount, currency),
+      amount: formatShares(amount, currency),
       price: source.price,
+      basisDate: source.basisDate,
       saleDate,
       exchangeRate: source.exchangeRate,
     });
@@ -123,7 +153,8 @@ export class PurchaseWriter {
 
   /**
    * 계좌별 LIFO 매도. 그 계좌의 미매도 매수분 중 매도일 이전(포함)에 산 것을
-   * 매수일이 최근인 순(같은 날은 sequence 큰 순)으로 amount만큼 sell 한다.
+   * 매수일이 최근인 순(같은 날은 sequence 큰 순)으로 amount(매도일 기준 주식 수)만큼 매도 처리한다.
+   * splits는 그 종목의 분할로, sell처럼 행을 매도일 기준으로 다시 나타낸 뒤 비교하고 나눈다.
    * 대상 보유 수량 합계 < amount면 400 (아무것도 매도하지 않음). 매도 처리된 행을 처리 순서대로 돌려준다.
    */
   async sellLifo(
@@ -133,6 +164,7 @@ export class PurchaseWriter {
     amount: Decimal,
     saleDate: string,
     currency: Currency,
+    splits: readonly SplitRatio[],
   ): Promise<PurchaseDateBalance[]> {
     const sources = await this.purchaseDateBalanceRepository.find({
       where: {
@@ -144,19 +176,26 @@ export class PurchaseWriter {
       },
       order: { purchaseDate: 'DESC', sequence: 'DESC' },
     });
+    for (const source of sources) {
+      restatePurchase(source, splits, saleDate, currency);
+    }
     const held = sumDecimals(sources.map((source) => source.amount));
-    if (amount.gt(held)) {
+    const tolerance = saleTolerance(sources);
+    let remaining = truncateSaleAmount(amount, sources, currency);
+    if (remaining.gt(held.plus(tolerance))) {
       throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
     }
 
     const results: PurchaseDateBalance[] = [];
-    let remaining = amount;
     for (const source of sources) {
-      if (remaining.lte(0)) {
+      if (remaining.lte(tolerance)) {
         break;
       }
-      const portion = Decimal.min(remaining, source.amount);
-      results.push(await this.sell(source, portion, saleDate, currency));
+      // 반올림 차이만큼만 남기는 매도는 전량으로 본다
+      const portion = new Decimal(source.amount).minus(remaining).lte(tolerance)
+        ? new Decimal(source.amount)
+        : remaining;
+      results.push(await this.sellPortion(source, portion, saleDate, currency));
       remaining = remaining.minus(portion);
     }
     return results;

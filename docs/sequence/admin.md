@@ -211,3 +211,102 @@ sequenceDiagram
     AS-->>AC: void
     AC-->>C: 204 No Content
 ```
+
+## GET /admin/stock-splits
+
+주식 분할·병합 목록을 적용일 최신순으로 돌려준다. 자동 수집분(KIS·MASSIVE)도 포함한다.
+
+- 인증: JWT + 관리자
+- 입력: 없음
+- 응답: `StockSplitItemDto[]` (`securityId`, `name`, `effectiveDate`, `ratioFrom`, `ratioTo`, `source`, `createdAt`, `updatedAt`)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant SPR as StockSplitRepository
+    participant SR as SecurityRepository
+    participant DB as MySQL
+    C->>AC: GET /admin/stock-splits → getStockSplits()
+    AC->>AS: getStockSplits()
+    AS->>SPR: find(order effectiveDate DESC·id ASC)
+    SPR->>DB: SELECT stock_split
+    SPR-->>AS: StockSplit[]
+    alt 분할 없음
+        AS-->>AC: []
+    else 있음
+        AS->>AS: securityNamesOf(ids)
+        AS->>SR: find(select id·name, where id IN (...))
+        SR->>DB: SELECT id, name FROM security WHERE id IN (...)
+        SR-->>AS: Security[] → Map(id → name)
+        AS-->>AC: StockSplitItemDto[]
+    end
+    AC-->>C: 200 StockSplitItemDto[]
+```
+
+## POST /admin/stock-splits
+
+분할·병합을 직접 등록한다(출처 MANUAL). 같은 종목·적용일이 있으면 자동 수집분도 덮어쓴다.
+
+- 인증: JWT + 관리자
+- 입력: body `registerStockSplitSchema` (`securityId`, `effectiveDate`, `ratioFrom`, `ratioTo`)
+- 응답: 201 `StockSplitItemDto`
+- 예외: 종목 없음 404
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant SR as SecurityRepository
+    participant SPR as StockSplitRepository
+    participant DB as MySQL
+    C->>AC: POST /admin/stock-splits { securityId, effectiveDate, ratioFrom, ratioTo } → registerStockSplit(body)
+    AC->>AS: registerStockSplit(body)
+    AS->>SR: findOne(select id·name, where id = securityId)
+    SR->>DB: SELECT id, name FROM security WHERE id = ?
+    SR-->>AS: Security 또는 null
+    alt 종목 없음
+        AS-->>C: 404 종목을 찾을 수 없습니다
+    end
+    AS->>SPR: upsert({ id, effectiveDate, ratioFrom, ratioTo, source MANUAL }, [id, effectiveDate])
+    SPR->>DB: INSERT ... ON DUPLICATE KEY UPDATE
+    AS->>SPR: findOneOrFail(where id·effectiveDate)
+    SPR->>DB: SELECT stock_split WHERE id = ? AND effectiveDate = ?
+    SPR-->>AS: StockSplit
+    AS-->>AC: StockSplitItemDto
+    AC-->>C: 201 StockSplitItemDto
+```
+
+## DELETE /admin/stock-splits
+
+종목 + 적용일로 직접 등록한 분할 하나를 지운다.
+
+- 인증: JWT + 관리자
+- 입력: query `stockSplitKeySchema` (`securityId`, `effectiveDate`)
+- 응답: 204 No Content
+- 예외: 없음 404, 자동 수집분 400
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant SPR as StockSplitRepository
+    participant DB as MySQL
+    C->>AC: DELETE /admin/stock-splits?securityId&effectiveDate → deleteStockSplit(query)
+    AC->>AS: deleteStockSplit(query)
+    AS->>SPR: findOne(where id·effectiveDate)
+    SPR->>DB: SELECT stock_split WHERE id = ? AND effectiveDate = ?
+    SPR-->>AS: StockSplit 또는 null
+    alt 없음
+        AS-->>C: 404 주식 분할을 찾을 수 없습니다.
+    else source가 MANUAL 아님
+        AS-->>C: 400 자동 수집한 분할은 삭제할 수 없습니다
+    end
+    AS->>SPR: delete({ id, effectiveDate })
+    SPR->>DB: DELETE FROM stock_split WHERE id = ? AND effectiveDate = ?
+    AS-->>AC: void
+    AC-->>C: 204 No Content
+```

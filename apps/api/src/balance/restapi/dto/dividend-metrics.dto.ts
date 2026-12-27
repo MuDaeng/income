@@ -21,7 +21,7 @@ export class DividendMetricsItemDto {
   @ApiProperty({ enum: Currency, description: '종목 통화' })
   currency: Currency;
 
-  @ApiProperty({ description: '현재 보유 수량' })
+  @ApiProperty({ description: '현재 보유 수량 (종가 기준일의 주식 수 기준으로 분할 반영, 주당 배당도 같은 기준)' })
   quantity: string;
 
   @ApiProperty({ description: '최근 12개월(오늘−1년 초과 ~ 오늘) 지급된 주당 현금배당 합 (종목 통화)' })

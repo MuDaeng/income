@@ -48,6 +48,31 @@ export interface KisDividendResponse {
   CTS?: string;
 }
 
+/** 예탁원정보(액면교체 일정) 한 행. 1주가 (변경 전 액면가 ÷ 변경 후 액면가)주가 된다 */
+export interface KisFaceValueChangeItem {
+  /** 기준일 'YYYYMMDD' */
+  record_date: string;
+  /** 종목코드 */
+  sht_cd: string;
+  isin_name?: string;
+  /** 변경 전 액면가 (예: '000000500') */
+  inter_bf_face_amt: string;
+  /** 변경 후 액면가 */
+  inter_af_face_amt: string;
+  /** 매매거래 정지 기간 'YYYY/MM/DD ~ YYYY/MM/DD' */
+  td_stop_dt?: string;
+  /** 새 가격으로 거래를 시작하는 날(변경상장일) 'YYYY/MM/DD', 미정이면 빈 문자열 */
+  list_dt: string;
+}
+
+/** GET /uapi/domestic-stock/v1/ksdinfo/rev-split 응답 (최대 100건, 연속조회 없음) */
+export interface KisFaceValueChangeResponse {
+  rt_cd: string;
+  msg_cd: string;
+  msg1: string;
+  output1?: KisFaceValueChangeItem[];
+}
+
 /**
  * 국내주식기간별시세(일봉) 한 행. 값은 모두 문자열.
  * 그 기간에 시세가 없으면 빈 객체가 한 행 오기도 한다

@@ -23,6 +23,15 @@ import { DailyPriceReader } from '../../security/daily-price.reader.js';
 import { priceLookupDate } from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../security/security.refresher.js';
+import {
+  convertPerShare,
+  dividendBasisDate,
+  formatShares,
+  multiplyShares,
+  type SplitRatio,
+} from '../../security/stock-split.js';
+import { StockSplitReader } from '../../security/stock-split.reader.js';
+import { purchaseCost, totalQuantityOn } from '../purchase-basis.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
 import { PurchaseReader } from '../purchase.reader.js';
 import { percentOf } from '../return-rate.js';
@@ -44,6 +53,7 @@ export class DividendMetricsService {
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly securityRefresher: SecurityRefresher,
+    private readonly stockSplitReader: StockSplitReader,
   ) {}
 
   /**
@@ -56,6 +66,7 @@ export class DividendMetricsService {
    *    성장률 = 최근 12개월 ÷ 직전 12개월 − 1 (직전이 0이면 null). 다만 KRW 종목의 첫 현금배당이 직전 12개월 안이고
    *    (상장 1년 남짓) 직전 지급 횟수가 최근보다 적으면, 합은 횟수 차이만큼 부풀려지므로 회당 평균끼리 비교한다
    * 합계는 종목별 값(버림 후)을 더한다.
+   * 수량과 과거 주당 배당은 모두 쓰는 종가 날짜(없으면 오늘)의 주식 수 기준으로 분할을 환산한다.
    */
   async getDividendMetrics(
     authUser: AuthUser,
@@ -99,6 +110,9 @@ export class DividendMetricsService {
       throw new NotFoundException('오늘 이전의 USD 환율 정보가 없습니다.');
     }
 
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      securities.map((s) => s.id),
+    );
     const rateCache = new Map<string, DailyExchangeRate | null>();
     const items: DividendMetricsItemDto[] = [];
     for (const security of securities) {
@@ -107,6 +121,7 @@ export class DividendMetricsService {
           security,
           heldBySecurity.get(security.id) ?? [],
           dividends.filter((d) => d.id === security.id),
+          splits.of(security.id),
           { today, trailingFrom, previousFrom, endRate, rateCache },
         ),
       );
@@ -176,6 +191,7 @@ export class DividendMetricsService {
     security: Security,
     held: PurchaseDateBalance[],
     dividends: Dividend[],
+    splits: readonly SplitRatio[],
     context: {
       today: string;
       trailingFrom: string;
@@ -187,11 +203,17 @@ export class DividendMetricsService {
     const { currency } = security;
     const isUsd = currency === Currency.USD;
 
-    let quantity = new Decimal(0);
+    const daily = await this.dailyPriceReader.findLatestOnOrBefore(
+      security.id,
+      priceLookupDate(currency, context.today),
+    );
+    // 수량·주당 배당·종가를 같은 날짜의 주식 수 기준으로 맞춘다
+    const basisDate = daily?.date ?? context.today;
+    const quantity = totalQuantityOn(held, splits, basisDate);
+
     let krwCost = new Decimal(0);
     for (const purchase of held) {
-      const cost = new Decimal(purchase.amount).times(purchase.price);
-      quantity = quantity.plus(purchase.amount);
+      const cost = purchaseCost(purchase);
       krwCost = krwCost.plus(
         isUsd
           ? cost.times(
@@ -206,14 +228,23 @@ export class DividendMetricsService {
     let paymentCount = 0;
     let previousPaymentCount = 0;
     for (const dividend of dividends) {
+      const amount = convertPerShare(
+        dividend.amount,
+        splits,
+        dividendBasisDate(dividend),
+        basisDate,
+      );
       if (dividend.paymentDate > context.trailingFrom) {
-        trailing = trailing.plus(dividend.amount);
+        trailing = trailing.plus(amount);
         paymentCount += 1;
       } else {
-        previous = previous.plus(dividend.amount);
+        previous = previous.plus(amount);
         previousPaymentCount += 1;
       }
     }
+    // 분할 환산이 나누어떨어지지 않은 합의 오차(0.0999…)로 성장률이 -0.00이 되지 않게 정리한다 (분할이 없으면 6자리 이하라 그대로)
+    trailing = trailing.toDecimalPlaces(12);
+    previous = previous.toDecimalPlaces(12);
     const growth = await this.growthRate(security, context.previousFrom, {
       trailing,
       paymentCount,
@@ -221,21 +252,19 @@ export class DividendMetricsService {
       previousPaymentCount,
     });
 
-    const annual = new Decimal(truncateByCurrency(trailing.times(quantity), currency));
+    const annual = new Decimal(
+      truncateByCurrency(multiplyShares(quantity, trailing), currency),
+    );
     const krwAnnual = toKrw(
       isUsd ? annual.times(context.endRate!.closingRate) : annual,
     );
     const krwPurchaseAmount = toKrw(krwCost);
 
-    const daily = await this.dailyPriceReader.findLatestOnOrBefore(
-      security.id,
-      priceLookupDate(currency, context.today),
-    );
     const krwEvaluation = daily
       ? toKrw(
-          new Decimal(daily.closingPrice)
-            .times(quantity)
-            .times(isUsd ? context.endRate!.closingRate : 1),
+          multiplyShares(quantity, daily.closingPrice).times(
+            isUsd ? context.endRate!.closingRate : 1,
+          ),
         )
       : null;
 
@@ -244,10 +273,10 @@ export class DividendMetricsService {
       symbol: security.symbol,
       name: security.name,
       currency,
-      quantity: truncateByCurrency(quantity, currency),
-      trailingPerShare: truncateByCurrency(trailing, currency),
+      quantity: formatShares(quantity, currency),
+      trailingPerShare: formatShares(trailing, currency),
       paymentCount,
-      previousPerShare: truncateByCurrency(previous, currency),
+      previousPerShare: formatShares(previous, currency),
       previousPaymentCount,
       growthRate: growth.rate,
       growthBasis: growth.basis,

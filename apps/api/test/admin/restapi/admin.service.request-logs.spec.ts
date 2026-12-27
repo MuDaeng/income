@@ -12,6 +12,7 @@ import type {
   RequestLog,
   Security,
   SecuritySearch,
+  StockSplit,
   TaxFreeDividend,
 } from '@app/common';
 import { AdminService } from '../../../src/admin/restapi/admin.service.js';
@@ -25,6 +26,7 @@ describe('AdminService.getRequestLogs', () => {
     {} as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
     { find } as unknown as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
   );
 
   beforeEach(() => {

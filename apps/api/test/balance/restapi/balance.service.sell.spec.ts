@@ -13,6 +13,7 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
+import { stockSplitProvider } from '../../security/stock-split-providers.js';
 import { accountProviders } from '../account-providers.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
@@ -79,6 +80,7 @@ describe('BalanceService.sellBalance', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(),
         SecurityReader,
         BalanceService,
         DailyPriceReader,
@@ -116,6 +118,7 @@ describe('BalanceService.sellBalance', () => {
         saleDate: '2026-11-08',
         price: '70000.000000',
         exchangeRate: IsNull(),
+        basisDate: IsNull(),
         accountId: 1,
       },
     });
@@ -140,6 +143,7 @@ describe('BalanceService.sellBalance', () => {
         saleDate: '2026-11-08',
         price: '70000.000000',
         exchangeRate: '1400.500000',
+        basisDate: IsNull(),
         accountId: 1,
       },
     });

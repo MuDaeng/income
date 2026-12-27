@@ -63,7 +63,7 @@ describe('MassiveClient', () => {
     await expect(client.getGroupedDailyStocks('2026-11-05')).resolves.toEqual([bar]);
     await expect(client.getGroupedDailyStocks('2026-11-26')).resolves.toEqual([]);
     expect((fetchMock.mock.calls[0][0] as URL).href).toBe(
-      'https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/2026-11-05?adjusted=true',
+      'https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/2026-11-05?adjusted=false',
     );
   });
 
@@ -158,5 +158,22 @@ describe('MassiveClient', () => {
     expect((fetchMock.mock.calls[0][0] as URL).href).toBe(
       'https://api.massive.com/stocks/v1/dividends?ex_dividend_date.gte=2026-11-20&ex_dividend_date.lte=2027-11-28&limit=5000&sort=ex_dividend_date.asc',
     );
+  });
+
+  it('분할은 전 종목을 분할일 이후로 조회하고 next_url을 따라 이어 받으며, 페이지가 끝나지 않으면 502', async () => {
+    const split = { id: 'E1', ticker: 'NVDA', execution_date: '2026-06-10', split_from: 1, split_to: 10 };
+    const next_url = 'https://api.massive.com/stocks/v1/splits?cursor=abc';
+    fetchMock
+      .mockResolvedValueOnce(json({ status: 'OK', results: [split], next_url }))
+      .mockResolvedValueOnce(json({ status: 'OK', results: [{ ...split, id: 'E2' }] }));
+
+    await expect(client.getSplits('2024-12-28')).resolves.toEqual([split, { ...split, id: 'E2' }]);
+    expect(fetchMock.mock.calls.map(([url]) => (url as URL).href)).toEqual([
+      'https://api.massive.com/stocks/v1/splits?execution_date.gte=2024-12-28&limit=5000&sort=execution_date.asc',
+      next_url,
+    ]);
+
+    fetchMock.mockImplementation(() => Promise.resolve(json({ status: 'OK', results: [split], next_url })));
+    await expect(client.getSplits('2024-12-28')).rejects.toBeInstanceOf(BadGatewayException);
   });
 });

@@ -12,7 +12,6 @@ import {
   Security,
   todayInSeoul,
   toKrw,
-  truncateByCurrency,
 } from '@app/common';
 import { SecurityReader } from '../../security/security.reader.js';
 import { isHeldOn } from '../holding.js';
@@ -21,6 +20,12 @@ import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
 import { priceLookupDate } from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
+import {
+  formatShares,
+  multiplyShares,
+  type SplitRatio,
+} from '../../security/stock-split.js';
+import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
 import type {
   MonthlyBalanceItemDto,
@@ -29,6 +34,7 @@ import type {
   MonthlyBalanceTotalDto,
 } from './dto/monthly-balance.dto.js';
 import type { MonthlyBalanceRequest } from './dto/monthly-balance.schema.js';
+import { purchaseCost, totalQuantityOn } from '../purchase-basis.js';
 import { PurchaseReader } from '../purchase.reader.js';
 import { realReturn } from '../return-rate.js';
 
@@ -45,6 +51,7 @@ export class MonthlyBalanceService {
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
+    private readonly stockSplitReader: StockSplitReader,
   ) {}
 
   /**
@@ -54,6 +61,7 @@ export class MonthlyBalanceService {
    * - 보유분: 매수일 <= 기준일, 미매도 또는 매도일 > 기준일. 원금은 USD면 저장된 구매 환율, 없으면 매수일(이전 최근) 환율로 환산
    * - 평가금액: 기준일(이전 최근) 종가 × 수량, USD는 기준일(이전 최근) 환율로 환산
    *   (USD 종가는 하루 전 날짜까지 = 미국 거래일 기준으로 기준일에 마감된 마지막 종가)
+   *   수량은 고른 종가 날짜의 주식 수 기준으로 분할을 환산한다
    * - 누적배당금: 처음부터 기준일까지 지급된 배당금(DividendHistoryCalculator, 원화 환산 없는 건 제외)
    * - 종목: 기준일 보유 종목 ∪ 기준일까지 배당을 받은 종목. 합계는 종목별 값(버림 후)을 더한다
    * 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
@@ -106,6 +114,10 @@ export class MonthlyBalanceService {
       ? await this.exchangeRateReader.findUsdUpTo(lastDate)
       : [];
 
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      securities.map((s) => s.id),
+    );
+
     // USD 매수분의 원화 원금은 기준일과 무관하므로 한 번만 계산
     const krwCostOf = new Map<PurchaseDateBalance, Decimal>();
     const securityById = new Map(securities.map((s) => [s.id, s]));
@@ -114,7 +126,7 @@ export class MonthlyBalanceService {
       if (!security) {
         continue;
       }
-      const cost = new Decimal(purchase.amount).times(purchase.price);
+      const cost = purchaseCost(purchase);
       if (security.currency === Currency.KRW) {
         krwCostOf.set(purchase, cost);
         continue;
@@ -147,6 +159,7 @@ export class MonthlyBalanceService {
             krwCostOf,
             prices: pricesById.get(security.id) ?? [],
             rates,
+            splits: splits.of(security.id),
           }),
         );
       }
@@ -167,18 +180,18 @@ export class MonthlyBalanceService {
       krwCostOf: Map<PurchaseDateBalance, Decimal>;
       prices: DailySecurity[];
       rates: DailyExchangeRate[];
+      splits: readonly SplitRatio[];
     },
   ): MonthlyBalanceItemDto {
     const { currency } = security;
     let quantity = new Decimal(0);
     let krwCost = new Decimal(0);
     for (const purchase of held) {
-      quantity = quantity.plus(purchase.amount);
       krwCost = krwCost.plus(data.krwCostOf.get(purchase)!);
     }
 
     let krwEvaluation = new Decimal(0);
-    if (!quantity.isZero()) {
+    if (held.some((purchase) => !new Decimal(purchase.amount).isZero())) {
       // USD는 하루 전(미국 거래일)까지, KRW는 장 마감(15:30) 전이면 전날까지의 종가
       const priceDate = priceLookupDate(currency, date);
       const price = latestOnOrBefore(data.prices, priceDate);
@@ -187,7 +200,8 @@ export class MonthlyBalanceService {
           `${security.name}의 ${priceDate} 이전 시세가 없습니다.`,
         );
       }
-      krwEvaluation = new Decimal(price.closingPrice).times(quantity);
+      quantity = totalQuantityOn(held, data.splits, price.date);
+      krwEvaluation = multiplyShares(quantity, price.closingPrice);
       if (currency === Currency.USD) {
         const rate = latestOnOrBefore(data.rates, date);
         if (!rate) {
@@ -205,7 +219,7 @@ export class MonthlyBalanceService {
       securityId: security.id,
       name: security.name,
       currency,
-      quantity: truncateByCurrency(quantity, currency),
+      quantity: formatShares(quantity, currency),
       purchaseAmount,
       evaluationAmount,
       dividendAmount,

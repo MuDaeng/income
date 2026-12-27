@@ -2,7 +2,7 @@
 
 Feature folder `apps/api/src/security/` (`SecurityModule`). `DailySecurity` and `DailyExchangeRate` live in `libs/common/src/security/`, so their controllers/services (`daily-security.*`, `exchange-rate.*`) sit flat in `security/`.
 
-`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader`, `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order) and `TaxFreeDividendReader`.
+`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader`, `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order), `StockSplitReader` and `TaxFreeDividendReader`.
 
 ## Security lookup
 
@@ -21,7 +21,8 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 - Refreshes that security online (`SecurityRefresher.refresh`), then reads the daily bars for that exact ISIN (none → 404).
 - `from`/`to` are optional and inclusive (date-range policy in `CLAUDE.md`). An omitted `to` is unbounded in the query; the response `to` is today.
-- Prices are truncated by the security's currency.
+- Prices are truncated by the security's currency and are the prices actually traded (not split-adjusted).
+- `splits` = `[{ effectiveDate, ratioFrom, ratioTo }]`, every split in effect by today, oldest first, whatever `from`/`to` are. To adjust a price of date D to today's shares, multiply by `ratioFrom ÷ ratioTo` for each split with `effectiveDate > D`.
 - Throttled with `PRICE_THROTTLE` (see `rate-limit.md`).
 
 ## `GET /dividends?securityId`
@@ -30,7 +31,8 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 - `securityId` = ISIN, exact match. Unknown security → 404.
 - Refreshes the security online first (`SecurityRefresher.refresh`; once a day per security, a failure still answers from stored data).
-- Sums the per-share cash dividends (`MONEY`) by payment month (`paymentDate`), oldest month first: `{ security: { id, symbol, name, currency }, months: [{ month, amount, count }] }`.
+- Sums the per-share cash dividends (`MONEY`) by payment month (`paymentDate`), oldest month first: `{ security: { id, symbol, name, currency }, months: [{ month, amount, adjustedAmount, count }] }`.
+- `amount` is what was paid per share then; `adjustedAmount` is the same in today's shares (each row converted from its ex-dividend date, see `stock-splits.md`), for comparing months across a split.
 - Each row is truncated by currency before summing (same rule as the other dividend sums).
 - Throttled with `PRICE_THROTTLE` (see `rate-limit.md`).
 
@@ -58,7 +60,7 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 `SecurityRefresher.refresh(security)` (`security/security.refresher.ts`) is how query APIs get fresh data. Call it instead of the clients or `DividendFetcher`/`DailyPriceFetcher` directly, and reuse it for future security lookup APIs instead of calling `KisClient` directly.
 
-`SecuritySearch` has a composite PK (`id`, `type`: `SearchType.INCOME` = dividends, `SearchType.PRICE` = daily prices), each row with its own `lastSearchDate`.
+`SecuritySearch` has a composite PK (`id`, `type`: `SearchType.INCOME` = dividends, `SearchType.PRICE` = daily prices, `SearchType.SPLIT` = stock splits), each row with its own `lastSearchDate`.
 
 ### Dividends (`INCOME`), at most once a day
 
@@ -68,6 +70,10 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
   - When `fromDate` is on or before the start date, only `lastSearchDate − 1 year` onward is fetched (never before the start date) and `fromDate` is kept.
   - Otherwise (no row, `fromDate` null from before the column existed, or later than the start) the full range is fetched and `fromDate` = start.
   - Moving the start date earlier therefore re-fetches the full range once per security.
+
+### Splits (`SPLIT`, `KRW` only), at most once a day
+
+Same range rules as dividends (first time from `2000-01-01`, then `lastSearchDate − 1 year` → 1 year ahead), with its own row, so a failure of one does not affect the other. `StockSplitFetcher` (`security/stock-split.fetcher.ts`) reads the KIS face value schedule and saves rows that have a listing date (`list_dt`) and non-zero face values. After this was added, each `KRW` security makes one extra KIS call on its first refresh of the day.
 
 ### Prices (`PRICE`, `KRW` and `USD`), one day
 
@@ -80,7 +86,7 @@ The bulk comes from the batch's `domestic-daily-prices` / `us-daily-prices` jobs
 
 ### Other rules
 
-- `USD` dividends are never fetched online. The batch's `us-daily-prices` job loads every US ticker's prices and dividends daily, so a `USD` refresh only does the `PRICE` top-up (old `USD` `INCOME` rows are left unused).
+- `USD` dividends and splits are never fetched online. The batch's `us-daily-prices` job loads every US ticker's prices, dividends and splits daily, so a `USD` refresh only does the `PRICE` top-up (old `USD` `INCOME` rows are left unused).
 - Other currencies are ignored.
 - Each kind's row is upserted (`['id', 'type']`) only when that kind succeeds. A failure is logged and not thrown, so the caller answers from stored data and the next call retries just that kind.
 - Concurrent refreshes of the same security share one in-flight promise (`inFlight` map, keyed by ISIN, removed when it settles). The `lastSearchDate` row is only written after the external call; without this, a page firing several query APIs at once called Massive once per request and hit 429.

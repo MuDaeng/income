@@ -11,6 +11,7 @@ import { krwPriceDate } from '../../src/security/price-date.js';
 import type { DailyPriceFetcher } from '../../src/security/daily-price.fetcher.js';
 import type { DailyPriceReader } from '../../src/security/daily-price.reader.js';
 import type { DividendFetcher } from '../../src/security/dividend.fetcher.js';
+import type { StockSplitFetcher } from '../../src/security/stock-split.fetcher.js';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
 
 const SAMSUNG = {
@@ -48,6 +49,17 @@ const savedIncome = (security: Security, fromDate = KRW_DIVIDEND_START) => [
   [{ id: security.id, type: SearchType.INCOME, lastSearchDate: TODAY, fromDate, updatedIp: null }],
   ['id', 'type'],
 ];
+/** 분할은 오늘 이미 조회한 기록 */
+const split = (lastSearchDate = TODAY, fromDate = KRW_DIVIDEND_START) => ({
+  id: SAMSUNG.id,
+  type: SearchType.SPLIT,
+  lastSearchDate,
+  fromDate,
+});
+const savedSplit = [
+  [{ id: SAMSUNG.id, type: SearchType.SPLIT, lastSearchDate: TODAY, fromDate: KRW_DIVIDEND_START, updatedIp: null }],
+  ['id', 'type'],
+];
 const savedPrice = (lastSearchDate = YESTERDAY) => [
   [{ id: SAMSUNG.id, type: SearchType.PRICE, lastSearchDate, updatedIp: null }],
   ['id', 'type'],
@@ -57,6 +69,7 @@ describe('SecurityRefresher.refresh', () => {
   const findBy = vi.fn();
   const searchUpsert = vi.fn();
   const fetchDividends = vi.fn<DividendFetcher['fetchAndSave']>();
+  const fetchSplits = vi.fn<StockSplitFetcher['fetchAndSave']>();
   const fetchPrices = vi.fn<DailyPriceFetcher['fetchAndSave']>();
   const findOn = vi.fn<DailyPriceReader['findOn']>();
   let errorLog: ReturnType<typeof vi.spyOn>;
@@ -74,12 +87,14 @@ describe('SecurityRefresher.refresh', () => {
     findBy.mockResolvedValue([]);
     findOn.mockResolvedValue(null);
     fetchDividends.mockResolvedValue({ fetched: 2, saved: 2 });
+    fetchSplits.mockResolvedValue({ fetched: 1, saved: 1 });
     fetchPrices.mockResolvedValue(1);
     service = new SecurityRefresher(
       { findBy, upsert: searchUpsert } as unknown as Repository<SecuritySearch>,
       { fetchAndSave: fetchDividends } as unknown as DividendFetcher,
       { fetchAndSave: fetchPrices } as unknown as DailyPriceFetcher,
       { findOn } as unknown as DailyPriceReader,
+      { fetchAndSave: fetchSplits } as unknown as StockSplitFetcher,
     );
   });
 
@@ -89,7 +104,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('배당은 오늘, 시세는 채울 날짜로 이미 조회했으면 원천을 호출하지 않는다', async () => {
-    findBy.mockResolvedValue([income(TODAY), price(YESTERDAY)]);
+    findBy.mockResolvedValue([split(), income(TODAY), price(YESTERDAY)]);
 
     await service.refresh(SAMSUNG);
 
@@ -112,6 +127,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(fetchPrices).toHaveBeenCalledWith(SAMSUNG, YESTERDAY);
     expect(searchUpsert.mock.calls).toEqual([
       savedIncome(SAMSUNG),
+      savedSplit,
       savedPrice(),
     ]);
   });
@@ -157,7 +173,7 @@ describe('SecurityRefresher.refresh', () => {
 
   it('15:30이 지나면 오늘 시세를 채우고 조회일도 오늘로 남긴다', async () => {
     vi.setSystemTime(new Date('2026-11-09T06:30:00Z')); // 한국 15:30
-    findBy.mockResolvedValue([income(TODAY), price(YESTERDAY)]);
+    findBy.mockResolvedValue([split(), income(TODAY), price(YESTERDAY)]);
 
     await service.refresh(SAMSUNG);
 
@@ -167,7 +183,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('채울 날짜 시세가 이미 있으면(배치가 받음) KIS를 부르지 않고 조회일만 남긴다', async () => {
-    findBy.mockResolvedValue([income(TODAY)]);
+    findBy.mockResolvedValue([split(), income(TODAY)]);
     findOn.mockResolvedValue({ id: SAMSUNG.id, date: YESTERDAY } as DailySecurity);
 
     await service.refresh(SAMSUNG);
@@ -177,7 +193,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('KIS에 그날 시세가 없어도(휴장일) 조회일을 남겨 그날은 다시 부르지 않는다', async () => {
-    findBy.mockResolvedValue([income(TODAY), price('2026-11-07')]);
+    findBy.mockResolvedValue([split(), income(TODAY), price('2026-11-07')]);
     fetchPrices.mockResolvedValue(0);
 
     await service.refresh(SAMSUNG);
@@ -187,7 +203,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('시세만 채울 날짜로 조회했으면 배당만 받는다', async () => {
-    findBy.mockResolvedValue([price(YESTERDAY)]);
+    findBy.mockResolvedValue([split(), price(YESTERDAY)]);
 
     await service.refresh(SAMSUNG);
 
@@ -205,7 +221,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(errorLog).toHaveBeenCalledWith(
       expect.stringContaining('KIS 배당 조회 실패: 500'),
     );
-    expect(searchUpsert.mock.calls).toEqual([savedPrice()]);
+    expect(searchUpsert.mock.calls).toEqual([savedSplit, savedPrice()]);
   });
 
   it('시세가 실패하면 배당 조회일만 남긴다', async () => {
@@ -216,7 +232,7 @@ describe('SecurityRefresher.refresh', () => {
     expect(errorLog).toHaveBeenCalledWith(
       expect.stringContaining('price 갱신 실패'),
     );
-    expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
+    expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG), savedSplit]);
   });
 
   it('USD 종목은 배당은 batch가 받으므로 건너뛰고, 마지막으로 끝난 미국 거래일 시세만 없으면 KIS로 받는다', async () => {
@@ -246,7 +262,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('받아 둔 배당 구간이 시작일을 덮으면 마지막 조회일−1년부터만 받고 시작일은 유지한다', async () => {
-    findBy.mockResolvedValue([income('2026-11-01'), price(YESTERDAY)]);
+    findBy.mockResolvedValue([split(), income('2026-11-01'), price(YESTERDAY)]);
 
     await service.refresh(SAMSUNG);
 
@@ -259,7 +275,7 @@ describe('SecurityRefresher.refresh', () => {
   });
 
   it('배당 시작일이 없으면(컬럼 추가 전 행) 전체 구간을 다시 받는다', async () => {
-    findBy.mockResolvedValue([income('2026-11-08', null), price(YESTERDAY)]);
+    findBy.mockResolvedValue([split(), income('2026-11-08', null), price(YESTERDAY)]);
 
     await service.refresh(SAMSUNG);
 
@@ -272,6 +288,7 @@ describe('SecurityRefresher.refresh', () => {
 
   it('2020년부터 받아 둔 국내 배당은 2000년부터 한 번 다시 받는다', async () => {
     findBy.mockResolvedValue([
+      split(),
       income('2026-11-08', '2020-01-01'),
       price(YESTERDAY),
     ]);
@@ -284,6 +301,34 @@ describe('SecurityRefresher.refresh', () => {
       '2027-11-09',
     );
     expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG)]);
+  });
+
+  it('분할 기록이 없으면 KRW는 2000-01-01부터, 있으면 마지막 조회일−1년부터 1년 뒤까지 받는다', async () => {
+    findBy.mockResolvedValue([income(TODAY), price(YESTERDAY)]);
+    await service.refresh(SAMSUNG);
+    findBy.mockResolvedValue([income(TODAY), split('2026-11-01'), price(YESTERDAY)]);
+    await service.refresh(SAMSUNG);
+
+    expect(fetchSplits.mock.calls).toEqual([
+      [SAMSUNG, '2000-01-01', '2027-11-09'],
+      [SAMSUNG, '2025-11-01', '2027-11-09'],
+    ]);
+    expect(searchUpsert.mock.calls).toEqual([savedSplit, savedSplit]);
+    expect(fetchDividends).not.toHaveBeenCalled();
+  });
+
+  it('분할이 실패해도 배당·시세는 받고, 분할 조회일은 남기지 않아 다음에 다시 시도한다', async () => {
+    fetchSplits.mockRejectedValue(new Error('KIS 액면분할 조회 실패'));
+
+    await expect(service.refresh(SAMSUNG)).resolves.toBeUndefined();
+
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('split 갱신 실패'));
+    expect(searchUpsert.mock.calls).toEqual([savedIncome(SAMSUNG), savedPrice()]);
+  });
+
+  it('USD 종목의 분할은 batch가 받으므로 부르지 않는다', async () => {
+    await service.refresh(APPLE);
+    expect(fetchSplits).not.toHaveBeenCalled();
   });
 
   it('KRW·USD 외 통화는 아무것도 하지 않는다', async () => {

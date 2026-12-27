@@ -21,7 +21,7 @@ All routes here are JWT. A row is identified by `securityId` + `purchaseDate` + 
   - `KRW` securities always store null (input ignored).
   - Others store the input, else the latest USD `closingRate` on or before `purchaseDate`, else null (registration still succeeds).
   - This is `PurchaseRateReader.resolveForSave(currency, input, date)` (`balance/purchase-rate.reader.ts`), shared with the broker imports.
-- `POST /balance/sale` copies it to a split-off sold row and only merges into a sold row with the same `price` and `exchangeRate`.
+- `POST /balance/sale` copies it to a split-off sold row and only merges into a sold row with the same `price`, `exchangeRate` and `basisDate`.
 - Every KRW conversion of a USD purchase cost (`GET /balance` `krwPurchaseAmount`/`krwAveragePrice`, `GET /balance/purchases`, `GET /balance/returns`) uses the stored rate, falling back to the latest USD rate on or before `purchaseDate` (none → 404 in `/balance` and `/balance/returns`).
 - Evaluation amounts still use the latest rate (`/balance`) or the rate on or before `to` (`/balance/returns`), so FX gains are in the KRW totals.
 
@@ -35,10 +35,12 @@ All routes here are JWT. A row is identified by `securityId` + `purchaseDate` + 
 
 ## Selling
 
+The entered `amount` is in shares as of `saleDate`. A split between the purchase and `saleDate` restates the row first, which changes its stored `amount`/`price` and sets `basisDate` (see `stock-splits.md`).
+
 ### `POST /balance/sale`
 
 - Keeps the source row's account.
-- Only merges into a sold row of the same account and the same `price` and `exchangeRate`; otherwise splits off a sold row (copying the exchange rate).
+- Only merges into a sold row of the same account and the same `price`, `exchangeRate` and `basisDate`; otherwise splits off a sold row (copying the exchange rate).
 
 ### `POST /balance/sale/bulk`
 
@@ -52,6 +54,7 @@ Body `{ securityId, securityCompany, accountId?, amount, saleDate }`.
 
 - Reads `UserBalance` per account and keeps one row per security (`uniqueBySecurity`).
 - Each item has its total `amount` and `accountAmounts` (same shape as `GET /balance/purchases`).
+- `amount`, `accountAmounts` and the average prices are in shares as of the latest close's date (see `stock-splits.md`).
 - `krwPurchaseAmount`/`krwAveragePrice` use the purchase exchange rate (above).
 - Optional `accountId` filter.
 
@@ -62,8 +65,10 @@ Body `{ securityId, securityCompany, accountId?, amount, saleDate }`.
 - Newest `purchaseDate` first (then `sequence` desc), sold rows included.
 - With the purchase exchange rate: the stored rate with `exchangeRateDate` null, else the fallback rate and its date; null for KRW.
 - `price` is cut to 2 decimals (`ROUND_DOWN`) in the response.
-- `amount` = total held quantity (unsold rows only, after the `accountId` filter).
-- `accountAmounts` = `[{ accountId, securityCompany, accountType, amount }]` per account, unsold rows only, accounts with quantity > 0, account id order (`accountAmountsOf` in `balance/account-amount.ts`).
+- `items[].amount`/`price` are the stored values, in shares as of `items[].basisDate` (`YYYY-MM-DD`, never null: the stored `basisDate`, else `purchaseDate`).
+- `items[].adjustedAmount`/`adjustedPrice` = the same row after splits: as of today for held rows, so `adjustedAmount` is what can be sold today, and as of `saleDate` for sold rows. Equal to `amount`/`price` without a split (`adjustedPrice` keeps 6 decimals for USD). Don't compute the cost from `adjustedPrice`; it is rounded.
+- `amount` = total held quantity as of today (unsold rows only, after the `accountId` filter).
+- `accountAmounts` = `[{ accountId, securityCompany, accountType, amount }]` per account, unsold rows only, accounts with quantity > 0, account id order (`accountAmountsOf` in `balance/account-amount.ts`), also as of today.
 - Each item has `accountId`, `securityCompany`, `accountType`.
 
 ## `DELETE /balance/purchases?securityId&purchaseDate&sequence`
@@ -87,4 +92,4 @@ Body `{ securityId, securityCompany, accountId?, amount, saleDate }`.
 The writes that return purchase rows (`POST /balance`, `POST /balance/sale`, `POST /balance/sale/bulk` (array), `PATCH /balance/purchases`, `PATCH /balance/purchases/account`) respond with `PurchaseBalanceResponse` (`balance/restapi/dto/purchase-balance.dto.ts`):
 
 - The `PurchaseDateBalance` columns `userId`, `accountId`, `securityId`, `purchaseDate`, `sequence`, `amount`, `price`, `saleDate`, `exchangeRate`, `createdAt`, `updatedAt`.
-- Copied by `toPurchaseBalanceResponse` in `BalanceService`; never the `userBalance` relation.
+- Copied by `toPurchaseBalanceResponse` in `BalanceService`; never the `userBalance` relation. `basisDate` is not included; read it from `GET /balance/purchases`.

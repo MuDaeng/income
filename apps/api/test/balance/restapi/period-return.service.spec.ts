@@ -15,6 +15,7 @@ import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { PeriodReturnService } from '../../../src/balance/restapi/period-return.service.js';
+import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 
 const KRW = { id: 'KR7476800008', name: '리츠', currency: Currency.KRW };
 const USD = { id: 'US0378331005', name: '애플', currency: Currency.USD };
@@ -46,6 +47,8 @@ const RATES: Record<string, string> = {
 };
 
 describe('PeriodReturnService.getPeriodReturn', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findBy: vi.fn() };
   const dailySecurityRepository = { findOne: vi.fn() };
@@ -57,6 +60,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         PeriodReturnService,
         PurchaseReader,
@@ -700,6 +704,49 @@ describe('PeriodReturnService.getPeriodReturn', () => {
         krwEvaluationAmount: '140000',
       });
       expect(result.total.total.profit).toBe('-50000');
+    });
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('기간 중 10:1 분할이 있어도 시작 평가는 분할 전, 종료 평가는 분할 후 수량으로 계산한다', async () => {
+      splits[KRW.id] = [splitOf('2026-06-01')];
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW.id, '2025-01-02', '10.000000', '30000.000000'),
+      ]);
+      const closing: Record<string, string> = {
+        '2025-12-30': '40000.000000',
+        '2026-11-06': '4400.000000',
+      };
+      dailySecurityRepository.findOne.mockImplementation(
+        ({ where }: { where: { date?: { value: string } } }) => {
+          const date = where.date && where.date.value < '2026-11-06' ? '2025-12-30' : '2026-11-06';
+          return Promise.resolve({ id: KRW.id, date, closingPrice: closing[date] });
+        },
+      );
+      dividendHistoryCalculator.calculate.mockResolvedValue({ months: [] });
+
+      const result = await service.getPeriodReturn(
+        { id: 1, rules: [] },
+        { from: '2026-01-02', to: '2026-11-06' },
+      );
+
+      const item = result.evaluation.items.find(({ securityId }) => securityId === KRW.id);
+      expect(item).toMatchObject({
+        quantity: '100',
+        startClosingPrice: '40000',
+        closingPrice: '4400',
+        krwPurchaseAmount: '300000',
+        krwBaseAmount: '400000',
+        krwEvaluationAmount: '440000',
+        profit: '40000',
+        returnRate: '10.00',
+      });
     });
   });
 });

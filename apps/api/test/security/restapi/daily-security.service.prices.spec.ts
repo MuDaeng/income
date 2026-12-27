@@ -3,7 +3,9 @@ import { Between, LessThanOrEqual } from 'typeorm';
 import type { Repository } from 'typeorm';
 import { Currency, DailySecurity, Security } from '@app/common';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
+import type { SplitRatio } from '../../../src/security/stock-split.js';
 import { DailySecurityService } from '../../../src/security/restapi/daily-security.service.js';
+import { splitOf, stockSplitReader } from '../stock-split-providers.js';
 import type { SecurityRefresher } from '../../../src/security/security.refresher.js';
 
 const AAPL = {
@@ -18,6 +20,7 @@ describe('DailySecurityService.getDailyPrices', () => {
   const findOneBy = vi.fn();
   const dailyFind = vi.fn();
   const refresh = vi.fn();
+  const splits: Record<string, SplitRatio[]> = {};
   let service: DailySecurityService;
 
   beforeEach(() => {
@@ -28,6 +31,7 @@ describe('DailySecurityService.getDailyPrices', () => {
       new DailyPriceReader(
         { find: dailyFind } as unknown as Repository<DailySecurity>,
       ),
+      stockSplitReader(splits),
     );
   });
 
@@ -73,6 +77,7 @@ describe('DailySecurityService.getDailyPrices', () => {
           lowestPrice: '339.010000',
         },
       ],
+      splits: [],
     });
   });
 
@@ -108,6 +113,20 @@ describe('DailySecurityService.getDailyPrices', () => {
       lowestPrice: '3910',
     });
     expect(result.from).toBeNull();
+  });
+
+  it('오늘까지 적용된 분할을 splits로 주고 가격은 바꾸지 않는다 (예정 분할은 뺀다)', async () => {
+    findOneBy.mockResolvedValue(AAPL);
+    splits[AAPL.id] = [splitOf('2020-08-31', '1.000000', '4.000000'), splitOf('2099-01-01')];
+    dailyFind.mockResolvedValue([
+      { id: AAPL.id, date: '2020-08-28', openingPrice: '504', closingPrice: '499.23', highestPrice: '505', lowestPrice: '498' },
+    ]);
+
+    const result = await service.getDailyPrices({ securityId: AAPL.id });
+    delete splits[AAPL.id];
+
+    expect(result.prices[0].closingPrice).toBe('499.230000');
+    expect(result.splits).toEqual([{ effectiveDate: '2020-08-31', ratioFrom: '1', ratioTo: '4' }]);
   });
 
   it('기간이 없으면 날짜 조건 없이 조회한다', async () => {

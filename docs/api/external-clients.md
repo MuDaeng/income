@@ -40,6 +40,7 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 
 - Calls the Daily Market Summary (`/v2/aggs/grouped/locale/us/market/stocks/{date}`) once per weekday. One call returns every US ticker for that day; holidays return no results.
 - Upserts the bars into `DailySecurity` for `USD` securities, matched by `Security.symbol`. Toss preferred-share symbols `BAC-P` become Massive `BACpP`; unknown tickers are skipped. The conversion is `toMassiveTicker` in `libs/common/src/client/massive/massive-ticker.ts`.
+- Called with `adjusted=false`: bars are the prices actually traded that day, the same basis as KIS and data.go.kr. Splits are applied when valuing (see `stock-splits.md`). The forex bars still use `adjusted=true` (no effect on currencies).
 - Prices use `truncateByCurrency(USD)`.
 
 ### US dividends
@@ -50,6 +51,14 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 - `UsDividendFetcher` (batch) calls it with `ticker = null` (one paginated call returns every US ticker's dividends) and keeps only `USD` securities matched by `toMassiveTicker(symbol)` (`usdIdByMassiveTicker`, `security/usd-ticker-map.ts`, shared with `UsDailyPriceFetcher`; unknown tickers are skipped).
 - Upserts by `['id', 'paymentDate']` with `upsertInChunks`.
 - `fromMassiveDividend`: amount `truncateByCurrency(USD)`; `noticeDate` = record date, or the ex-dividend date if missing; `exDividendDate` = Massive's ex-dividend date, or the record date if missing (the US settles T+1, so they are the same day).
+
+### US stock splits
+
+`MassiveClient.getSplits(fromDate)` reads `/stocks/v1/splits` for every ticker: `execution_date.gte`, `limit=5000`, `sort=execution_date.asc`, follows `next_url` (more than 20 pages → 502, because a partial list would delete stored upcoming splits).
+
+- A 3-for-1 split is `split_from` 1, `split_to` 3. `adjustment_type` is `forward_split`, `reverse_split` or `stock_dividend`; all three change the share count and are treated alike.
+- The plan serves the last 2 years, plus announced splits. Massive's dividend `cash_amount` is the amount as paid, not split-adjusted.
+- `UsStockSplitFetcher` (batch) keeps only `USD` securities matched by `toMassiveTicker(symbol)`.
 
 ## data.go.kr
 
@@ -82,7 +91,7 @@ Base URL `https://openapi.koreainvestment.com:9443`. Env: `KIS_CLIENT_ID` / `KIS
 
 `KisClient.getOverseasDailyPrices(exchange, symbol, baseYmd)` uses 해외주식 기간별시세:
 
-- `GET /uapi/overseas-price/v1/quotations/dailyprice`, `tr_id` `HHDFS76240000`, `GUBN=0` daily, `MODP=0` = unadjusted (like Massive).
+- `GET /uapi/overseas-price/v1/quotations/dailyprice`, `tr_id` `HHDFS76240000`, `GUBN=0` daily, `MODP=0` = unadjusted (like the Massive bars, `adjusted=false`).
 - Returns up to 100 bars from `BYMD` backwards, newest first, prices like `'358.5400'`. Verified 2026-11 with the production key.
 - `EXCD` is the exchange: `DailyPriceFetcher` maps `Security.market` `NASDAQ`→`NAS`, `NYSE`→`NYS`, `AMEX`→`AMS` (others/null → no call). A wrong exchange or unknown ticker returns an empty `output2`, not an error.
 - Class shares use a slash (`BRK.B` → `BRK/B`, `toKisOverseasSymbol`). The market → `EXCD` map is `toKisOverseasExchange`. Both are in `libs/common/src/client/kis/kis-symbol.ts`, like `massive-ticker.ts`.
@@ -91,6 +100,14 @@ Base URL `https://openapi.koreainvestment.com:9443`. Env: `KIS_CLIENT_ID` / `KIS
 ### Domestic dividends
 
 Dividends for `KRW` securities come from the KSD dividend schedule: `GET /uapi/domestic-stock/v1/ksdinfo/dividend`, `tr_id` `HHKDB669102C0`, per 6-digit `Security.symbol`. KIS gives only the record date (see the ex-dividend date in `securities.md`). How `DividendFetcher` stores them is in `securities.md`.
+
+### Domestic splits
+
+`KisClient.getFaceValueChanges(symbol, fromYmd, toYmd)` uses 예탁원정보(액면교체일정):
+
+- `GET /uapi/domestic-stock/v1/ksdinfo/rev-split`, `tr_id` `HHKDB669105C0`, `MARKET_GB=0`; the range is on `record_date`. At most 100 rows and no continuation, so it is called per security.
+- One share becomes `inter_bf_face_amt ÷ inter_af_face_amt` shares (500 → 100 = 5, 500 → 2500 = 0.2). `list_dt` is the first trading day at the new price, empty until decided.
+- ETF splits and bonus issues (무상증자) are not in this API, so an admin registers them (see `admin.md`).
 
 ### Overseas dividend APIs (not used)
 

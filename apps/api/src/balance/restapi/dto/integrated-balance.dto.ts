@@ -19,7 +19,7 @@ export class BalanceItemDto {
   @ApiProperty({ enum: Currency, description: '종목 통화' })
   currency: Currency;
 
-  @ApiProperty({ description: '총 보유 수량 (계좌별 수량의 합)' })
+  @ApiProperty({ description: '총 보유 수량 (계좌별 수량의 합, 최신 종가 날짜의 주식 수 기준으로 분할 반영)' })
   amount: string;
 
   @ApiProperty({

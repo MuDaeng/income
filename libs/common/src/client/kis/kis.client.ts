@@ -10,6 +10,8 @@ import type {
   KisDailyPriceResponse,
   KisDividendItem,
   KisDividendResponse,
+  KisFaceValueChangeItem,
+  KisFaceValueChangeResponse,
   KisOverseasDailyPriceItem,
   KisOverseasDailyPriceResponse,
   KisOverseasExchange,
@@ -20,6 +22,9 @@ const TIMEOUT_MS = 30_000;
 const DIVIDEND_PATH = '/uapi/domestic-stock/v1/ksdinfo/dividend';
 /** 예탁원정보(배당일정) 거래 ID */
 const DIVIDEND_TR_ID = 'HHKDB669102C0';
+const FACE_VALUE_CHANGE_PATH = '/uapi/domestic-stock/v1/ksdinfo/rev-split';
+/** 예탁원정보(액면교체일정) 거래 ID */
+const FACE_VALUE_CHANGE_TR_ID = 'HHKDB669105C0';
 const DAILY_PRICE_PATH =
   '/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice';
 /** 국내주식기간별시세(일/주/월/년) 거래 ID */
@@ -65,6 +70,20 @@ export class KisClient {
   ): Promise<KisDividendItem[]> {
     return this.withToken('배당', (token) =>
       this.fetchDividends(token, symbol, fromDt, toDt),
+    );
+  }
+
+  /**
+   * 국내 종목(6자리 단축코드)의 액면분할·병합 일정. 기간은 기준일 'YYYYMMDD'.
+   * 한 번에 최대 100건이고 연속조회가 없어 종목별로 부른다. ETF와 무상증자는 원천에 없다
+   */
+  getFaceValueChanges(
+    symbol: string,
+    fromDt: string,
+    toDt: string,
+  ): Promise<KisFaceValueChangeItem[]> {
+    return this.withToken('액면분할', (token) =>
+      this.fetchFaceValueChanges(token, symbol, fromDt, toDt),
     );
   }
 
@@ -223,6 +242,29 @@ export class KisClient {
       cts = next;
     }
     return items;
+  }
+
+  private async fetchFaceValueChanges(
+    token: string,
+    symbol: string,
+    fromDt: string,
+    toDt: string,
+  ): Promise<KisFaceValueChangeItem[]> {
+    const url = new URL(FACE_VALUE_CHANGE_PATH, this.kis.baseUrl);
+    url.search = new URLSearchParams({
+      SHT_CD: symbol,
+      CTS: '',
+      F_DT: fromDt,
+      T_DT: toDt,
+      MARKET_GB: '0', // 전체 시장
+    }).toString();
+    const { body } = await this.get<KisFaceValueChangeResponse>(
+      '액면분할',
+      token,
+      url,
+      FACE_VALUE_CHANGE_TR_ID,
+    );
+    return body.output1 ?? [];
   }
 
   private async fetchDailyPrices(

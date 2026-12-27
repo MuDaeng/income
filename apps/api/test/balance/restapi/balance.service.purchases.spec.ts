@@ -14,6 +14,7 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
+import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 import { ACCOUNT, accountProviders } from '../account-providers.js';
 
 // 1: 키움, 2: 토스, 3: 미래에셋, 4: NH (모두 일반 계좌)
@@ -40,6 +41,8 @@ const AAPL = { id: 'US0378331005', symbol: 'AAPL', name: '애플', currency: Cur
 const REIT = { id: 'KR7476800008', symbol: '476800', name: '리츠', currency: Currency.KRW };
 
 describe('BalanceService.getPurchases', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findOneBy: vi.fn() };
   const dailyExchangeRateRepository = { findOne: vi.fn() };
@@ -49,6 +52,7 @@ describe('BalanceService.getPurchases', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         BalanceService,
         DailyPriceReader,
@@ -102,9 +106,9 @@ describe('BalanceService.getPurchases', () => {
       amount: '11.500000',
       accountAmounts: [amountOf(2, '11.500000')],
       items: [
-        { purchaseDate: '2026-02-07', sequence: 2, accountId: 2, securityCompany: 'TOSS', accountType: 'NORMAL', amount: '1.500000', price: '230.12', saleDate: null, exchangeRate: '1445.1', exchangeRateDate: '2026-02-06' },
-        { purchaseDate: '2026-02-07', sequence: 1, accountId: 1, securityCompany: 'KIWOOM', accountType: 'NORMAL', amount: '2.000000', price: '231.00', saleDate: '2026-05-01', exchangeRate: '1445.1', exchangeRateDate: '2026-02-06' },
-        { purchaseDate: '2026-01-02', sequence: 1, accountId: 2, securityCompany: 'TOSS', accountType: 'NORMAL', amount: '10.000000', price: '271.01', saleDate: null, exchangeRate: '1441.57', exchangeRateDate: '2026-01-02' },
+        { purchaseDate: '2026-02-07', sequence: 2, accountId: 2, securityCompany: 'TOSS', accountType: 'NORMAL', amount: '1.500000', price: '230.12', basisDate: '2026-02-07', adjustedAmount: '1.500000', adjustedPrice: '230.120000', saleDate: null, exchangeRate: '1445.1', exchangeRateDate: '2026-02-06' },
+        { purchaseDate: '2026-02-07', sequence: 1, accountId: 1, securityCompany: 'KIWOOM', accountType: 'NORMAL', amount: '2.000000', price: '231.00', basisDate: '2026-02-07', adjustedAmount: '2.000000', adjustedPrice: '231.000000', saleDate: '2026-05-01', exchangeRate: '1445.1', exchangeRateDate: '2026-02-06' },
+        { purchaseDate: '2026-01-02', sequence: 1, accountId: 2, securityCompany: 'TOSS', accountType: 'NORMAL', amount: '10.000000', price: '271.01', basisDate: '2026-01-02', adjustedAmount: '10.000000', adjustedPrice: '271.010000', saleDate: null, exchangeRate: '1441.57', exchangeRateDate: '2026-01-02' },
       ],
     });
   });
@@ -139,7 +143,7 @@ describe('BalanceService.getPurchases', () => {
 
     expect(dailyExchangeRateRepository.findOne).not.toHaveBeenCalled();
     expect(result.items).toEqual([
-      { purchaseDate: '2026-01-02', sequence: 1, accountId: 3, securityCompany: 'MIRAE_ASSET', accountType: 'NORMAL', amount: '5000', price: '4900', saleDate: null, exchangeRate: null, exchangeRateDate: null },
+      { purchaseDate: '2026-01-02', sequence: 1, accountId: 3, securityCompany: 'MIRAE_ASSET', accountType: 'NORMAL', amount: '5000', price: '4900', basisDate: '2026-01-02', adjustedAmount: '5000', adjustedPrice: '4900', saleDate: null, exchangeRate: null, exchangeRateDate: null },
     ]);
   });
 
@@ -200,6 +204,41 @@ describe('BalanceService.getPurchases', () => {
     await expect(
       service.getPurchases({ id: 6, rules: [] }, { securityId: 'NOPE' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('저장된 수량·단가는 그대로 두고, 보유 행은 오늘·매도 행은 매도일 기준 값을 따로 준다', async () => {
+      splits[REIT.id] = [splitOf('2026-05-01'), splitOf('2099-01-01')];
+      securityRepository.findOneBy.mockResolvedValue(REIT);
+      const row = { sequence: 1, accountId: 1, amount: '10.000000', price: '4900.000000', basisDate: null };
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        // 분할 후 매수, 분할 전 매수·보유, 분할 전 매도, 분할 뒤 매도(매도일 기준으로 다시 저장된 행)
+        { ...row, purchaseDate: '2026-05-01', saleDate: null },
+        { ...row, purchaseDate: '2026-01-02', saleDate: null },
+        { ...row, purchaseDate: '2026-01-02', sequence: 2, saleDate: '2026-04-30' },
+        { ...row, purchaseDate: '2026-01-02', sequence: 3, amount: '33.333333', price: '490.000000', saleDate: '2026-06-01', basisDate: '2026-06-01' },
+      ]);
+
+      const result = await service.getPurchases({ id: 6, rules: [] }, { securityId: REIT.id });
+
+      expect(
+        result.items.map((item) => [item.amount, item.price, item.basisDate, item.adjustedAmount, item.adjustedPrice]),
+      ).toEqual([
+        ['10', '4900', '2026-05-01', '10', '4900'],
+        ['10', '4900', '2026-01-02', '100', '490'],
+        ['10', '4900', '2026-01-02', '10', '4900'],
+        ['33.333333', '490', '2026-06-01', '33.333333', '490'],
+      ]);
+      // 보유 수량 요약도 오늘 기준: 10 + 100
+      expect(result.amount).toBe('110');
+      expect(result.accountAmounts).toEqual([amountOf(1, '110')]);
+    });
   });
 });
 

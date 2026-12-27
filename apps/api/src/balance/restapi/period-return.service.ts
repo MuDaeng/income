@@ -22,6 +22,12 @@ import {
   usdStartLookupDate,
 } from '../../security/price-date.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
+import {
+  formatShares,
+  multiplyShares,
+  type SplitRatio,
+} from '../../security/stock-split.js';
+import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
 import type {
   DividendSumItemDto,
@@ -31,6 +37,11 @@ import type {
 } from './dto/period-return.dto.js';
 import type { PeriodReturnRequest } from './dto/period-return.schema.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
+import {
+  purchaseCost,
+  quantityOn,
+  totalQuantityOn,
+} from '../purchase-basis.js';
 import { PurchaseReader } from '../purchase.reader.js';
 import {
   dividendFundedShares,
@@ -47,6 +58,7 @@ export class PeriodReturnService {
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
+    private readonly stockSplitReader: StockSplitReader,
   ) {}
 
   /**
@@ -58,6 +70,7 @@ export class PeriodReturnService {
    *      (시작일 당일 포함) 매수분은 원금. 시작일 하루의 시세 변동과 그날 매수분이 모두 기간에 들어간다
    *    - KRW 종가는 krwPriceDate()까지만 본다(15:30 전이면 오늘 시세 대신 전날 종가)
    *    - USD 종가는 하루 전 날짜까지 본다(시세는 미국 거래일 날짜로 저장되고 한국 다음 날 새벽에 마감)
+   *    - 수량은 시작·종료 각각 고른 종가 날짜의 주식 수 기준으로 분할을 환산한다. 원금은 분할과 무관하다
    * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산.
    *    같은 결과에서 처음(첫 매수일)부터 to까지 세후 배당 누계도 종목별로 모아 원금 대비 배당금·실제 원금 비율을 낸다
    * 4. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목. 실제 수익(배당 전액 재투자 기준, realReturn):
@@ -167,6 +180,9 @@ export class PeriodReturnService {
         : null;
 
     // 1~2. 평가
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      targets.map((security) => security.id),
+    );
     const evaluationItems: EvaluationItemDto[] = [];
     for (const security of targets) {
       evaluationItems.push(
@@ -177,6 +193,7 @@ export class PeriodReturnService {
           endRate,
           startRate,
           rateCache,
+          splits.of(security.id),
         ),
       );
     }
@@ -322,6 +339,7 @@ export class PeriodReturnService {
     endRate: DailyExchangeRate | null,
     startRate: DailyExchangeRate | null,
     rateCache: Map<string, DailyExchangeRate | null>,
+    splits: readonly SplitRatio[],
   ): Promise<EvaluationItemDto> {
     const { currency } = security;
     const isUsd = currency === Currency.USD;
@@ -339,7 +357,6 @@ export class PeriodReturnService {
           )
         : null;
 
-    let quantity = new Decimal(0);
     let cost = new Decimal(0);
     let krwCost = new Decimal(0);
     let baseCost = new Decimal(0);
@@ -348,14 +365,13 @@ export class PeriodReturnService {
     let krwBoughtBase = new Decimal(0);
     let startUsed = false;
     for (const purchase of held) {
-      const purchaseCost = new Decimal(purchase.amount).times(purchase.price);
+      const lotCost = purchaseCost(purchase);
       const krwPurchaseCost = isUsd
-        ? purchaseCost.times(
+        ? lotCost.times(
             await this.purchaseRateReader.getRate(purchase, rateCache),
           )
-        : purchaseCost;
-      quantity = quantity.plus(purchase.amount);
-      cost = cost.plus(purchaseCost);
+        : lotCost;
+      cost = cost.plus(lotCost);
       krwCost = krwCost.plus(krwPurchaseCost);
 
       if (
@@ -364,7 +380,8 @@ export class PeriodReturnService {
         startDaily.date >= purchase.purchaseDate &&
         (!isUsd || startRate !== null)
       ) {
-        const startValue = new Decimal(purchase.amount).times(
+        const startValue = multiplyShares(
+          quantityOn(purchase, splits, startDaily.date),
           startDaily.closingPrice,
         );
         baseCost = baseCost.plus(startValue);
@@ -373,7 +390,7 @@ export class PeriodReturnService {
         );
         startUsed = true;
       } else {
-        baseCost = baseCost.plus(purchaseCost);
+        baseCost = baseCost.plus(lotCost);
         krwBase = krwBase.plus(krwPurchaseCost);
       }
       if (!boughtBefore(purchase, period.from)) {
@@ -385,11 +402,11 @@ export class PeriodReturnService {
       securityId: security.id,
       name: security.name,
       currency,
-      quantity: truncateByCurrency(quantity, currency),
     };
-    if (quantity.isZero()) {
+    if (held.every((purchase) => new Decimal(purchase.amount).isZero())) {
       return {
         ...base,
+        quantity: formatShares(0, currency),
         startClosingPrice: null,
         startPriceDate: null,
         closingPrice: null,
@@ -416,7 +433,8 @@ export class PeriodReturnService {
         `${security.name}의 ${period.to} 이전 시세가 없습니다.`,
       );
     }
-    const evaluation = new Decimal(daily.closingPrice).times(quantity);
+    const quantity = totalQuantityOn(held, splits, daily.date);
+    const evaluation = multiplyShares(quantity, daily.closingPrice);
     const krwEvaluation = isUsd
       ? evaluation.times(endRate!.closingRate)
       : evaluation;
@@ -425,6 +443,7 @@ export class PeriodReturnService {
     const krwEvaluationAmount = toKrw(krwEvaluation);
     return {
       ...base,
+      quantity: formatShares(quantity, currency),
       startClosingPrice:
         startUsed && startDaily
           ? truncateByCurrency(startDaily.closingPrice, currency)

@@ -9,6 +9,8 @@ import type {
   MassiveDividendsResponse,
   MassiveGroupedBar,
   MassiveGroupedResponse,
+  MassiveSplit,
+  MassiveSplitsResponse,
 } from './massive.types.js';
 
 const TIMEOUT_MS = 30_000;
@@ -21,6 +23,9 @@ const DIVIDEND_LIMIT = 5_000;
 const MAX_DIVIDEND_PAGES = 10;
 /** 티커 없이 전 종목을 받을 때의 최대 페이지 수 (2년치 적재도 다 받도록 넉넉히) */
 const MAX_ALL_DIVIDEND_PAGES = 200;
+/** Splits 한 페이지 최대 행 수와 최대 페이지 수 (전 종목 2년치) */
+const SPLIT_LIMIT = 5_000;
+const MAX_SPLIT_PAGES = 20;
 export const RATE_LIMIT_WAIT_MS = 15_000;
 
 /**
@@ -63,7 +68,7 @@ export class MassiveClient {
   }
 
   /**
-   * 미국 주식 하루치 일봉 전체 (Daily Market Summary). 휴장일이면 빈 배열.
+   * 미국 주식 하루치 일봉 전체 (Daily Market Summary), 원주가(분할 미반영, KIS 시세와 같은 기준). 휴장일이면 빈 배열.
    * @param date 'YYYY-MM-DD' (미국 동부 기준 거래일)
    */
   async getGroupedDailyStocks(date: string): Promise<MassiveGroupedBar[]> {
@@ -71,7 +76,7 @@ export class MassiveClient {
       `/v2/aggs/grouped/locale/us/market/stocks/${date}`,
       this.massive.baseUrl,
     );
-    url.searchParams.set('adjusted', 'true');
+    url.searchParams.set('adjusted', 'false');
 
     const body = (await this.get(url, `미국 주식 일봉(${date})`)) as MassiveGroupedResponse;
     return body.results ?? [];
@@ -106,6 +111,31 @@ export class MassiveClient {
       url = body.next_url ? new URL(body.next_url) : null;
     }
     return dividends;
+  }
+
+  /**
+   * 전 종목의 분할·병합·주식배당 (분할일 오래된 순, 예정 포함). next_url이 있으면 이어서 받는다.
+   * 일부만 받으면 저장된 예정 분할을 잘못 지울 수 있어, 최대 페이지를 넘으면 502
+   * @param fromDate 분할일 'YYYY-MM-DD' 이상 (Massive는 최근 2년만 제공)
+   */
+  async getSplits(fromDate: string): Promise<MassiveSplit[]> {
+    let url: URL | null = new URL('/stocks/v1/splits', this.massive.baseUrl);
+    url.searchParams.set('execution_date.gte', fromDate);
+    url.searchParams.set('limit', String(SPLIT_LIMIT));
+    url.searchParams.set('sort', 'execution_date.asc');
+
+    const splits: MassiveSplit[] = [];
+    for (let page = 0; url; page++) {
+      if (page >= MAX_SPLIT_PAGES) {
+        throw new BadGatewayException(
+          `Massive 분할 조회 실패: ${MAX_SPLIT_PAGES}페이지를 넘음`,
+        );
+      }
+      const body = (await this.get(url, '분할')) as MassiveSplitsResponse;
+      splits.push(...(body.results ?? []));
+      url = body.next_url ? new URL(body.next_url) : null;
+    }
+    return splits;
   }
 
   /** 429면 Retry-After(없으면 15초)만큼 기다렸다 다시 시도. 그 밖의 비정상 응답은 502 */

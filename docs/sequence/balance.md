@@ -160,13 +160,14 @@ sequenceDiagram
     alt 종목 없음
         BS-->>C: 404 존재하지 않는 종목입니다.
     end
-    BS->>BS: amount = truncateByCurrency(amount, currency)
-    alt amount가 source.amount보다 큼
-        BS-->>C: 400 매도 수량이 보유 수량보다 많습니다.
-    end
-    BS->>PW: sell(source, amount, saleDate, currency)
+    BS->>DB: StockSplitReader.findBySecurityIds: SELECT stock_split WHERE id IN (securityId)
+    BS->>PW: sell(source, amount, saleDate, currency, splits)
     opt PurchaseWriter.sell
-        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate 의 매도 행)
+        PW->>PW: restatePurchase(기준일과 매도일 사이에 분할이 있으면 수량·단가를 매도일 기준으로 환산, basisDate = saleDate)
+        alt amount가 보유 수량보다 큼
+            PW-->>C: 400 매도 수량이 보유 수량보다 많습니다. (트랜잭션 롤백)
+        end
+        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate 의 매도 행)
         PDBR->>DB: SELECT purchase_date_balance WHERE ... AND saleDate = ? AND price = ? AND exchangeRate = ?(또는 IS NULL)
         PDBR-->>PW: 합칠 매도 행(sold) 또는 null
         alt 전량 매도 (amount = 보유 수량)
@@ -259,17 +260,18 @@ sequenceDiagram
         BS-->>C: 404 존재하지 않는 종목입니다.
     end
     BS->>BS: amount = truncateByCurrency(amount, currency)
-    BS->>PW: sellLifo(userId, accountId, securityId, amount, saleDate, currency)
+    BS->>DB: StockSplitReader.findBySecurityIds: SELECT stock_split WHERE id IN (securityId)
+    BS->>PW: sellLifo(userId, accountId, securityId, amount, saleDate, currency, splits)
     PW->>PDBR: find(where userId·accountId·securityId·saleDate IS NULL·purchaseDate ≤ saleDate, order purchaseDate DESC·sequence DESC)
     PDBR->>DB: SELECT 미매도 매수분 ORDER BY purchaseDate DESC, sequence DESC
     PDBR-->>PW: sources
-    PW->>PW: held = sumDecimals(sources.amount)
+    PW->>PW: sources마다 restatePurchase(분할이 끼면 매도일 기준으로 환산), held = sumDecimals(sources.amount)
     alt 매도 수량이 held보다 많음
         PW-->>C: 400 매도 수량이 보유 수량보다 많습니다. (트랜잭션 롤백)
     end
     loop 남은 수량이 0이 될 때까지 sources 순서대로 (LIFO)
-        PW->>PW: sell(source, min(남은 수량, source.amount), saleDate, currency)
-        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate 의 매도 행)
+        PW->>PW: sellPortion(source, min(남은 수량, source.amount), saleDate, currency)
+        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate 의 매도 행)
         PDBR->>DB: SELECT purchase_date_balance WHERE ... AND saleDate = ? AND price = ? AND exchangeRate = ?(또는 IS NULL)
         PDBR-->>PW: 합칠 매도 행(sold) 또는 null
         alt 전량 매도 (amount = 보유 수량)
@@ -437,7 +439,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceTossResponse
@@ -556,7 +558,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceKisResponse
@@ -678,7 +680,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceKiwoomResponse

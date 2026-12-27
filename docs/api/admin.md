@@ -53,3 +53,25 @@ See `dividends.md` (Tax-free dividends). `from`/`to` are record dates.
 ### `DELETE /admin/tax-free-dividends?securityId&from`
 
 204. None → 404.
+
+## Stock splits
+
+See `stock-splits.md`. `ratioFrom` old shares become `ratioTo` new shares.
+
+### `GET /admin/stock-splits`
+
+`AdminService.getStockSplits` → `[{ securityId, name, effectiveDate, ratioFrom, ratioTo, source, createdAt, updatedAt }]`, newest `effectiveDate` first (then `securityId`). Collected rows (`source` `KIS`/`MASSIVE`) are included with `MANUAL` ones. Ratios are decimal strings without trailing zeros (`'10'`). `name` is null if the security is missing.
+
+### `POST /admin/stock-splits`
+
+201, body `admin/restapi/dto/stock-split.schema.ts` = `{ securityId, effectiveDate, ratioFrom, ratioTo }` (ratios: decimal strings > 0, at most 6 decimals and 14 characters). `KRW` and `USD`.
+
+- Unknown security → 404.
+- Upserts by (`id`, `effectiveDate`) as `MANUAL`, overwriting a collected row too; collection never changes it again.
+- To neutralise a wrong collected split, register it as 1 → 1.
+
+### `DELETE /admin/stock-splits?securityId&effectiveDate`
+
+204. None → 404. A collected row (`KIS`/`MASSIVE`) → 400, since the next collection would bring it back.
+
+Deleting a `MANUAL` row that replaced a collected one brings the collected row back only while it is in the collection range (US: last 2 years; KRW: last year). Register it again otherwise.

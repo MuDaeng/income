@@ -76,6 +76,22 @@ describe('KisClient', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('액면분할·병합 일정을 종목별로 조회한다', async () => {
+    findOneBy.mockResolvedValue({ clientType: ClientType.KIS, token: 'stored' });
+    const change = {
+      record_date: '20250218', sht_cd: '000000', inter_bf_face_amt: '000000500', inter_af_face_amt: '000002500', list_dt: '2025/02/20',
+    };
+    fetchMock.mockResolvedValueOnce(
+      json({ rt_cd: '0', msg_cd: 'KIOK0000', msg1: '정상', output1: [change] }),
+    );
+
+    await expect(client.getFaceValueChanges('000000', '20000101', '20271228')).resolves.toEqual([change]);
+    expect((fetchMock.mock.calls[0][0] as URL).href).toBe(
+      'https://openapi.koreainvestment.com:9443/uapi/domestic-stock/v1/ksdinfo/rev-split?SHT_CD=000000&CTS=&F_DT=20000101&T_DT=20271228&MARKET_GB=0',
+    );
+    expect(headersOf(0).tr_id).toBe('HHKDB669105C0');
+  });
+
   it('저장된 토큰이 없으면 발급해 client_token에 저장한 뒤 조회한다', async () => {
     findOneBy.mockResolvedValue(null);
     fetchMock.mockResolvedValueOnce(tokenResponse('issued')).mockResolvedValueOnce(ok([]));

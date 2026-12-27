@@ -17,6 +17,7 @@ import {
   PurchaseDateBalance,
   Security,
   SecurityCompany,
+  todayInSeoul,
   toKrw,
   toUsd,
   truncateByCurrency,
@@ -29,6 +30,12 @@ import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { DailyPriceReader } from '../../security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../security/security.refresher.js';
+import {
+  formatShares,
+  multiplyShares,
+  settle,
+} from '../../security/stock-split.js';
+import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { AccountReader } from '../../user/account.reader.js';
 import { AccountWriter } from '../../user/account.writer.js';
 import type {
@@ -73,6 +80,13 @@ import type {
 import type { PurchaseHistoryRequest } from './dto/purchase-history.schema.js';
 import type { PurchaseBalanceResponse } from './dto/purchase-balance.dto.js';
 import { PurchaseRateReader } from '../purchase-rate.reader.js';
+import {
+  basisDateOf,
+  priceOn,
+  purchaseCost,
+  quantityOn,
+  totalQuantityOn,
+} from '../purchase-basis.js';
 import { PurchaseWriter } from '../purchase.writer.js';
 import type { SellBalanceRequest } from './dto/sell-balance.schema.js';
 import type { UpdateExchangeRateRequest } from './dto/update-exchange-rate.schema.js';
@@ -127,6 +141,7 @@ export class BalanceService {
     private readonly purchaseWriter: PurchaseWriter,
     private readonly accountReader: AccountReader,
     private readonly accountWriter: AccountWriter,
+    private readonly stockSplitReader: StockSplitReader,
   ) {}
 
   /**
@@ -224,7 +239,10 @@ export class BalanceService {
    * - 일부: 미매도 행에서 빼고, 같은 매도일·매수가의 매도 행이 있으면 거기에 더하고,
    *   없으면 새 행(saleDate·수량은 입력, 매수가는 미매도 행 값, sequence는 같은 매수일 안의 max + 1)을 저장
    *
-   * 매수가·구매 환율·계좌까지 같은 행만 합쳐서, 같은 날 다른 가격·다른 계좌에서 산 매수분과 섞이지 않게 한다.
+   * 매도 수량은 매도일 기준 주식 수다. 매수(기준일)와 매도일 사이에 분할이 있으면 행을 매도일 기준으로 다시 나타낸 뒤
+   * 비교하고 나눈다(PurchaseWriter.sell).
+   *
+   * 매수가·구매 환율·계좌·수량 기준일까지 같은 행만 합쳐서, 같은 날 다른 가격·다른 계좌에서 산 매수분과 섞이지 않게 한다.
    * 새로 만드는 매도 행은 원래 매수분의 계좌를 그대로 가진다.
    * registerBalance와 같은 이유로 먼저 User 행을 잠가 같은 사용자의 매수·매도를 순서대로 실행한다.
    */
@@ -251,19 +269,21 @@ export class BalanceService {
     if (!security) {
       throw new NotFoundException('존재하지 않는 종목입니다.');
     }
-    const { currency } = security;
-    const amount = new Decimal(truncateByCurrency(input.amount, currency));
-    if (amount.gt(source.amount)) {
-      throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
-    }
+    const splits = await this.stockSplitReader.findBySecurityIds([securityId]);
     return toPurchaseBalanceResponse(
-      await this.purchaseWriter.sell(source, amount, saleDate, currency),
+      await this.purchaseWriter.sell(
+        source,
+        input.amount,
+        saleDate,
+        security.currency,
+        splits.of(securityId),
+      ),
     );
   }
 
   /**
    * 계좌별 일괄매도. 계좌(accountId, 없으면 그 증권사의 첫 계좌)의 미매도 매수분 중 매도일 이전(포함)에 산 것을
-   * 매수일이 최근인 순(같은 날은 sequence 큰 순)으로 매도 수량만큼 매도 처리한다(LIFO).
+   * 매수일이 최근인 순(같은 날은 sequence 큰 순)으로 매도 수량(매도일 기준 주식 수)만큼 매도 처리한다(LIFO).
    * - 대상 보유 수량 합계 < 매도 수량: 400 (아무것도 매도하지 않음)
    * - 행마다의 전량/일부 매도·같은 매도 행 병합 규칙은 sellBalance와 같다(PurchaseWriter.sell).
    * 매도 처리된 행(saleDate가 찍힌 행, 합쳐진 행, 새 매도 행)을 처리 순서대로 돌려준다.
@@ -290,15 +310,15 @@ export class BalanceService {
     if (!security) {
       throw new NotFoundException('존재하지 않는 종목입니다.');
     }
-    const { currency } = security;
-    const amount = new Decimal(truncateByCurrency(input.amount, currency));
+    const splits = await this.stockSplitReader.findBySecurityIds([securityId]);
     const sold = await this.purchaseWriter.sellLifo(
       userId,
       account.id,
       securityId,
-      amount,
+      new Decimal(input.amount),
       saleDate,
-      currency,
+      security.currency,
+      splits.of(securityId),
     );
     return sold.map(toPurchaseBalanceResponse);
   }
@@ -714,6 +734,7 @@ export class BalanceService {
   /**
    * 종목 하나의 매수 내역 (매수일 최신순, 같은 날은 sequence 역순). 매도한 매수분도 saleDate와 함께 포함.
    * 구매 환율은 USD 종목만: 매수분에 저장된 환율(exchangeRateDate null), 없으면 매수일(이전 최근) USD 종가 환율.
+   * amount·price는 저장값(basisDate 기준) 그대로, adjustedAmount·adjustedPrice는 분할을 반영한 값(보유 행은 오늘, 매도 행은 매도일 기준).
    * KRW 종목은 null. 종목이 없으면 404. accountId를 주면 그 계좌 매수분만, 없으면 전체 계좌.
    */
   async getPurchases(
@@ -741,6 +762,8 @@ export class BalanceService {
     const pricePlaces = Math.min(decimalPlacesOf(currency), 2);
     const rates = new Map<string, DailyExchangeRate | null>();
     const accounts = await this.accountsOf(authUser.id);
+    const splits = (await this.stockSplitReader.findBySecurityIds([id])).of(id);
+    const today = todayInSeoul();
     const items: PurchaseHistoryItemDto[] = [];
     for (const purchase of purchases) {
       let exchangeRate: string | null = null;
@@ -763,21 +786,35 @@ export class BalanceService {
         accountId: purchase.accountId,
         securityCompany: accounts.get(purchase.accountId)!.securityCompany,
         accountType: accounts.get(purchase.accountId)!.accountType,
-        amount: truncateByCurrency(purchase.amount, currency),
+        amount: formatShares(purchase.amount, currency),
         price: new Decimal(purchase.price)
           .toDecimalPlaces(pricePlaces, Decimal.ROUND_DOWN)
           .toFixed(pricePlaces),
+        basisDate: basisDateOf(purchase),
+        adjustedAmount: formatShares(
+          quantityOn(purchase, splits, purchase.saleDate ?? today),
+          currency,
+        ),
+        adjustedPrice: formatShares(
+          priceOn(purchase, splits, purchase.saleDate ?? today),
+          currency,
+        ),
         saleDate: purchase.saleDate,
         exchangeRate,
         exchangeRateDate,
       });
     }
-    // 보유 수량 요약: 매도하지 않은 매수분만 (계좌 필터가 있으면 그 계좌만)
-    const unsold = purchases.filter((purchase) => purchase.saleDate === null);
+    // 보유 수량 요약: 매도하지 않은 매수분만, 오늘 주식 수 기준 (계좌 필터가 있으면 그 계좌만)
+    const unsold = purchases
+      .filter((purchase) => purchase.saleDate === null)
+      .map((purchase) => ({
+        accountId: purchase.accountId,
+        amount: quantityOn(purchase, splits, today),
+      }));
     const amount = sumDecimals(unsold.map((purchase) => purchase.amount));
     return {
       security: { id, symbol, name, currency },
-      amount: truncateByCurrency(amount, currency),
+      amount: formatShares(amount, currency),
       accountAmounts: accountAmountsOf(unsold, accounts, currency),
       items,
     };
@@ -788,7 +825,7 @@ export class BalanceService {
    * 1. 보유 종목(UserBalance + Security) 2. 매도하지 않은(saleDate IS NULL) 매수일별 잔고로 종목별 총수량·총매입금액·매입평균가
    *    (미매도 매수분이 없는 종목, 즉 전량 매도한 종목은 제외)
    *    - USD 원화 매입금액은 매수분마다 저장된 구매 환율, 없으면 매수일(이전 최근) USD 환율로 환산
-   * 3. 최신 종가 × 총수량 = 평가금액 4. USD 평가금액은 최신 USD 환율(closingRate, 1 USD당 원화)을 곱해 원화로 환산
+   * 3. 최신 종가 × 총수량 = 평가금액. 수량은 그 종가 날짜의 주식 수 기준이다(분할 당일 새 시세가 들어오기 전에는 분할 전 기준) 4. USD 평가금액은 최신 USD 환율(closingRate, 1 USD당 원화)을 곱해 원화로 환산
    * 5. 한국(KRW)·미국(USD)·전체(원화) 합계 6. 각 항목의 수익률(%).
    *
    * 합계는 응답에 보이는 종목별 값(통화별로 버림한 값)을 더해서 행의 합과 맞춘다.
@@ -820,18 +857,14 @@ export class BalanceService {
     });
     const totals = new Map<
       string,
-      { amount: Decimal; cost: Decimal; krwCost: Decimal }
+      { cost: Decimal; krwCost: Decimal }
     >();
     for (const purchase of purchases) {
       const total = totals.get(purchase.securityId) ?? {
-        amount: new Decimal(0),
         cost: new Decimal(0),
         krwCost: new Decimal(0),
       };
-      total.amount = total.amount.plus(purchase.amount);
-      total.cost = total.cost.plus(
-        new Decimal(purchase.amount).times(purchase.price),
-      );
+      total.cost = total.cost.plus(purchaseCost(purchase));
       totals.set(purchase.securityId, total);
     }
 
@@ -853,9 +886,7 @@ export class BalanceService {
       }
       const rate = await this.purchaseRateReader.getRate(purchase, rateCache);
       const total = totals.get(purchase.securityId)!;
-      total.krwCost = total.krwCost.plus(
-        new Decimal(purchase.amount).times(purchase.price).times(rate),
-      );
+      total.krwCost = total.krwCost.plus(purchaseCost(purchase).times(rate));
     }
 
     // 4. USD 종목이 있을 때만 최신 환율
@@ -869,6 +900,9 @@ export class BalanceService {
       throw new NotFoundException('USD 환율 정보가 없습니다.');
     }
 
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      heldBalances.map((balance) => balance.securityId),
+    );
     const items: BalanceItemDto[] = [];
     for (const { securityId, security } of heldBalances) {
       // 3. 최신 종가
@@ -877,16 +911,21 @@ export class BalanceService {
         throw new NotFoundException(`${security.name}의 시세가 없습니다.`);
       }
       const total = totals.get(securityId)!;
+      const held = purchases.filter((p) => p.securityId === securityId);
+      const ratios = splits.of(securityId);
       items.push(
         this.toBalanceItem(
           security,
-          total.amount,
+          totalQuantityOn(held, ratios, latest.date),
           total.cost,
           total.krwCost,
           latest.closingPrice,
           exchangeRate?.closingRate ?? null,
           accountAmountsOf(
-            purchases.filter((p) => p.securityId === securityId),
+            held.map((p) => ({
+              accountId: p.accountId,
+              amount: quantityOn(p, ratios, latest.date),
+            })),
             accounts,
             security.currency,
           ),
@@ -950,15 +989,15 @@ export class BalanceService {
     const { currency } = security;
     const averagePrice = amount.isZero()
       ? new Decimal(0)
-      : cost.dividedBy(amount);
-    const evaluation = new Decimal(closingPrice).times(amount);
+      : settle(cost.dividedBy(amount), amount);
+    const evaluation = multiplyShares(amount, closingPrice);
 
     const base = {
       securityId: security.id,
       symbol: security.symbol,
       name: security.name,
       currency,
-      amount: truncateByCurrency(amount, currency),
+      amount: formatShares(amount, currency),
       accountAmounts,
       currentPrice: truncateByCurrency(closingPrice, currency),
       returnRate: returnRate(cost, evaluation),
@@ -968,7 +1007,7 @@ export class BalanceService {
       const rate = new Decimal(usdRate!);
       const krwAveragePrice = amount.isZero()
         ? new Decimal(0)
-        : krwCost.dividedBy(amount);
+        : settle(krwCost.dividedBy(amount), amount);
       return {
         ...base,
         krwAveragePrice: toKrw(krwAveragePrice),
@@ -1014,7 +1053,7 @@ export class BalanceService {
 
   /**
    * 증권사 거래내역 일괄 등록(Toss·KIS·키움)의 저장 단계: 매수 전부를 날짜 오름차순으로 등록한 뒤 매도 전부를 날짜 오름차순으로
-   * 그 계좌에서 LIFO 매도한다 (보유 부족이면 400). 같은 날짜 안은 입력 순서(안정 정렬).
+   * 그 계좌에서 LIFO 매도한다 (보유 부족이면 400, 분할이 끼면 매도일 기준 수량으로 비교). 같은 날짜 안은 입력 순서(안정 정렬).
    * 수량·단가는 종목 통화로 버리고, 구매 환율은 입력값 → 없으면 매수일 이전 최근 USD 환율 (KRW는 null)
    */
   private async saveImportedTrades(
@@ -1046,6 +1085,9 @@ export class BalanceService {
       });
     }
 
+    const splits = await this.stockSplitReader.findBySecurityIds(
+      sells.map(({ security }) => security.id),
+    );
     for (const { security, date, quantity } of [...sells].sort(byDate)) {
       await this.purchaseWriter.sellLifo(
         userId,
@@ -1054,6 +1096,7 @@ export class BalanceService {
         new Decimal(truncateByCurrency(quantity, security.currency)),
         date,
         security.currency,
+        splits.of(security.id),
       );
     }
   }

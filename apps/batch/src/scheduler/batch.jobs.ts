@@ -21,6 +21,7 @@ import {
   TokenProvider,
   UsDailyPriceFetcher,
   UsDividendFetcher,
+  UsStockSplitFetcher,
 } from '@app/common';
 
 /** 모든 잡의 실행 시각 기준 */
@@ -33,6 +34,8 @@ export const US_DAILY_PRICE_LOOKBACK_DAYS = 7;
 export const DOMESTIC_DAILY_PRICE_LOOKBACK_DAYS = 4;
 /** 미국 배당은 시세와 같은 시작일부터 이만큼 뒤(배당락일 기준)까지 받는다 (공시된 지급 예정분 포함) */
 export const US_DIVIDEND_FUTURE_YEARS = 1;
+/** us-daily-prices-backfill이 받는 햇수 (Massive Basic 한도) */
+export const US_DAILY_PRICE_BACKFILL_YEARS = 2;
 /** API 요청 기록(RequestLog)은 이만큼(일) 남기고 그 전 행은 지운다 */
 export const REQUEST_LOG_RETENTION_DAYS = 90;
 
@@ -43,6 +46,7 @@ export const BATCH_JOB_NAMES = [
   'overseas-securities',
   'us-daily-prices',
   'us-dividends-backfill',
+  'us-daily-prices-backfill',
   'domestic-daily-prices',
   'expired-tokens',
   'request-log-cleanup',
@@ -55,8 +59,9 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - 17:00 국내 종목 목록 KOSPI·KOSDAQ (Toss) — 새로 상장된 종목 추가
  * - 08:00 해외 종목 목록 NYSE·NASDAQ·AMEX (Toss)
  * - 14:30 미국 주식 일별 시세 최근 7일 (Massive Daily Market Summary) — 미국 동부 자정이 지나야 전날 데이터가 공개됨.
- *   이어서 미국 현금배당 (Massive Dividends 전 종목, 배당락일 시세 시작일 ~ 1년 후)
+ *   이어서 미국 현금배당 (Massive Dividends 전 종목, 배당락일 시세 시작일 ~ 1년 후)과 분할 (Massive Splits 전 종목, 최근 2년 + 예정)
  * - us-dividends-backfill: 스케줄 없음. --run으로 미국 배당 2년 전 ~ 1년 후를 한 번 적재
+ * - us-daily-prices-backfill: 스케줄 없음. --run으로 미국 시세 최근 2년을 원주가로 다시 적재
  * - 13:30 국내 주식·ETF 일별 시세 오늘−4일 ~ 오늘 (data.go.kr) — 전 영업일 시세가 낮에 공개됨
  * - 00:00 refresh token이 만료된 로그인 세션(Token 행) 삭제 (updatedAt 기준)
  * - 04:00 90일 지난 API 요청 기록(RequestLog 행) 삭제
@@ -76,6 +81,7 @@ export class BatchJobs {
     private readonly tokenProvider: TokenProvider,
     private readonly batchHistoryWriter: BatchHistoryWriter,
     private readonly requestLogWriter: RequestLogWriter,
+    private readonly usStockSplitFetcher: UsStockSplitFetcher,
   ) {}
 
   @Cron('0 16 * * *', {
@@ -118,6 +124,7 @@ export class BatchJobs {
    * 14:30 KST는 미국 동부 00:30(서머타임 01:30)이라, 미국 동부 기준 어제(to)가 방금 끝난 거래일.
    * to부터 7일 전까지 평일마다 하루치 전 종목을 받는다.
    * 이어서 배당락일이 같은 from부터 to + 1년인 전 종목 현금배당을 받는다 (조회 API는 USD 배당을 원천에서 받지 않음).
+   * 마지막으로 전 종목 분할(최근 2년 + 예정)을 받는다. 분할이 실패해도 시세·배당은 저장돼 있고 잡은 FAILED로 남는다.
    */
   @Cron('30 14 * * *', {
     name: 'us-daily-prices',
@@ -127,13 +134,39 @@ export class BatchJobs {
   importUsDailyPrices(): Promise<boolean> {
     const to = addDays(todayIn(US_EASTERN_TIME_ZONE), -1);
     const from = addDays(to, -US_DAILY_PRICE_LOOKBACK_DAYS);
-    return this.run('us-daily-prices', async () => ({
-      prices: await this.usDailyPriceFetcher.importFromMassive({ from, to }),
-      dividends: await this.usDividendFetcher.importFromMassive({
-        from,
-        to: addYears(to, US_DIVIDEND_FUTURE_YEARS),
+    return this.run('us-daily-prices', async () => {
+      const saved = {
+        prices: await this.usDailyPriceFetcher.importFromMassive({ from, to }),
+        dividends: await this.usDividendFetcher.importFromMassive({
+          from,
+          to: addYears(to, US_DIVIDEND_FUTURE_YEARS),
+        }),
+      };
+      try {
+        const splits = await this.usStockSplitFetcher.importFromMassive();
+        return { ...saved, splits };
+      } catch (error) {
+        throw new Error(
+          `미국 분할 수집 실패: ${errorMessage(error)} (시세·배당은 저장됨: ${JSON.stringify(saved)})`,
+          { cause: error },
+        );
+      }
+    });
+  }
+
+  /**
+   * 미국 시세 최근 2년을 원주가로 다시 적재 (스케줄 없음, --run=us-daily-prices-backfill).
+   * 예전에는 분할 반영 가격으로 받아, 그동안 분할한 종목의 분할 전 시세가 매수 단가와 기준이 달랐다.
+   * 요금제가 주는 가장 오래된 날을 넘지 않도록 미국 동부 오늘 − 2년 다음 날부터 받는다
+   */
+  backfillUsDailyPrices(): Promise<boolean> {
+    const today = todayIn(US_EASTERN_TIME_ZONE);
+    return this.run('us-daily-prices-backfill', () =>
+      this.usDailyPriceFetcher.importFromMassive({
+        from: addDays(addYears(today, -US_DAILY_PRICE_BACKFILL_YEARS), 1),
+        to: addDays(today, -1),
       }),
-    }));
+    );
   }
 
   /** 미국 배당 일회 적재 (스케줄 없음, --run=us-dividends-backfill). 오늘 − 2년 ~ 오늘 + 1년 */
@@ -197,6 +230,8 @@ export class BatchJobs {
         return this.importUsDailyPrices();
       case 'us-dividends-backfill':
         return this.backfillUsDividends();
+      case 'us-daily-prices-backfill':
+        return this.backfillUsDailyPrices();
       case 'domestic-daily-prices':
         return this.importDomesticDailyPrices();
       case 'expired-tokens':

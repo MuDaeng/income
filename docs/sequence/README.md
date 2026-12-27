@@ -10,14 +10,14 @@
 
 | 파일 | 컨트롤러 | 엔드포인트 수 |
 |---|---|---|
-| [admin.md](./admin.md) | `AdminController` (`/admin`) | 7 |
+| [admin.md](./admin.md) | `AdminController` (`/admin`) | 10 |
 | [auth.md](./auth.md) | `AuthController` (`/auth`) | 5 |
 | [account.md](./account.md) | `AccountController` (`/accounts`) | 4 |
 | [balance.md](./balance.md) | `BalanceController` (`/balance`) | 15 |
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 34 |
+| 합계 | | 37 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
@@ -27,6 +27,9 @@
 - [GET /admin/tax-free-dividends](./admin.md#get-admintax-free-dividends)
 - [POST /admin/tax-free-dividends](./admin.md#post-admintax-free-dividends)
 - [DELETE /admin/tax-free-dividends](./admin.md#delete-admintax-free-dividends)
+- [GET /admin/stock-splits](./admin.md#get-adminstock-splits)
+- [POST /admin/stock-splits](./admin.md#post-adminstock-splits)
+- [DELETE /admin/stock-splits](./admin.md#delete-adminstock-splits)
 
 ### auth.md
 - [GET /auth/google](./auth.md#get-authgoogle)
@@ -106,7 +109,7 @@
 
 | 하위 흐름 | 자세한 다이어그램 | 부르는 엔드포인트 |
 |---|---|---|
-| `SecurityRefresher.refresh(security)` (종목별 배당·시세 온라인 갱신, KIS 호출) | [daily-security.md](./daily-security.md#get-daily-securities) | `GET /daily-securities`, `GET /dividends`, `POST /balance`, `GET /balance/dividends`, `GET /balance/dividend-metrics`, `GET /balance/returns`, `GET /balance/monthly` |
+| `SecurityRefresher.refresh(security)` (종목별 배당·분할·시세 온라인 갱신, KIS 호출) | [daily-security.md](./daily-security.md#get-daily-securities) | `GET /daily-securities`, `GET /dividends`, `POST /balance`, `GET /balance/dividends`, `GET /balance/dividend-metrics`, `GET /balance/returns`, `GET /balance/monthly` |
 | `KisClient.withToken` (KIS 토큰 재사용·만료 시 재발급) | [daily-security.md](./daily-security.md#하위-흐름-kisclientwithtoken) | `SecurityRefresher`를 거치는 모든 엔드포인트 |
 | `DividendHistoryCalculator.calculate` (배당금 내역 계산) | [balance.md](./balance.md#get-balancedividends) | `GET /balance/dividends`, `GET /balance/returns`, `GET /balance/monthly` (뒤의 둘은 이미 읽은 매수분을 넘겨 `findByUser`를 한 번만 실행) |
 | `AuthService.findOrCreateOauthUser` (Google 사용자 찾기·가입, `GoogleStrategy.validate`에서 호출) | [auth.md](./auth.md#하위-흐름-authservicefindorcreateoauthuser-googlestrategyvalidate에서-호출) | `GET /auth/google/callback` |

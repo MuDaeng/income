@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Decimal } from 'decimal.js';
 import { Between, In, LessThan, Like, Repository } from 'typeorm';
 import {
   BatchHistory,
@@ -16,6 +17,8 @@ import {
   SearchType,
   Security,
   SecuritySearch,
+  StockSplit,
+  StockSplitSource,
   TaxFreeDividend,
   upsertInChunks,
 } from '@app/common';
@@ -25,6 +28,11 @@ import type { ClientTokenItemDto } from './dto/client-token.dto.js';
 import type { PriceSearchItemDto } from './dto/price-search.dto.js';
 import type { RequestLogItemDto } from './dto/request-log.dto.js';
 import type { RequestLogRequest } from './dto/request-log.schema.js';
+import type { StockSplitItemDto } from './dto/stock-split.dto.js';
+import type {
+  RegisterStockSplitRequest,
+  StockSplitKeyRequest,
+} from './dto/stock-split.schema.js';
 import type { TaxFreeDividendItemDto } from './dto/tax-free-dividend.dto.js';
 import type {
   RegisterTaxFreeDividendRequest,
@@ -46,6 +54,8 @@ export class AdminService {
     private readonly taxFreeDividendRepository: Repository<TaxFreeDividend>,
     @InjectRepository(RequestLog)
     private readonly requestLogRepository: Repository<RequestLog>,
+    @InjectRepository(StockSplit)
+    private readonly stockSplitRepository: Repository<StockSplit>,
   ) {}
 
   /** 배치 실행 이력, 시작 시각 최신순 limit건. name·status를 주면 그 조건으로 거른다 */
@@ -182,7 +192,71 @@ export class AdminService {
     }
   }
 
-  /** 종목 id → 이름 Map (SecuritySearch·TaxFreeDividend는 Security와 관계가 없어 따로 읽는다). 없는 종목은 빠진다 */
+  /** 주식 분할·병합 목록 (자동 수집분 포함): 적용일 최신순, 같으면 종목 id순 */
+  async getStockSplits(): Promise<StockSplitItemDto[]> {
+    const splits = await this.stockSplitRepository.find({
+      order: { effectiveDate: 'DESC', id: 'ASC' },
+    });
+    if (splits.length === 0) {
+      return [];
+    }
+    const names = await this.securityNamesOf(splits.map((split) => split.id));
+    return splits.map((split) =>
+      toStockSplitItem(split, names.get(split.id) ?? null),
+    );
+  }
+
+  /**
+   * 분할·병합 직접 등록 (자동 수집에 없는 ETF 분할·무상증자·오래된 분할). KRW·USD 모두 가능하고 출처는 MANUAL이다.
+   * 같은 종목·적용일이 있으면 자동 수집분도 덮어쓰고, 그 뒤로 자동 수집이 바꾸지 않는다.
+   * 잘못 수집된 분할은 1:1로 등록하면 없는 것과 같다
+   */
+  async registerStockSplit(
+    input: RegisterStockSplitRequest,
+  ): Promise<StockSplitItemDto> {
+    const { securityId, effectiveDate, ratioFrom, ratioTo } = input;
+    const security = await this.securityRepository.findOne({
+      select: { id: true, name: true },
+      where: { id: securityId },
+    });
+    if (!security) {
+      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
+    }
+    await upsertInChunks(
+      this.stockSplitRepository,
+      [
+        {
+          id: securityId,
+          effectiveDate,
+          ratioFrom,
+          ratioTo,
+          source: StockSplitSource.MANUAL,
+        },
+      ],
+      ['id', 'effectiveDate'],
+    );
+    const saved = await this.stockSplitRepository.findOneOrFail({
+      where: { id: securityId, effectiveDate },
+    });
+    return toStockSplitItem(saved, security.name);
+  }
+
+  /** 직접 등록한 분할 하나 삭제. 없으면 404, 자동 수집분이면 400 (지워도 다음 수집 때 다시 생긴다) */
+  async deleteStockSplit(input: StockSplitKeyRequest): Promise<void> {
+    const key = { id: input.securityId, effectiveDate: input.effectiveDate };
+    const split = await this.stockSplitRepository.findOne({ where: key });
+    if (!split) {
+      throw new NotFoundException('주식 분할을 찾을 수 없습니다.');
+    }
+    if (split.source !== StockSplitSource.MANUAL) {
+      throw new BadRequestException(
+        '자동 수집한 분할은 삭제할 수 없습니다. 적용하지 않으려면 1:1 비율로 등록하세요.',
+      );
+    }
+    await this.stockSplitRepository.delete(key);
+  }
+
+  /** 종목 id → 이름 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·StockSplit은 이름만 필요해 따로 읽는다). 없는 종목은 빠진다 */
   private async securityNamesOf(ids: string[]): Promise<Map<string, string>> {
     const securities = await this.securityRepository.find({
       select: { id: true, name: true },
@@ -191,6 +265,20 @@ export class AdminService {
     return new Map(securities.map(({ id, name }) => [id, name]));
   }
 }
+
+const toStockSplitItem = (
+  split: StockSplit,
+  name: string | null,
+): StockSplitItemDto => ({
+  securityId: split.id,
+  name,
+  effectiveDate: split.effectiveDate,
+  ratioFrom: new Decimal(split.ratioFrom).toString(),
+  ratioTo: new Decimal(split.ratioTo).toString(),
+  source: split.source,
+  createdAt: split.createdAt,
+  updatedAt: split.updatedAt,
+});
 
 const toTaxFreeDividendItem = (
   range: TaxFreeDividend,

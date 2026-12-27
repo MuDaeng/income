@@ -18,6 +18,7 @@ import { DividendMetricsService } from '../../../src/balance/restapi/dividend-me
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
+import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 
 const KRW = { id: 'KR7476800008', symbol: '476800', name: '리츠', currency: Currency.KRW };
 const USD = { id: 'US0378331005', symbol: 'AAPL', name: '애플', currency: Currency.USD };
@@ -46,6 +47,8 @@ const PRICES: Record<string, string> = {
 };
 
 describe('DividendMetricsService.getDividendMetrics', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findBy: vi.fn() };
   const dividendRepository = { find: vi.fn(), existsBy: vi.fn() };
@@ -61,6 +64,7 @@ describe('DividendMetricsService.getDividendMetrics', () => {
     vi.setSystemTime(new Date('2026-11-20T03:00:00Z'));
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         DividendMetricsService,
         PurchaseReader,
@@ -348,6 +352,41 @@ describe('DividendMetricsService.getDividendMetrics', () => {
         previousPaymentCount: 1,
         growthRate: '10.00',
         growthBasis: 'TOTAL',
+      });
+    });
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('분할 전 주당 배당을 현재 주식 수 기준으로 바꿔 예상 연배당·YOC·성장률이 분할로 바뀌지 않는다', async () => {
+      splits[KRW.id] = [splitOf('2026-06-01')];
+      securityRepository.findBy.mockResolvedValue([KRW]);
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW.id, '2025-01-02', '100.000000', '50000.000000'),
+      ]);
+      dividendRepository.find.mockResolvedValue([
+        dividend(KRW.id, '2025-08-01', '1005.000000'),
+        dividend(KRW.id, '2026-02-01', '1005.000000'),
+        dividend(KRW.id, '2026-08-01', '110.000000'),
+      ]);
+
+      const result = await service.getDividendMetrics({ id: 1, rules: [] }, {});
+
+      expect(result.items[0]).toMatchObject({
+        quantity: '1000',
+        trailingPerShare: '210.500000',
+        previousPerShare: '100.500000',
+        annualDividend: '210500',
+        krwPurchaseAmount: '5000000',
+        krwEvaluationAmount: '4000000',
+        yieldOnCost: '4.21',
+        currentYield: '5.26',
+        growthRate: '109.45',
       });
     });
   });

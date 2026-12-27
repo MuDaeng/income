@@ -9,12 +9,12 @@
 
 ## GET /daily-securities
 
-ISIN(`securityId`, 완전일치)으로 종목의 일별 시가·종가·고가·저가를 날짜 오름차순으로 돌려준다. 읽기 전에 그 종목의 배당·시세를 KIS에서 갱신한다(종목별 하루 한 번, 실패해도 저장분으로 응답).
+ISIN(`securityId`, 완전일치)으로 종목의 일별 시가·종가·고가·저가를 날짜 오름차순으로 돌려준다. 읽기 전에 그 종목의 배당·분할·시세를 KIS에서 갱신한다(종목별 하루 한 번, 실패해도 저장분으로 응답).
 
 - 인증: 없음
 - 요청 제한: `PRICE_THROTTLE` (IP당 분당 30회)
 - 입력: query `dailyPriceSchema` (`securityId`, `from?`, `to?`, `from ≤ to`)
-- 응답: 200 `DailyPriceResponse` (`security`, `from`: 입력 또는 null, `to`: 입력 또는 오늘, `prices[]`)
+- 응답: 200 `DailyPriceResponse` (`security`, `from`: 입력 또는 null, `to`: 입력 또는 오늘, `prices[]`(원주가), `splits[]`(오늘까지 적용된 분할))
 - 예외: 종목 없음 404
 
 ```mermaid
@@ -50,7 +50,7 @@ sequenceDiagram
         RF->>RF: refreshNow(security)를 inFlight에 등록 (끝나면 삭제)
         RF->>SSR: findBy({ id: security.id })
         SSR->>DB: SELECT security_search WHERE id = ?
-        SSR-->>RF: SecuritySearch[] (INCOME, PRICE)
+        SSR-->>RF: SecuritySearch[] (INCOME, SPLIT, PRICE)
         opt KRW이고 INCOME.lastSearchDate ≠ 오늘(todayInSeoul)
             RF->>RF: rangeOf(income, 2000-01-01, lastSearchDate − 1년) → { from, fromDate }
             RF->>DF: fetchAndSave(security, from, 오늘 + 1년)
@@ -76,6 +76,9 @@ sequenceDiagram
             else 예외 (KIS 502 등)
                 RF->>RF: logger.error만 남김 (조회 기록 없음, 다음 조회 때 재시도)
             end
+        end
+        opt KRW이고 SPLIT.lastSearchDate ≠ 오늘
+            Note over RF,DB: INCOME과 같은 기간 규칙·성공 기록으로 StockSplitFetcher.fetchAndSave<br/>(KisClient.getFaceValueChanges, tr_id HHKDB669105C0 → StockSplitWriter.saveCollected, stock_split upsert)
         end
         RF->>RF: priceDate = KRW면 krwPriceDate() (15시30분 전이면 어제), USD면 usdPriceDate() (미 동부 16시30분 전이면 그쪽 어제)
         opt PRICE.lastSearchDate ≠ priceDate

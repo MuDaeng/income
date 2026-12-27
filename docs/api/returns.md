@@ -1,5 +1,7 @@
 # Period returns and monthly balance
 
+Quantities are converted to shares as of the date of the close they are multiplied by, separately for the start and the end value; the cost never changes with a split (see `stock-splits.md`).
+
 Shared helpers: `balance/holding.ts` `isHeldOn(purchase, date)` (`purchaseDate <= date` and unsold or `saleDate > date`), `balance/return-rate.ts` (`returnRate`, `percentOf`, `realReturn`, `dividendFundedShares`; `returnRate` is shared with `BalanceService`), `balance/money.ts` `sumDecimals`, `security/price-date.ts` `priceLookupDate`.
 
 ## `GET /balance/returns?from&to&accountId`

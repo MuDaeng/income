@@ -29,11 +29,11 @@ export class DividendItemDto {
   @ApiProperty({ description: '배당 지급일 YYYY-MM-DD' })
   paymentDate: string;
 
-  @ApiProperty({ description: '주당 배당금 (종목 통화)' })
+  @ApiProperty({ description: '주당 배당금 (종목 통화, 배당락일 주식 수 기준)' })
   perShareAmount: string;
 
   @ApiProperty({
-    description: '배당을 받을 권리가 있는 수량 (배당락일 전날 보유 수량, 배당락일이 없으면 기준일 보유 수량)',
+    description: '배당을 받을 권리가 있는 수량 (배당락일 전날 보유 수량, 배당락일이 없으면 기준일 보유 수량). 분할은 배당락일(없으면 기준일) 주식 수 기준으로 반영',
   })
   quantity: string;
 

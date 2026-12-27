@@ -33,6 +33,18 @@ export class DailyPriceDto {
   lowestPrice: string;
 }
 
+/** 주식 분할·병합 한 건. 옛 ratioFrom주가 새 ratioTo주가 된다 */
+export class StockSplitDto {
+  @ApiProperty({ description: '적용일 YYYY-MM-DD (이 날부터 분할 후 가격·주식 수, 미국은 미국 날짜)' })
+  effectiveDate: string;
+
+  @ApiProperty({ description: "분할 전 주식 수 (decimal 문자열, 예: '1')" })
+  ratioFrom: string;
+
+  @ApiProperty({ description: "분할 후 주식 수 (decimal 문자열, 예: '10')" })
+  ratioTo: string;
+}
+
 export class DailyPriceResponse {
   @ApiProperty({ type: DailyPriceSecurityDto })
   security: DailyPriceSecurityDto;
@@ -43,6 +55,13 @@ export class DailyPriceResponse {
   @ApiProperty({ description: '조회 종료일 (입력값, 생략하면 오늘(Asia/Seoul))' })
   to: string;
 
-  @ApiProperty({ type: [DailyPriceDto], description: '일별 시세 (날짜 오름차순)' })
+  @ApiProperty({ type: [DailyPriceDto], description: '일별 시세 (날짜 오름차순). 분할을 반영하지 않은 그날의 실제 가격' })
   prices: DailyPriceDto[];
+
+  @ApiProperty({
+    type: [StockSplitDto],
+    description:
+      '오늘까지 적용된 분할 전부 (적용일 오름차순, from·to와 무관, 없으면 빈 배열). 날짜 D의 가격을 현재 기준으로 바꾸려면 effectiveDate > D인 분할마다 × ratioFrom ÷ ratioTo',
+  })
+  splits: StockSplitDto[];
 }

@@ -14,6 +14,7 @@ import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { MonthlyBalanceService } from '../../../src/balance/restapi/monthly-balance.service.js';
+import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 
 const KRW = { id: 'KR7476800008', name: '리츠', currency: Currency.KRW };
 const SOLD = { id: 'KR7005930003', name: '삼성전자', currency: Currency.KRW };
@@ -72,6 +73,8 @@ const dividend = (securityId: string, paymentDate: string, krwAmount: string | n
 });
 
 describe('MonthlyBalanceService.getMonthlyBalance', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findBy: vi.fn() };
   const dailySecurityRepository = { find: vi.fn() };
@@ -84,6 +87,7 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
     vi.useFakeTimers({ now: new Date('2026-11-14T03:00:00Z'), toFake: ['Date'] });
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         MonthlyBalanceService,
         PurchaseReader,
@@ -280,5 +284,38 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
         },
       },
     ]);
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('분할 월의 앞뒤로 수량만 바뀌고 원금·평가금액은 그대로다', async () => {
+      splits[KRW.id] = [splitOf('2026-10-20')];
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW.id, '2025-12-01', '10.000000', '1000.000000'),
+      ]);
+      securityRepository.findBy.mockResolvedValue([KRW]);
+      dailySecurityRepository.find.mockResolvedValue([
+        price(KRW.id, '2026-09-30', '1100.000000'),
+        price(KRW.id, '2026-10-30', '110.000000'),
+      ]);
+      dividendHistoryCalculator.calculate.mockResolvedValue({ months: [] });
+
+      const { months } = await service.getMonthlyBalance(
+        { id: 1, rules: [] },
+        { from: '2026-09', to: '2026-10' },
+      );
+
+      expect(
+        months.map(({ items: [item] }) => [item.quantity, item.purchaseAmount, item.evaluationAmount]),
+      ).toEqual([
+        ['10', '10000', '11000'],
+        ['100', '10000', '11000'],
+      ]);
+    });
   });
 });

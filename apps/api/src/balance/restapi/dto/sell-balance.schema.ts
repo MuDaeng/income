@@ -12,7 +12,7 @@ export const sellBalanceSchema = z
     purchaseDate: z.iso.date(),
     /** 매도할 매수분의 sequence (같은 매수일 안의 순번) */
     sequence: z.number().int().positive(),
-    /** 매도 수량 */
+    /** 매도 수량 (매도일의 주식 수 기준, 매수 뒤 분할이 있었으면 분할 후 수량) */
     amount: positiveDecimalString,
     /** 매도일 'YYYY-MM-DD' */
     saleDate: z.iso.date(),

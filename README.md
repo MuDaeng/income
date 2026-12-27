@@ -17,8 +17,9 @@
 - **배당 지표**: 보유 종목별 최근 12개월 주당 배당, 예상 연배당, YOC(매입가 대비 배당률), 현재 배당률, 배당 성장률 (상장 1년 남짓한 국내 종목은 회당 평균으로 비교)
 - **기간 수익률**: 기간 말 평가수익 + 기간 배당금, 원금 대비 수익금·수익률 (매수 시점 환율 기준이라 환차익 포함)
 - **월별 잔고**: 월말별 원금·평가금액·누적 배당금
-- **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정 (`admin` 권한 사용자만)
-- **데이터 자동 수집**: 매일 종목 목록·국내/미국 시세·환율·미국 배당을 가져오는 배치, 조회 시 국내 배당을 하루 한 번 갱신하고 국내·미국 시세 하루치를 KIS로 보충(미국은 배치 전 오전 공백을 채움)(전량 매도 후 1년이 지난 종목은 갱신하지 않음) (API에는 수집용 엔드포인트가 없음)
+- **주식 분할·병합 반영**: 분할만으로 평가금액·원금·수익률·배당이 바뀌지 않게 수량을 시세 날짜 기준으로 환산 (미국은 Massive, 국내 액면분할은 KIS에서 자동 수집, ETF 분할·무상증자는 관리자가 등록)
+- **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정, 주식 분할·병합 등록 (`admin` 권한 사용자만)
+- **데이터 자동 수집**: 매일 종목 목록·국내/미국 시세·환율·미국 배당·미국 주식 분할을 가져오는 배치, 조회 시 국내 배당·액면분할을 하루 한 번 갱신하고 국내·미국 시세 하루치를 KIS로 보충(미국은 배치 전 오전 공백을 채움)(전량 매도 후 1년이 지난 종목은 갱신하지 않음) (API에는 수집용 엔드포인트가 없음)
 - **보안**: Google 로그인 CSRF 방지(state 쿠키), IP별 요청 수 제한(기본 분당 100회, 인증·공개 조회 API는 더 낮게)
 
 ## 기술 스택
@@ -36,9 +37,9 @@
 | 제공처 | 용도 |
 |---|---|
 | Toss Open API | 국내·미국 상장 종목 목록 |
-| Massive | USD/KRW 환율, 미국 일별 시세, 미국 배당 (최근 2년치) |
+| Massive | USD/KRW 환율, 미국 일별 시세, 미국 배당, 미국 주식 분할 (최근 2년치) |
 | 공공데이터포털 (금융위원회) | 국내 주식·ETF 일별 시세 |
-| 한국투자증권 Open API | 국내 배당 일정, 국내·미국 일별 시세 하루치 보충 |
+| 한국투자증권 Open API | 국내 배당 일정, 국내 액면분할·병합 일정, 국내·미국 일별 시세 하루치 보충 |
 
 ## 구조
 
@@ -60,11 +61,11 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | 00:00 | `expired-tokens` | 만료된 로그인 세션(리프레시 토큰) 삭제 |
 | 08:00 | `overseas-securities` | 미국 상장 종목 목록 |
 | 13:30 | `domestic-daily-prices` | 국내 주식·ETF 일별 시세 (오늘~4일 전, data.go.kr) |
-| 14:30 | `us-daily-prices` | 미국 일별 시세 (최근 7일) + 미국 배당 (배당락일 7일 전 ~ 1년 후) |
+| 14:30 | `us-daily-prices` | 미국 일별 시세 (최근 7일) + 미국 배당 (배당락일 7일 전 ~ 1년 후) + 미국 주식 분할 (최근 2년 + 예정) |
 | 16:00 | `exchange-rates` | USD/KRW 환율 (최근 7일) |
 | 17:00 | `domestic-securities` | 국내 상장 종목 목록 |
 
-`us-dividends-backfill`은 스케줄 없이 `--run=us-dividends-backfill`로 미국 배당 2년 전 ~ 1년 후를 한 번 적재합니다.
+`us-dividends-backfill`은 스케줄 없이 `--run=us-dividends-backfill`로 미국 배당 2년 전 ~ 1년 후를 한 번 적재합니다. `us-daily-prices-backfill`은 `--run=us-daily-prices-backfill`로 미국 시세 최근 2년을 분할을 반영하지 않은 실제 가격으로 다시 적재합니다(분할 반영 기능 배포 후 한 번).
 
 실패한 작업은 로그만 남기고 프로세스는 계속 돕니다. 실행마다 결과가 `batch_history` 테이블에 남습니다.
 
@@ -82,8 +83,8 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | DELETE | `/accounts/:id` | 계좌 삭제 (매수 내역이 남아 있으면 거절 — 먼저 다른 계좌로 옮기거나 삭제) |
 | PATCH | `/accounts/:id/type` | 계좌 타입 변경 (일반·ISA·IRP·연금저축) |
 | GET | `/securities` | 종목 검색 |
-| GET | `/daily-securities` | 종목 일별 시세 (from·to 생략 가능, 응답 to는 생략하면 오늘) |
-| GET | `/dividends` | 종목 월별 1주당 현금배당금 |
+| GET | `/daily-securities` | 종목 일별 시세 (from·to 생략 가능, 응답 to는 생략하면 오늘, 가격은 분할 미반영 + 환산용 `splits`) |
+| GET | `/dividends` | 종목 월별 1주당 현금배당금 (`adjustedAmount`는 현재 주식 수 기준) |
 | POST | `/balance` | 매수 등록 (증권사 `securityCompany` 필수, `accountId` 선택 — 없으면 그 증권사 첫 계좌, 그것도 없으면 일반 계좌 생성) |
 | POST | `/balance/sale` | 매도 등록 |
 | POST | `/balance/sale/bulk` | 계좌별 일괄매도 (매수일 최근 순) |
@@ -91,7 +92,7 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | POST | `/balance/kis` | 한국투자증권 주문체결내역(trgetter `GET /tr/kis`의 계좌 하나)으로 한국투자증권 계좌 잔고 일괄 재등록 (`accountId` 선택, 계좌마다 호출, USD 구매 환율은 주문일 환율) |
 | POST | `/balance/kiwoom` | 키움증권 매매 거래내역(trgetter `GET /tr/kiwoom`)으로 키움증권 계좌 잔고 일괄 재등록 (`accountId` 선택, 계좌마다 호출, ISIN으로 종목 매칭, 국내는 체결일 기준, USD 구매 환율은 거래일 환율) |
 | GET | `/balance` | 통합잔고 (`accountId`를 주면 그 계좌만) |
-| GET | `/balance/purchases` | 종목 매수 내역 (`accountId`를 주면 그 계좌만) |
+| GET | `/balance/purchases` | 종목 매수 내역 (`adjustedAmount`·`adjustedPrice`는 분할 반영, `accountId`를 주면 그 계좌만) |
 | PATCH | `/balance/purchases` | 매수분 구매 환율 수정 |
 | PATCH | `/balance/purchases/account` | 매수분을 내 다른 계좌로 이동 (타사 이전 등) |
 | DELETE | `/balance/purchases` | 매수 내역 삭제 |
@@ -105,6 +106,9 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | GET | `/admin/tax-free-dividends` | 감액배당(비과세) 지정 목록 (관리자) |
 | POST | `/admin/tax-free-dividends` | 감액배당(비과세) 기간 등록 (관리자, `{ securityId, from, to?, memo? }`, KRW 종목만, 배당 기준일 기준) |
 | DELETE | `/admin/tax-free-dividends` | 감액배당(비과세) 기간 삭제 (관리자, `?securityId&from`) |
+| GET | `/admin/stock-splits` | 주식 분할·병합 목록, 자동 수집분 포함 (관리자) |
+| POST | `/admin/stock-splits` | 주식 분할·병합 등록 (관리자, `{ securityId, effectiveDate, ratioFrom, ratioTo }`, 옛 `ratioFrom`주 → 새 `ratioTo`주) |
+| DELETE | `/admin/stock-splits` | 직접 등록한 분할·병합 삭제 (관리자, `?securityId&effectiveDate`, 자동 수집분은 400) |
 
 관리자 권한은 DB에서만 부여합니다: `INSERT INTO user_rule (id, rule) VALUES (<userId>, 'admin');` (다음 토큰 발급부터 적용)
 
@@ -124,7 +128,7 @@ npm run start:batch:dev
 # 배치 작업 하나만 바로 실행하고 종료 (빌드 후)
 npm run build:batch
 node dist/apps/batch/main --run=exchange-rates
-# --run=exchange-rates | domestic-securities | overseas-securities | us-daily-prices | domestic-daily-prices | expired-tokens
+# --run=exchange-rates | domestic-securities | overseas-securities | us-daily-prices | us-dividends-backfill | us-daily-prices-backfill | domestic-daily-prices | expired-tokens
 ```
 
 MySQL과 루트의 `.env`가 필요합니다. 주요 항목:

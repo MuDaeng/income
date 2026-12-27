@@ -48,6 +48,25 @@ export interface MassiveDividend {
   distribution_type?: string;
 }
 
+/** Splits(/stocks/v1/splits)의 분할 한 건. 옛 split_from주 → 새 split_to주 (3:1 분할은 1 → 3) */
+export interface MassiveSplit {
+  id: string;
+  ticker: string;
+  /** 새 주식 수로 거래를 시작하는 날 'YYYY-MM-DD' (미국 날짜) */
+  execution_date: string;
+  split_from: number;
+  split_to: number;
+  /** forward_split, reverse_split, stock_dividend */
+  adjustment_type?: string;
+  historical_adjustment_factor?: number;
+}
+
+export interface MassiveSplitsResponse {
+  status: string;
+  results?: MassiveSplit[];
+  next_url?: string;
+}
+
 export interface MassiveDividendsResponse {
   status: string;
   results?: MassiveDividend[];

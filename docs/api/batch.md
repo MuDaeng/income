@@ -7,7 +7,7 @@ Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`
 ## Commands
 
 - `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
-- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
 - On startup the app logs each job's next run.
 
 ## Schedule
@@ -19,7 +19,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 | 16:00 | `exchange-rates` | USD/KRW rates: `ExchangeRateFetcher.importFromMassive` for the last 7 days, so missed days self-heal. |
 | 17:00 | `domestic-securities` | Domestic listings: `SecurityFetcher.importFromToss(DOMESTIC_MARKETS)` = KOSPI·KOSDAQ. |
 | 08:00 | `overseas-securities` | Overseas listings: `SecurityFetcher.importFromToss(OVERSEAS_MARKETS)` = NYSE·NASDAQ·AMEX. |
-| 14:30 | `us-daily-prices` | US daily prices + US dividends (below). |
+| 14:30 | `us-daily-prices` | US daily prices + US dividends + US stock splits (below). |
 | 13:30 | `domestic-daily-prices` | Domestic stock + ETF daily prices (below). |
 | 00:00 | `expired-tokens` | Expired login sessions (below). |
 | 04:00 | `request-log-cleanup` | API request logs older than 90 days (below). |
@@ -28,7 +28,8 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 - `UsDailyPriceFetcher.importFromMassive` for the 7 days up to yesterday in America/New_York, i.e. the trading day that just closed.
 - Then `UsDividendFetcher.importFromMassive` (`libs/common/src/security/us-dividend.fetcher.ts`) for ex-dividend dates from the same `from` to `to` + 1 year (`US_DIVIDEND_FUTURE_YEARS`), so announced future dividends show up as `scheduled`.
-- The job result is `{ prices, dividends }`.
+- Then `UsStockSplitFetcher.importFromMassive` for every US split from today − 2 years on, announced ones included (one or two Massive calls), so missed days self-heal. When only this step fails, prices and dividends stay saved and the job is `FAILED` with their results in the message.
+- The job result is `{ prices, dividends, splits }`.
 - 14:30 KST is 00:30 ET (01:30 in US summer time). One Massive call per weekday, about 30 s.
 - Massive Basic only serves a day's data after midnight US Eastern (13:00/14:00 KST), so the job must not be scheduled earlier. Earlier requests get 403 "before end of day", which `MassiveClient` throws as `MassiveDataNotReadyException`; the import then stops at that date and returns what it saved instead of failing.
 
@@ -51,6 +52,12 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 ### `us-dividends-backfill` (no schedule)
 
 `--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing.
+
+### `us-daily-prices-backfill` (no schedule)
+
+`--run=us-daily-prices-backfill` reloads US daily prices from 2 years ago (US Eastern today − 2 years + 1 day) to yesterday, about 520 Massive calls (one per weekday; longer when 429 retries kick in).
+
+Run it once after deploying stock splits. Before that change Massive bars were stored split-adjusted (`adjusted=true`), so for securities that split in the last 2 years the stored closes **before** the split date are on the wrong basis and past valuations (`/balance/returns` start value, `/balance/monthly`) are off until the reload. Other securities are the same either way.
 
 ## Failures
 
@@ -75,9 +82,9 @@ Admins can also read it through `GET /admin/batch-histories` (see `admin.md`).
 
 ## Import fetchers are batch only
 
-`libs/common` holds the bulk import fetchers in `security/`: `SecurityFetcher`, `ExchangeRateFetcher`, `UsDailyPriceFetcher`, `UsDividendFetcher` and `DomesticDailyPriceFetcher`, all provided by one `SecurityImportModule` (`security/security-import.module.ts`).
+`libs/common` holds the bulk import fetchers in `security/`: `SecurityFetcher`, `ExchangeRateFetcher`, `UsDailyPriceFetcher`, `UsDividendFetcher`, `UsStockSplitFetcher` and `DomesticDailyPriceFetcher`, all provided by one `SecurityImportModule` (`security/security-import.module.ts`).
 
 - The api app has no public import (bulk data collection) endpoints. They were removed because any Google account could trigger unbounded external API calls. To backfill, run a batch job with `--run=`.
 - In api, `KRW` dividends and the one-day price top-up (`KRW` and `USD`, from KIS) arrive only through `SecurityRefresher` (see `securities.md`).
-- `USD` dividends come only from the batch, so the api never calls Massive.
-- `KRW` dividends are not batched; they are fetched online by the query APIs.
+- `USD` dividends and splits come only from the batch, so the api never calls Massive.
+- `KRW` dividends and splits are not batched; they are fetched online by the query APIs.

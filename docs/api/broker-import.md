@@ -24,7 +24,7 @@ Each import rebuilds one account from the broker's trade list in one `@Transacti
 - The type lists are `BUY_TYPES` / `SELL_TYPES` at the top of `balance.service.ts`.
 - Security = `isinCode` (`Security.id`).
 - Buys: `amount = quantity`, `price = filledPrice` (`truncateByCurrency`), no daily-price/range check. Exchange rate = the item's `exchangeRate`, else the USD rate on or before the date (KRW → null).
-- Transfers in (event/fractional-share grants, stock dividends, moves from other brokers) have no `filledPrice`, so the price is the latest stored close on or before the trade date (`DailyPriceReader.findLatestOnOrBefore`, one query per transfer). For shares moved from another broker this is not the real cost. No close → skipped (`입고일 시세 없음`).
+- Transfers in (event/fractional-share grants, stock dividends, moves from other brokers) have no `filledPrice`, so the price is the latest stored close on or before the trade date (`DailyPriceReader.findLatestOnOrBefore`, one query per transfer). For shares moved from another broker this is not the real cost. Shares received from a stock split also come as a transfer in, so they are counted twice with the split conversion (see `stock-splits.md`, Limits). No close → skipped (`입고일 시세 없음`).
 - Skipped and listed in `skipped` with a reason: cancellations, unknown/null ISINs (e.g. option expiries, which have no ISIN), items without quantity, a `BUY` without `filledPrice`. Other types (`DEPOSIT`, `DIVIDEND` …) are ignored.
 - The response also has `accountId`.
 

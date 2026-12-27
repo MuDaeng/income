@@ -16,6 +16,7 @@ First refreshes each security the user has held (`SecurityRefresher.refresh`), e
 - Quantity = sum of the user's `PurchaseDateBalance` rows (sold ones included) entitled to the dividend (`isEntitled`):
   - With an `exDividendDate`: `purchaseDate < exDividendDate` and (`saleDate` null or `>= exDividendDate`), i.e. bought by the day before the ex-date and sold on or after it.
   - Rows without one (saved before the column) fall back to `purchaseDate <= noticeDate` and (`saleDate` null or `> noticeDate`).
+- Splits: the quantity is converted to shares as of the ex-dividend date (record date when missing), the basis of the per-share amount (see `stock-splits.md`).
 - Rows with quantity 0 are dropped. Each item carries `noticeDate` and `exDividendDate` (nullable).
 - Amount = per-share × quantity, `truncateByCurrency`.
 - USD minimum payment: brokers pay per account and never less than a cent. So the entitled quantity of each account whose own pre-tax amount (per-share × that account's quantity, truncated) is below `MIN_USD_DIVIDEND` (0.01 dollar) is removed first (`paidPurchases`).
@@ -60,6 +61,8 @@ JWT. `DividendMetricsService`, `balance/restapi/dividend-metrics.*`. Returns pre
 It refreshes each held security first (`SecurityRefresher`, sequential) and reads the last 24 months of `MONEY` dividends in one query.
 
 ### Per security (ISIN order, with `symbol`)
+
+Quantity and past per-share dividends are converted to shares as of the close's date (today without a price), so a split changes neither the growth rate nor the yields (see `stock-splits.md`).
 
 - `trailingPerShare`/`paymentCount` = cash dividends per share paid in (today − 1 year, today].
 - `previousPerShare` = the 12 months before that, with `previousPaymentCount`.

@@ -1,19 +1,15 @@
 import { Decimal } from 'decimal.js';
-import {
-  type Account,
-  type Currency,
-  type PurchaseDateBalance,
-  truncateByCurrency,
-} from '@app/common';
+import type { Account, Currency, PurchaseDateBalance } from '@app/common';
+import { formatShares } from '../security/stock-split.js';
 import type { AccountAmountDto } from './restapi/dto/account-amount.dto.js';
 
 /**
- * 매수분들의 계좌별 수량 합. 넘긴 행을 그대로 더하므로 미매도 행만 넘긴다.
- * 수량이 0보다 큰 계좌만, 계좌 id 순으로, 종목 통화 기준으로 버림한다.
+ * 매수분들의 계좌별 수량 합. 넘긴 행을 그대로 더하므로 미매도 행을 현재 기준 수량(quantityOn)으로 바꿔 넘긴다.
+ * 수량이 0보다 큰 계좌만, 계좌 id 순으로, 종목 통화 자릿수로 돌려준다(formatShares).
  * accounts에 없는 계좌(있을 수 없지만)는 건너뛴다.
  */
 export function accountAmountsOf(
-  rows: Pick<PurchaseDateBalance, 'accountId' | 'amount'>[],
+  rows: (Pick<PurchaseDateBalance, 'accountId'> & { amount: Decimal.Value })[],
   accounts: ReadonlyMap<number, Account>,
   currency: Currency,
 ): AccountAmountDto[] {
@@ -33,7 +29,7 @@ export function accountAmountsOf(
         accountId: id,
         securityCompany,
         accountType,
-        amount: truncateByCurrency(sum, currency),
+        amount: formatShares(sum, currency),
       };
     });
 }

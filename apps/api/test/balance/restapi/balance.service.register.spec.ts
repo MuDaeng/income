@@ -13,6 +13,7 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
+import { stockSplitProvider } from '../../security/stock-split-providers.js';
 import { accountProviders } from '../account-providers.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
@@ -69,6 +70,7 @@ describe('BalanceService.registerBalance 배당 갱신', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(),
         SecurityReader,
         BalanceService,
         DailyPriceReader,

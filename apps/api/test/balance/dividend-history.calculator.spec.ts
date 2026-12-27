@@ -13,6 +13,7 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
+import { splitOf, stockSplitProvider } from '../security/stock-split-providers.js';
 import {
   DividendHistoryCalculator,
   needsRefresh,
@@ -37,6 +38,8 @@ const purchase = (
 ) => ({ securityId, purchaseDate, amount, saleDate, accountId, price: '1.000000', sequence: 1 });
 
 describe('DividendHistoryCalculator.calculate', () => {
+  /** 종목 id별 분할. 분할 테스트에서만 채운다 */
+  const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findBy: vi.fn() };
   const dividendRepository = { find: vi.fn() };
@@ -49,6 +52,7 @@ describe('DividendHistoryCalculator.calculate', () => {
     vi.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       providers: [
+        stockSplitProvider(splits),
         SecurityReader,
         DividendHistoryCalculator,
         PurchaseReader,
@@ -600,6 +604,40 @@ describe('DividendHistoryCalculator.calculate', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('분할', () => {
+    afterEach(() => {
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('배당락일 주식 수 기준 수량으로 계산한다 (배당락일이 분할일이면 분할 후)', async () => {
+      splits[KRW_SECURITY.id] = [splitOf('2026-06-01')];
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        purchase(KRW_SECURITY.id, '2026-01-02', '10.000000'),
+        // 분할 뒤에 팔아 매도일 기준으로 다시 저장된 행도 분할 전 배당에서는 5주
+        { ...purchase(KRW_SECURITY.id, '2026-01-02', '50.000000', '2026-06-10'), basisDate: '2026-06-10' },
+      ]);
+      const row = { id: KRW_SECURITY.id, type: DividendType.MONEY };
+      dividendRepository.find.mockResolvedValue([
+        { ...row, noticeDate: '2026-04-01', exDividendDate: '2026-03-31', paymentDate: '2026-04-20', amount: '1000.000000' },
+        { ...row, noticeDate: '2026-06-02', exDividendDate: '2026-06-01', paymentDate: '2026-06-20', amount: '100.000000' },
+        // 배당락일이 없는 예전 행은 기준일로
+        { ...row, noticeDate: '2026-05-31', exDividendDate: null, paymentDate: '2026-07-20', amount: '1000.000000' },
+      ]);
+
+      const result = await service.calculate({ id: 1, rules: [] }, { to: '2026-12-31' });
+
+      expect(
+        result.months.flatMap((month) => month.items).map((item) => [item.paymentDate, item.quantity, item.amount]),
+      ).toEqual([
+        ['2026-04-20', '15', '15000'],
+        ['2026-06-20', '150', '15000'],
+        ['2026-07-20', '15', '15000'],
+      ]);
+    });
   });
 });
 

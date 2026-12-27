@@ -238,6 +238,7 @@ describe('BalanceService.bulkRegisterToss', () => {
       new Decimal('0.123456'),
       '2026-10-16',
       Currency.USD,
+      [],
     );
   });
 

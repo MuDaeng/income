@@ -10,6 +10,8 @@ import {
   SearchType,
   type Security,
   type SecuritySearch,
+  type StockSplit,
+  StockSplitSource,
   type TaxFreeDividend,
 } from '@app/common';
 import { AdminService } from '../../../src/admin/restapi/admin.service.js';
@@ -23,6 +25,7 @@ describe('AdminService.getBatchHistories', () => {
     {} as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
   );
 
   beforeEach(() => {
@@ -65,6 +68,7 @@ describe('AdminService.getPriceSearches', () => {
     {} as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
   );
   const createdAt = new Date('2026-11-01T00:00:00Z');
   const updatedAt = new Date('2026-11-17T07:00:00Z');
@@ -121,6 +125,7 @@ describe('AdminService.getClientTokens', () => {
     { find } as unknown as Repository<ClientToken>,
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
   );
 
   beforeEach(() => {
@@ -165,6 +170,7 @@ describe('AdminService 비과세 배당 지정', () => {
     {} as Repository<ClientToken>,
     taxFreeDividendRepository as unknown as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
   );
   const createdAt = new Date('2026-11-30T10:00:00+09:00');
   const updatedAt = new Date('2026-11-30T11:00:00+09:00');
@@ -244,5 +250,90 @@ describe('AdminService 비과세 배당 지정', () => {
     await expect(
       service.deleteTaxFreeDividend({ securityId: 'KR7316140003', from: '2027-01-01' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService 주식 분할', () => {
+  const securityRepository = { find: vi.fn(), findOne: vi.fn() };
+  const stockSplitRepository = {
+    find: vi.fn(),
+    findOne: vi.fn(),
+    findOneOrFail: vi.fn(),
+    upsert: vi.fn(),
+    delete: vi.fn(),
+  };
+  const service = new AdminService(
+    {} as Repository<BatchHistory>,
+    {} as Repository<SecuritySearch>,
+    securityRepository as unknown as Repository<Security>,
+    {} as Repository<ClientToken>,
+    {} as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
+    stockSplitRepository as unknown as Repository<StockSplit>,
+  );
+  const createdAt = new Date('2026-12-28T10:00:00+09:00');
+  const updatedAt = createdAt;
+  const key = { securityId: 'US67066G1040', effectiveDate: '2024-06-10' };
+  const row = {
+    id: key.securityId, effectiveDate: key.effectiveDate, ratioFrom: '1.000000', ratioTo: '10.000000', createdAt, updatedAt,
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('자동 수집분도 함께 적용일 최신순으로 종목명을 붙여 돌려주고, 없으면 종목을 조회하지 않는다', async () => {
+    stockSplitRepository.find.mockResolvedValueOnce([
+      { ...row, source: StockSplitSource.MASSIVE },
+      { ...row, id: 'KR7000000009', ratioFrom: '2.500000', ratioTo: '1.000000', source: StockSplitSource.MANUAL },
+    ]);
+    securityRepository.find.mockResolvedValue([{ id: key.securityId, name: 'NVIDIA' }]);
+
+    expect(await service.getStockSplits()).toEqual([
+      { ...key, name: 'NVIDIA', ratioFrom: '1', ratioTo: '10', source: 'MASSIVE', createdAt, updatedAt },
+      { ...key, securityId: 'KR7000000009', name: null, ratioFrom: '2.5', ratioTo: '1', source: 'MANUAL', createdAt, updatedAt },
+    ]);
+    expect(stockSplitRepository.find).toHaveBeenCalledWith({
+      order: { effectiveDate: 'DESC', id: 'ASC' },
+    });
+
+    stockSplitRepository.find.mockResolvedValueOnce([]);
+    expect(await service.getStockSplits()).toEqual([]);
+    expect(securityRepository.find).toHaveBeenCalledTimes(1);
+  });
+
+  it('등록은 MANUAL로 upsert하고, 없는 종목은 404', async () => {
+    securityRepository.findOne.mockResolvedValueOnce({ id: key.securityId, name: 'NVIDIA' });
+    stockSplitRepository.findOneOrFail.mockResolvedValue({ ...row, source: StockSplitSource.MANUAL });
+
+    expect(await service.registerStockSplit({ ...key, ratioFrom: '1', ratioTo: '10' })).toEqual({
+      ...key, name: 'NVIDIA', ratioFrom: '1', ratioTo: '10', source: 'MANUAL', createdAt, updatedAt,
+    });
+    expect(stockSplitRepository.upsert.mock.calls).toEqual([
+      [
+        [{ id: key.securityId, effectiveDate: key.effectiveDate, ratioFrom: '1', ratioTo: '10', source: 'MANUAL', updatedIp: null }],
+        ['id', 'effectiveDate'],
+      ],
+    ]);
+
+    securityRepository.findOne.mockResolvedValueOnce(null);
+    await expect(
+      service.registerStockSplit({ ...key, ratioFrom: '1', ratioTo: '10' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(stockSplitRepository.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('삭제는 직접 등록분만: 자동 수집분은 400, 없으면 404', async () => {
+    stockSplitRepository.findOne.mockResolvedValueOnce({ ...row, source: StockSplitSource.KIS });
+    await expect(service.deleteStockSplit(key)).rejects.toBeInstanceOf(BadRequestException);
+    stockSplitRepository.findOne.mockResolvedValueOnce(null);
+    await expect(service.deleteStockSplit(key)).rejects.toBeInstanceOf(NotFoundException);
+    expect(stockSplitRepository.delete).not.toHaveBeenCalled();
+
+    stockSplitRepository.findOne.mockResolvedValueOnce({ ...row, source: StockSplitSource.MANUAL });
+    await service.deleteStockSplit(key);
+    expect(stockSplitRepository.delete).toHaveBeenCalledWith({
+      id: key.securityId, effectiveDate: key.effectiveDate,
+    });
   });
 });
