@@ -12,7 +12,7 @@ export class MonthlyBalanceItemDto {
   @ApiProperty({ enum: Currency, description: '종목 통화' })
   currency: Currency;
 
-  @ApiProperty({ description: '기준일 보유 수량 (매도 후 배당만 남은 종목은 0)' })
+  @ApiProperty({ description: '기준일 보유 수량 (모두 매도한 종목은 0)' })
   quantity: string;
 
   @ApiProperty({ description: '원금 (원화, USD는 매수분마다 저장된 구매 환율, 없으면 매수일 환율로 환산)' })
@@ -27,13 +27,22 @@ export class MonthlyBalanceItemDto {
   @ApiProperty({ description: '세후 누적배당금 (원화). 재투자하는 돈이므로 실제 원금은 항상 이 값으로 계산' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 (원화) = 원금 − 세후 누적배당금 (세후 배당을 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '누적 매매손익 (원화) = 처음부터 기준일(당일 포함)까지 판 매매의 매도금액 − 원금, 출고 제외. 수수료·양도세 미반영' })
+  realizedProfit: string;
+
+  @ApiProperty({ description: '매매손익에 넣은 매도 행 중 매도가를 매도일 종가로 추정한 행 수' })
+  estimatedSaleCount: number;
+
+  @ApiProperty({ description: '매도가나 환율을 알 수 없어 매매손익에서 뺀 매도 행 수' })
+  missingSaleCount: number;
+
+  @ApiProperty({ description: '실제 원금 (원화) = 원금 − 누적 매매손익 − 세후 누적배당금 (매도 대금과 세후 배당을 전액 재투자해 원금에 들어 있다고 보고 뺌)' })
   principalAmount: string;
 
-  @ApiProperty({ description: '실제 수익금 (원화) = (평가금액 − 원금) + 누적배당금' })
+  @ApiProperty({ description: '실제 수익금 (원화) = (평가금액 − 원금) + 누적 매매손익 + 누적배당금' })
   profit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 원금이 0이거나(모두 매도) 실제 원금이 0 이하면 null' })
   returnRate: string | null;
 }
 
@@ -50,13 +59,22 @@ export class MonthlyBalanceTotalDto {
   @ApiProperty({ description: '세후 누적배당금 (원화). 재투자하는 돈이므로 실제 원금은 항상 이 값으로 계산' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 합계 (원화) = 원금 − 세후 누적배당금 (세후 배당을 전액 재투자해 원금에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '누적 매매손익 합계 (원화) = 처음부터 기준일(당일 포함)까지 판 매매의 매도금액 − 원금, 출고 제외. 수수료·양도세 미반영' })
+  realizedProfit: string;
+
+  @ApiProperty({ description: '매매손익에 넣은 매도 행 중 매도가를 매도일 종가로 추정한 행 수' })
+  estimatedSaleCount: number;
+
+  @ApiProperty({ description: '매도가나 환율을 알 수 없어 매매손익에서 뺀 매도 행 수' })
+  missingSaleCount: number;
+
+  @ApiProperty({ description: '실제 원금 합계 (원화) = 원금 − 누적 매매손익 − 세후 누적배당금 (매도 대금과 세후 배당을 전액 재투자해 원금에 들어 있다고 보고 뺌)' })
   principalAmount: string;
 
-  @ApiProperty({ description: '실제 수익금 합계 (원화) = (평가금액 − 원금) + 누적배당금' })
+  @ApiProperty({ description: '실제 수익금 합계 (원화) = (평가금액 − 원금) + 누적 매매손익 + 누적배당금' })
   profit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 원금이 0이거나(모두 매도) 실제 원금이 0 이하면 null' })
   returnRate: string | null;
 }
 
@@ -72,7 +90,7 @@ export class MonthlyBalanceMonthDto {
 
   @ApiProperty({
     type: [MonthlyBalanceItemDto],
-    description: '종목별 값 (기준일 보유 종목 ∪ 누적배당금이 있는 종목, 종목 코드 순)',
+    description: '종목별 값 (기준일 보유 종목 ∪ 누적배당금이 있는 종목 ∪ 기준일까지 판 종목, 종목 코드 순)',
   })
   items: MonthlyBalanceItemDto[];
 }

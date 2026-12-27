@@ -16,6 +16,13 @@ describe('sellBalanceSchema', () => {
     expect(sellBalanceSchema.safeParse(base).success).toBe(true);
   });
 
+  it('매도가·매도 환율은 생략·null·양수만 통과한다', () => {
+    expect(issuePaths({ ...base, salePrice: null, saleExchangeRate: null })).toEqual([]);
+    expect(issuePaths({ ...base, salePrice: '70000', saleExchangeRate: '1400.5' })).toEqual([]);
+    expect(issuePaths({ ...base, salePrice: '0' })).toEqual([['salePrice']]);
+    expect(issuePaths({ ...base, saleExchangeRate: 'abc' })).toEqual([['saleExchangeRate']]);
+  });
+
   it('매도일이 매수일보다 이전이면 saleDate 오류', () => {
     expect(issuePaths({ ...base, saleDate: '2026-11-04' })).toEqual([
       ['saleDate'],

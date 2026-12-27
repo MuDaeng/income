@@ -5,6 +5,7 @@ import {
   Currency,
   SecurityCompany,
   SecurityMarket,
+  SaleKind,
 } from '@app/common';
 import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
@@ -213,7 +214,20 @@ describe('BalanceService.bulkRegisterKiwoom', () => {
       '2026-10-16',
       Currency.USD,
       [],
+      { salePrice: null, saleExchangeRate: null, saleKind: SaleKind.TRADE },
     );
+  });
+
+  it('단가를 매도가로 저장한다', async () => {
+    await service.bulkRegisterKiwoom(user, {
+      transactionList: [usBuy({ side: 'SELL', price: '45.5' })],
+    });
+
+    expect(purchaseWriter.sellLifo.mock.calls[0][7]).toEqual({
+      salePrice: '45.500000',
+      saleExchangeRate: null,
+      saleKind: SaleKind.TRADE,
+    });
   });
 
   it('보유 부족으로 매도가 실패하면 그대로 던진다(전체 롤백)', async () => {

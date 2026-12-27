@@ -67,6 +67,7 @@ import {
   type PeriodReturnRequest,
   periodReturnSchema,
 } from './dto/period-return.schema.js';
+import { type UpdateSaleRequest, updateSaleSchema } from './dto/update-sale.schema.js';
 import { PeriodReturnService } from './period-return.service.js';
 import { PurchaseBalanceResponse } from './dto/purchase-balance.dto.js';
 import { PurchaseHistoryResponse } from './dto/purchase-history.dto.js';
@@ -220,7 +221,7 @@ export class BalanceController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      '종목 매수 내역 조회: 매수일 최신순 수량·매수일·매도일·매수가·구매환율(USD)',
+      '종목 매수 내역 조회: 매수일 최신순 수량·매수일·매도일·매수가·구매환율(USD), 매도 행의 매도가(없으면 종가로 추정)와 매매손익',
   })
   @ApiOkResponse({ type: PurchaseHistoryResponse })
   getPurchases(
@@ -259,6 +260,21 @@ export class BalanceController {
     body: UpdatePurchaseAccountRequest,
   ): Promise<PurchaseBalanceResponse> {
     return this.balanceService.updatePurchaseAccount(user, body);
+  }
+
+  @Patch('purchases/sale')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      '매도 행의 매도가·매도 환율 수정: 종목·매수일·sequence로 매도 행 하나를 고침, salePrice가 null이면 다시 매도일 종가로 추정',
+  })
+  @ApiOkResponse({ type: PurchaseBalanceResponse })
+  updateSale(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: updateSaleSchema }) body: UpdateSaleRequest,
+  ): Promise<PurchaseBalanceResponse> {
+    return this.balanceService.updateSale(user, body);
   }
 
   @Delete('purchases')

@@ -159,28 +159,37 @@ export class TotalReturnItemDto {
   @ApiProperty({ description: '평가금액 (원화)' })
   evaluationAmount: string;
 
+  @ApiProperty({ description: '매매손익 (원화) = 매도금액 − 그 매수분의 기준금액. 기간 중(from·to 당일 포함) 판 매매만, 출고 제외. 수수료·양도세 미반영' })
+  realizedProfit: string;
+
+  @ApiProperty({ description: '매매손익에 넣은 매도 행 중 매도가를 매도일 종가로 추정한 행 수' })
+  estimatedSaleCount: number;
+
+  @ApiProperty({ description: '매도가나 환율을 알 수 없어 매매손익에서 뺀 매도 행 수' })
+  missingSaleCount: number;
+
   @ApiProperty({ description: '배당금 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 = 기준금액 − 배당금 (배당은 전액 재투자해 기준금액에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '실제 원금 = 기준금액 − 매매손익 − 세후 배당금 (매도 대금과 배당은 전액 재투자해 기준금액에 들어 있다고 보고 뺌)' })
   principalAmount: string;
 
-  @ApiProperty({ description: '실제 수익금 = (평가금액 − 기준금액) + 배당금' })
+  @ApiProperty({ description: '실제 수익금 = (평가금액 − 기준금액) + 매매손익 + 배당금' })
   profit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 기준금액이 0이거나(모두 매도) 실제 원금이 0 이하면 null' })
   returnRate: string | null;
 
   @ApiProperty({ description: '세후 배당금 (원화)' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '세후 실제 원금 = 기준금액 − 세후 배당금' })
+  @ApiProperty({ description: '세후 실제 원금 = 기준금액 − 매매손익 − 세후 배당금' })
   afterTaxPrincipalAmount: string;
 
-  @ApiProperty({ description: '세후 실제 수익금 = (평가금액 − 기준금액) + 세후 배당금' })
+  @ApiProperty({ description: '세후 실제 수익금 = (평가금액 − 기준금액) + 매매손익 + 세후 배당금' })
   afterTaxProfit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 기준금액이 0이거나 세후 실제 원금이 0 이하면 null' })
   afterTaxReturnRate: string | null;
   @ApiProperty({ description: '세후 배당 누계 (원화) = 처음(첫 매수일)부터 종료일까지 받은 세후 배당금. 기간(from)과 무관' })
   cumulativeAfterTaxDividendAmount: string;
@@ -211,28 +220,37 @@ export class TotalReturnSummaryDto {
   @ApiProperty({ description: '평가금액 합계 (원화)' })
   evaluationAmount: string;
 
+  @ApiProperty({ description: '매매손익 합계 (원화) = 매도금액 − 그 매수분의 기준금액. 기간 중(from·to 당일 포함) 판 매매만, 출고 제외. 수수료·양도세 미반영' })
+  realizedProfit: string;
+
+  @ApiProperty({ description: '매매손익에 넣은 매도 행 중 매도가를 매도일 종가로 추정한 행 수' })
+  estimatedSaleCount: number;
+
+  @ApiProperty({ description: '매도가나 환율을 알 수 없어 매매손익에서 뺀 매도 행 수' })
+  missingSaleCount: number;
+
   @ApiProperty({ description: '배당금 합계 (원화)' })
   dividendAmount: string;
 
-  @ApiProperty({ description: '실제 원금 합계 = 기준금액 − 배당금 (배당은 전액 재투자해 기준금액에 들어 있으므로 뺌)' })
+  @ApiProperty({ description: '실제 원금 합계 = 기준금액 − 매매손익 − 세후 배당금 (매도 대금과 배당은 전액 재투자해 기준금액에 들어 있다고 보고 뺌)' })
   principalAmount: string;
 
-  @ApiProperty({ description: '실제 수익금 합계 = (평가금액 − 기준금액) + 배당금' })
+  @ApiProperty({ description: '실제 수익금 합계 = (평가금액 − 기준금액) + 매매손익 + 배당금' })
   profit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 실제 원금이 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '실제 수익률(%) = 실제 수익금 / 실제 원금. 기준금액이 0이거나(모두 매도) 실제 원금이 0 이하면 null' })
   returnRate: string | null;
 
   @ApiProperty({ description: '세후 배당금 합계 (원화)' })
   afterTaxDividendAmount: string;
 
-  @ApiProperty({ description: '세후 실제 원금 합계 = 기준금액 − 세후 배당금' })
+  @ApiProperty({ description: '세후 실제 원금 합계 = 기준금액 − 매매손익 − 세후 배당금' })
   afterTaxPrincipalAmount: string;
 
-  @ApiProperty({ description: '세후 실제 수익금 합계 = (평가금액 − 기준금액) + 세후 배당금' })
+  @ApiProperty({ description: '세후 실제 수익금 합계 = (평가금액 − 기준금액) + 매매손익 + 세후 배당금' })
   afterTaxProfit: string;
 
-  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 0 이하면 null' })
+  @ApiProperty({ type: String, nullable: true, description: '세후 실제 수익률(%) = 세후 실제 수익금 / 세후 실제 원금. 기준금액이 0이거나 세후 실제 원금이 0 이하면 null' })
   afterTaxReturnRate: string | null;
   @ApiProperty({ description: '세후 배당 누계 합계 (원화) = 처음(첫 매수일)부터 종료일까지 받은 세후 배당금. 기간(from)과 무관' })
   cumulativeAfterTaxDividendAmount: string;
@@ -280,6 +298,6 @@ export class PeriodReturnResponse {
   @ApiProperty({ type: DividendSumSectionDto, description: '기간 배당금 정보' })
   dividend: DividendSumSectionDto;
 
-  @ApiProperty({ type: TotalReturnSectionDto, description: '실제 수익 정보 (배당 전액 재투자 기준: 기준금액에서 배당금을 뺀 실제 원금 대비)' })
+  @ApiProperty({ type: TotalReturnSectionDto, description: '실제 수익 정보 (배당·매도 대금 전액 재투자 기준: 기준금액에서 매매손익과 배당금을 뺀 실제 원금 대비)' })
   total: TotalReturnSectionDto;
 }

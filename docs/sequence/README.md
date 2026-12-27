@@ -13,11 +13,11 @@
 | [admin.md](./admin.md) | `AdminController` (`/admin`) | 10 |
 | [auth.md](./auth.md) | `AuthController` (`/auth`) | 5 |
 | [account.md](./account.md) | `AccountController` (`/accounts`) | 4 |
-| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 15 |
+| [balance.md](./balance.md) | `BalanceController` (`/balance`) | 16 |
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 37 |
+| 합계 | | 38 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
@@ -54,6 +54,7 @@
 - [GET /balance](./balance.md#get-balance)
 - [GET /balance/purchases](./balance.md#get-balancepurchases)
 - [PATCH /balance/purchases](./balance.md#patch-balancepurchases)
+- [PATCH /balance/purchases/sale](./balance.md#patch-balancepurchasessale)
 - [PATCH /balance/purchases/account](./balance.md#patch-balancepurchasesaccount)
 - [DELETE /balance/purchases](./balance.md#delete-balancepurchases)
 - [GET /balance/dividends](./balance.md#get-balancedividends)

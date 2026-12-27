@@ -15,13 +15,17 @@ import {
   type SplitRatio,
 } from '../security/stock-split.js';
 import { sumDecimals } from './money.js';
+import { type SaleTerms, UNKNOWN_SALE_TERMS } from './sale.js';
 import {
   restatePurchase,
   saleTolerance,
   truncateSaleAmount,
 } from './purchase-basis.js';
 
-/** sequence를 뺀 새 매수분 값 (sequence는 append가 매긴다). basisDate를 생략하면 null(매수일 기준) */
+/**
+ * sequence를 뺀 새 매수분 값 (sequence는 append가 매긴다). basisDate를 생략하면 null(매수일 기준),
+ * 매도 조건을 생략하면 매도가를 모르는 매매(DB 기본값)
+ */
 export type NewPurchase = Pick<
   PurchaseDateBalance,
   | 'userId'
@@ -33,7 +37,7 @@ export type NewPurchase = Pick<
   | 'saleDate'
   | 'exchangeRate'
 > &
-  Partial<Pick<PurchaseDateBalance, 'basisDate'>>;
+  Partial<Pick<PurchaseDateBalance, 'basisDate'> & SaleTerms>;
 
 /**
  * 매수일별 잔고(PurchaseDateBalance)와 보유 종목(UserBalance, 계좌별) 쓰기.
@@ -71,18 +75,19 @@ export class PurchaseWriter {
     saleDate: string,
     currency: Currency,
     splits: readonly SplitRatio[],
+    terms: SaleTerms = UNKNOWN_SALE_TERMS,
   ): Promise<PurchaseDateBalance> {
     restatePurchase(source, splits, saleDate, currency);
     const portion = truncateSaleAmount(amount, [source], currency);
     if (portion.gt(saleTolerance([source]).plus(source.amount))) {
       throw new BadRequestException('매도 수량이 보유 수량보다 많습니다.');
     }
-    return this.sellPortion(source, portion, saleDate, currency);
+    return this.sellPortion(source, portion, saleDate, currency, terms);
   }
 
   /**
    * 매도일 기준으로 나타낸 매수분 하나에서 amount(≤ 보유 수량)만큼 매도 처리한다.
-   * - 전량: 같은 매도일·매수가·환율·계좌·수량 기준일의 매도 행이 있으면 거기에 더하고 미매도 행은 삭제, 없으면 미매도 행에 saleDate만 저장
+   * - 전량: 같은 매도일·매수가·환율·계좌·수량 기준일·매도 조건(terms)의 매도 행이 있으면 거기에 더하고 미매도 행은 삭제, 없으면 미매도 행에 saleDate와 매도 조건을 저장
    * - 일부: 미매도 행에서 빼고, 같은 매도 행이 있으면 거기에 더하고,
    *   없으면 새 행(매수가·환율·계좌·수량 기준일은 미매도 행 값, sequence는 같은 매수일 안의 max + 1)을 저장
    * 매도 처리된 행(saleDate가 찍힌 행, 합쳐진 행 또는 새 매도 행)을 돌려준다.
@@ -92,11 +97,12 @@ export class PurchaseWriter {
     amount: Decimal,
     saleDate: string,
     currency: Currency,
+    terms: SaleTerms,
   ): Promise<PurchaseDateBalance> {
     const { userId, accountId, securityId, purchaseDate, sequence } = source;
     const held = new Decimal(source.amount);
 
-    // 매수가·구매 환율·계좌·수량 기준일까지 같은 매도 행만 합친다
+    // 매수가·구매 환율·계좌·수량 기준일·매도가·매도 환율·매도 종류까지 같은 매도 행만 합친다
     const sold = await this.purchaseDateBalanceRepository.findOne({
       where: {
         userId,
@@ -107,14 +113,18 @@ export class PurchaseWriter {
         price: source.price,
         exchangeRate: source.exchangeRate ?? IsNull(),
         basisDate: source.basisDate ?? IsNull(),
+        salePrice: terms.salePrice ?? IsNull(),
+        saleExchangeRate: terms.saleExchangeRate ?? IsNull(),
+        saleKind: terms.saleKind,
       },
     });
 
     // 전량 매도 (환산 반올림 차이는 같은 것으로 본다)
     if (amount.minus(held).abs().lte(saleTolerance([source]))) {
       if (!sold) {
-        source.saleDate = saleDate;
-        return this.purchaseDateBalanceRepository.save(source);
+        return this.purchaseDateBalanceRepository.save(
+          Object.assign(source, { saleDate }, terms),
+        );
       }
       sold.amount = formatShares(held.plus(sold.amount), currency);
       await this.purchaseDateBalanceRepository.delete({
@@ -148,6 +158,7 @@ export class PurchaseWriter {
       basisDate: source.basisDate,
       saleDate,
       exchangeRate: source.exchangeRate,
+      ...terms,
     });
   }
 
@@ -165,6 +176,7 @@ export class PurchaseWriter {
     saleDate: string,
     currency: Currency,
     splits: readonly SplitRatio[],
+    terms: SaleTerms = UNKNOWN_SALE_TERMS,
   ): Promise<PurchaseDateBalance[]> {
     const sources = await this.purchaseDateBalanceRepository.find({
       where: {
@@ -195,7 +207,9 @@ export class PurchaseWriter {
       const portion = new Decimal(source.amount).minus(remaining).lte(tolerance)
         ? new Decimal(source.amount)
         : remaining;
-      results.push(await this.sellPortion(source, portion, saleDate, currency));
+      results.push(
+        await this.sellPortion(source, portion, saleDate, currency, terms),
+      );
       remaining = remaining.minus(portion);
     }
     return results;

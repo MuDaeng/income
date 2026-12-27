@@ -5,6 +5,7 @@ import {
   Currency,
   SecurityCompany,
   SecurityMarket,
+  SaleKind,
 } from '@app/common';
 import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
@@ -262,7 +263,22 @@ describe('BalanceService.bulkRegisterKis', () => {
       '2026-10-16',
       Currency.USD,
       [],
+      { salePrice: null, saleExchangeRate: null, saleKind: SaleKind.TRADE },
     );
+  });
+
+  it('체결가를 매도가로 저장하고, 0이면 null(조회 시 추정)로 둔다', async () => {
+    await service.bulkRegisterKis(user, {
+      transactionList: [
+        usBuy({ side: 'SELL', executedPrice: '231.1234567' }),
+        usBuy({ side: 'SELL', executedPrice: '0' }),
+      ],
+    });
+
+    expect(purchaseWriter.sellLifo.mock.calls.map((call) => call[7] as unknown)).toEqual([
+      { salePrice: '231.123456', saleExchangeRate: null, saleKind: SaleKind.TRADE },
+      { salePrice: null, saleExchangeRate: null, saleKind: SaleKind.TRADE },
+    ]);
   });
 
   it('보유 부족으로 매도가 실패하면 그대로 던진다(전체 롤백)', async () => {

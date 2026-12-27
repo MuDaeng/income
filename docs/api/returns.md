@@ -15,9 +15,10 @@ JWT. `PeriodReturnService`, `balance/restapi/period-return.*`.
 
 ### Positions and dividends
 
-- Values the positions held on `to` (`purchaseDate <= to`, `saleDate` null or `> to`) at the latest closing price on or before `to`. Sale prices aren't stored, so sold positions only count through their dividends.
+- Values the positions held on `to` (`purchaseDate <= to`, `saleDate` null or `> to`) at the latest closing price on or before `to`.
+- Adds the realized profit of rows sold in the period: `from <= saleDate <= to`, `saleKind` `TRADE`. A row sold on `to` is not held on `to`; a row sold before `from` belongs to the earlier period.
 - Adds dividends from `DividendHistoryCalculator` for the same `from`/`to`.
-- Securities = held on `to` ∪ paid a dividend in the period.
+- Securities = held on `to` ∪ paid a dividend in the period ∪ sold in the period.
 - USD cost in KRW uses each purchase's own rate (the stored purchase exchange rate, else the latest USD rate on or before `purchaseDate`, so FX gains are in the KRW return). USD evaluation uses the latest rate on or before `to`.
 
 ### Profit is a period return against `baseAmount`, not the cost
@@ -42,6 +43,15 @@ Example: 1 share bought at 40,000, close 190,000 on 11-22 and 140,000 on 11-23.
 - One more share bought at 170,000 on 11-23 → −80,000.
 - Whole history → +100,000.
 
+### Realized profit
+
+Per sold row, `realizedProfit` = sale amount in KRW − the same base as above (start close for rows bought before `from`, else the cost). USD sales use `saleExchangeRate`, else the rate on or before `saleDate`. Missing sale prices are estimated from the sale date's close (see `purchases.md`).
+
+- `total` and `total.items[]` have `realizedProfit`, `estimatedSaleCount` (sales valued at an estimated price) and `missingSaleCount` (sales left out because no close or rate exists; not a 404).
+- Because the end of one period and the start of the next use the same close, the `profit` of two consecutive periods adds up to that of the whole. Exceptions: truncation to 1 won; USD rows bought on the first day of the later period, and USD boundaries after a weekend or holiday, where the two periods overlap on purpose (`usdStartLookupDate`).
+- Shares transferred out leave without a profit or loss, so the gain they had is no longer in any later period.
+- The `evaluation` section covers only positions held on `to` and does not include sales. `startExchangeRate` is filled only when held rows used it.
+
 ### Close lookup dates
 
 From `priceLookupDate(currency, date)` (`security/price-date.ts`, shared with `/balance/monthly` and `/balance/dividend-metrics`):
@@ -56,16 +66,18 @@ After-tax values sit next to the pre-tax ones: dividend items/total `afterTaxUsd
 
 ## Real return (`total` of `/balance/returns`, `/balance/monthly`)
 
-The user reinvests every dividend. Reinvested buys are ordinary `PurchaseDateBalance` rows, so `baseAmount`/`purchaseAmount` = real principal + dividends, and the evaluation already holds the reinvested shares.
+The user is assumed to reinvest every dividend and every sale. Reinvested buys are ordinary `PurchaseDateBalance` rows, so `baseAmount`/`purchaseAmount` = real principal + dividends + realized profit, and the evaluation already holds the reinvested shares.
 
 - There is no "evaluation + dividends" total. `totalAmount`/`afterTaxTotalAmount` were removed because they counted dividends twice as assets.
-- `realReturn(base, evaluation, dividend)` (`balance/return-rate.ts`) gives:
-  - `principalAmount` (real principal = base − dividends),
-  - `profit` (real profit = (evaluation − base) + dividends = evaluation − real principal),
-  - `returnRate` (profit / real principal, `percentOf`, null when the real principal ≤ 0, e.g. a security sold with only dividends left).
+- `realReturn(base, evaluation, dividend, reinvested, realized)` (`balance/return-rate.ts`) gives:
+  - `principalAmount` (real principal = base − realized profit − dividends),
+  - `profit` (real profit = (evaluation − base) + realized profit + dividends = evaluation − real principal),
+  - `returnRate` (profit / real principal, `percentOf`, null when the real principal ≤ 0 or nothing is held (base 0): a security sold out has no money left to measure against).
 - `/balance/returns` uses it per security and for the total, pre-tax (`dividendAmount`) and after-tax (`afterTaxDividendAmount` → `afterTax*`).
-- `/balance/monthly` uses it per security and per month total with the cumulative pre-tax `dividendAmount`.
-- Per security the principal is only approximate when a dividend was reinvested in another security; the portfolio total is right.
+- After-tax values use the same realized profit; capital gains tax is not deducted.
+- Limit: sale money that was withdrawn instead of reinvested still counts as reinvested. The base no longer has the sold cost but the realized profit is subtracted, so the real principal comes out smaller than what was put in and the return rate larger (a realized loss does the opposite). Example: buy A and B for 100 each, sell A at 150 and withdraw it. Base 100 − 50 = principal 50, profit 50, +100 %, though 200 was invested.
+- `/balance/monthly` uses it per security and per month total with the cumulative pre-tax `dividendAmount` and realized profit.
+- Per security the principal is only approximate when a dividend or a sale was reinvested in another security (a mostly sold security can show a negative principal or an extreme rate); the portfolio total is right.
 - The `evaluation` section (`profit` = evaluation − base, `returnRate` against base) is unchanged.
 
 ## Cumulative split of the cost (`/balance/returns` total items/total)
@@ -74,7 +86,7 @@ The user reinvests every dividend. Reinvested buys are ordinary `PurchaseDateBal
 - `cumulativePrincipalAmount` = `purchaseAmount` − that.
 - `cumulativeDividendShare`/`cumulativePrincipalShare` = each as % of `purchaseAmount` (`dividendFundedShares` in `balance/return-rate.ts`, `percentOf`, null when the cost is 0, each truncated so they may sum to 99.99).
 - `PeriodReturnService` therefore calls `DividendHistoryCalculator.calculate` once with `{ to, accountId }` (no `from`) and keeps only `paymentDate >= from` for the period dividends.
-- The total sums the listed securities (held on `to` ∪ paid in the period), so dividends of securities sold out before `from` are not in it.
+- The total sums the securities held on `to` or paid in the period, so dividends of a security that was only sold in the period, and dividends of securities sold out before `from`, are not in it.
 - The frontend shows these (always after-tax) next to 원금 in the total card and in the 종합 tab; profit/return rate stay period values.
 
 ## `GET /balance/monthly?from&to&accountId`
@@ -82,9 +94,10 @@ The user reinvests every dividend. Reinvested buys are ordinary `PurchaseDateBal
 JWT. `MonthlyBalanceService`, `balance/restapi/monthly-balance.*`.
 
 - `from`/`to` are `YYYY-MM`, required, `to` at most the current month, at most 120 months. This is the one exception to the date-range policy.
-- Returns, oldest month first, each month's `total` and per-security `items` of `purchaseAmount`, `evaluationAmount`, `dividendAmount`, `principalAmount`, `profit` and `returnRate` (real return, above), all KRW.
+- Returns, oldest month first, each month's `total` and per-security `items` of `purchaseAmount`, `evaluationAmount`, `dividendAmount`, `realizedProfit`, `principalAmount`, `profit` and `returnRate` (real return, above), all KRW, plus `estimatedSaleCount`/`missingSaleCount`.
 - Valuation date = the month's last day, or today (Asia/Seoul) for the current month.
 - Held positions, KRW cost (stored purchase rate, else the rate on or before `purchaseDate`) and evaluation (latest close and USD rate on or before the date; USD closes on or before the date − 1, the last US trading day closed by then; missing → 404) follow `/balance/returns`.
 - `dividendAmount` is cumulative from the beginning: every dividend paid on or before the date, including before `from`, from one `DividendHistoryCalculator.calculate(user, { to: lastDate })` call (which also does the online refresh). `krwAmount` null is left out.
-- Items = held on the date ∪ any dividend paid by then, so a sold security stays with quantity 0 and its dividends.
+- `realizedProfit` is cumulative from the beginning: every `TRADE` row sold on or before the date, sale amount − cost.
+- Items = held on the date ∪ any dividend paid by then ∪ sold by then, so a sold security stays with quantity 0, its realized profit and its dividends.
 - Prices and rates are loaded once up to the last date and looked up in memory (binary search, `lastIndexOnOrBefore`), not queried per month.

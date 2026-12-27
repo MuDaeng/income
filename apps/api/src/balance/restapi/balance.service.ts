@@ -14,7 +14,9 @@ import {
   type DailyExchangeRate,
   decimalPlacesOf,
   fromKisOverseasSymbol,
+  type DailySecurity,
   PurchaseDateBalance,
+  SaleKind,
   Security,
   SecurityCompany,
   todayInSeoul,
@@ -34,6 +36,7 @@ import {
   formatShares,
   multiplyShares,
   settle,
+  type SplitRatio,
 } from '../../security/stock-split.js';
 import { StockSplitReader } from '../../security/stock-split.reader.js';
 import { AccountReader } from '../../user/account.reader.js';
@@ -88,10 +91,18 @@ import {
   totalQuantityOn,
 } from '../purchase-basis.js';
 import { PurchaseWriter } from '../purchase.writer.js';
+import {
+  isTradeSale,
+  salePriceForSave,
+  saleRateForSave,
+  saleTermsOf,
+} from '../sale.js';
+import { SaleReader } from '../sale.reader.js';
 import type { SellBalanceRequest } from './dto/sell-balance.schema.js';
 import type { UpdateExchangeRateRequest } from './dto/update-exchange-rate.schema.js';
 import type { UpdatePurchaseAccountRequest } from './dto/update-purchase-account.schema.js';
-import { returnRate } from '../return-rate.js';
+import type { UpdateSaleRequest } from './dto/update-sale.schema.js';
+import { percentOf, returnRate } from '../return-rate.js';
 
 /** Toss 일괄 등록에서 매수분으로 등록하는 거래 유형 (입고는 이벤트·소수점 주식 지급, 빌려주기 반환 등) */
 const BUY_TYPES: readonly string[] = ['BUY', 'SECURITIES_TRANSFER_IN'];
@@ -100,17 +111,23 @@ const SELL_TYPES: readonly string[] = ['SELL', 'SECURITIES_TRANSFER_OUT'];
 const TRANSFER_IN = 'SECURITIES_TRANSFER_IN';
 const TRANSFER_OUT = 'SECURITIES_TRANSFER_OUT';
 
-/** 증권사 거래내역 일괄 등록에서 LIFO 매도할 거래 한 건 (수량은 종목 통화로 버리기 전 값) */
-type ImportedSell = { security: Security; date: string; quantity: string };
-/** 증권사 거래내역 일괄 등록에서 등록할 매수 한 건. exchangeRate는 거래내역의 환율 (없으면 매수일 환율) */
-type ImportedBuy = ImportedSell & {
+/** 증권사 거래내역 일괄 등록에서 저장할 거래 한 건 (수량·단가는 종목 통화로 버리기 전 값) */
+type ImportedTrade = { security: Security; date: string; quantity: string };
+/** 등록할 매수 한 건. exchangeRate는 거래내역의 환율 (없으면 매수일 환율) */
+type ImportedBuy = ImportedTrade & {
   price: string;
   exchangeRate: string | null | undefined;
+};
+/** LIFO 매도할 거래 한 건. 단가·환율이 없으면(0 포함) 저장하지 않고 조회할 때 매도일 종가·환율로 추정한다 */
+type ImportedSell = ImportedTrade & {
+  price: string | null | undefined;
+  exchangeRate: string | null | undefined;
+  kind: SaleKind;
 };
 
 /**
  * 증권사 거래내역 일괄 등록에서 등록할 수 있는 수량·단가인지: 수량이 있고 0보다 크며, 매수는 단가도 있고 0보다 커야 한다
- * (매도는 단가를 쓰지 않는다). false면 '수량 또는 단가 없음'으로 건너뛴다
+ * (매도는 단가가 없어도 매도일 종가로 추정할 수 있다). false면 '수량 또는 단가 없음'으로 건너뛴다
  */
 function hasTradeAmount(
   isBuy: boolean,
@@ -138,6 +155,7 @@ export class BalanceService {
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly purchaseRateReader: PurchaseRateReader,
+    private readonly saleReader: SaleReader,
     private readonly purchaseWriter: PurchaseWriter,
     private readonly accountReader: AccountReader,
     private readonly accountWriter: AccountWriter,
@@ -242,7 +260,9 @@ export class BalanceService {
    * 매도 수량은 매도일 기준 주식 수다. 매수(기준일)와 매도일 사이에 분할이 있으면 행을 매도일 기준으로 다시 나타낸 뒤
    * 비교하고 나눈다(PurchaseWriter.sell).
    *
-   * 매수가·구매 환율·계좌·수량 기준일까지 같은 행만 합쳐서, 같은 날 다른 가격·다른 계좌에서 산 매수분과 섞이지 않게 한다.
+   * 매도가·매도 환율은 입력한 것만 저장한다. 없으면 null로 두고 조회할 때 매도일 종가·환율로 추정한다(시세가 고쳐지면 따라간다).
+   *
+   * 매수가·구매 환율·계좌·수량 기준일과 매도가·매도 환율·매도 종류까지 같은 행만 합쳐서, 다른 가격에 사거나 판 매수분과 섞이지 않게 한다.
    * 새로 만드는 매도 행은 원래 매수분의 계좌를 그대로 가진다.
    * registerBalance와 같은 이유로 먼저 User 행을 잠가 같은 사용자의 매수·매도를 순서대로 실행한다.
    */
@@ -277,6 +297,7 @@ export class BalanceService {
         saleDate,
         security.currency,
         splits.of(securityId),
+        saleTermsOf(input, security.currency),
       ),
     );
   }
@@ -319,6 +340,7 @@ export class BalanceService {
       saleDate,
       security.currency,
       splits.of(securityId),
+      saleTermsOf(input, security.currency),
     );
     return sold.map(toPurchaseBalanceResponse);
   }
@@ -332,7 +354,8 @@ export class BalanceService {
    * 3. BUY·남은 입고를 거래일 오름차순으로 등록 — 일별 시세 존재·가격 범위는 검증하지 않음
    *    (amount = quantity, price = filledPrice, 종목 통화로 버림, 환율은 registerBalance와 같은 규칙)
    *    입고는 체결 단가가 없으므로 입고일(포함) 이전 가장 최근 종가를 price로 쓴다
-   * 4. SELL·실제 출고를 거래일 오름차순으로 그 계좌 매수분에서 LIFO 매도 (보유 부족이면 400)
+   * 4. SELL·실제 출고를 거래일 오름차순으로 그 계좌 매수분에서 LIFO 매도 (보유 부족이면 400).
+   *    SELL은 filledPrice·exchangeRate를 매도가·매도 환율로 저장하고, 실제 출고는 매매가 아니므로 TRANSFER_OUT으로 저장
    * 취소 거래, isinCode로 종목을 못 찾는 거래, 수량·단가가 없는 거래, 시세가 없는 입고, 빌려주기로 상쇄된 입출고는
    * 건너뛰고 skipped에 담는다. 반환되지 않은 빌려주기 출고는 lentTransfers로 돌려준다. 그 밖의 유형(입출금·배당 등)은 무시.
    * 거래일 = settlementDate − 2거래일(tossTradeDate, 국내 거래일 목록은 한 번만 읽음).
@@ -384,7 +407,7 @@ export class BalanceService {
     };
     type Transfer = TossTransfer & { trade: Trade };
     const buys: (Trade & { price: string })[] = [];
-    const sells: Trade[] = [];
+    const sells: ImportedSell[] = [];
     const transfers: Transfer[] = [];
     for (const transaction of trades) {
       if (transaction.isCancellation) {
@@ -422,7 +445,12 @@ export class BalanceService {
       } else if (transactionType === 'BUY') {
         buys.push({ ...trade, price: transaction.filledPrice! });
       } else {
-        sells.push(trade);
+        sells.push({
+          ...trade,
+          price: transaction.filledPrice,
+          exchangeRate: transaction.exchangeRate,
+          kind: SaleKind.TRADE,
+        });
       }
     }
 
@@ -435,7 +463,12 @@ export class BalanceService {
       skip(trade.transaction, '빌려주기 출고(반환됨)');
     }
     for (const { trade } of lending.transfersOut) {
-      sells.push(trade);
+      sells.push({
+        ...trade,
+        price: null,
+        exchangeRate: null,
+        kind: SaleKind.TRANSFER_OUT,
+      });
     }
     for (const { transfer, quantity } of lending.transfersIn) {
       const { trade } = transfer;
@@ -534,12 +567,17 @@ export class BalanceService {
         skip(execution, '수량 또는 단가 없음');
         continue;
       }
-      const trade = { security, date: execution.orderDate, quantity };
+      // KIS 체결에는 환율이 없으므로 주문일 환율(매수는 resolveForSave의 폴백, 매도는 조회 시 추정)을 쓴다
+      const trade = {
+        security,
+        date: execution.orderDate,
+        quantity,
+        exchangeRate: null,
+      };
       if (execution.side === 'BUY') {
-        // KIS 체결에는 환율이 없으므로 주문일 환율(resolveForSave의 폴백)을 쓴다
-        buys.push({ ...trade, price: price!, exchangeRate: null });
+        buys.push({ ...trade, price: price! });
       } else {
-        sells.push(trade);
+        sells.push({ ...trade, price, kind: SaleKind.TRADE });
       }
     }
 
@@ -612,12 +650,12 @@ export class BalanceService {
         skip('수량 또는 단가 없음');
         continue;
       }
-      const trade = { security, date, quantity };
+      // 키움 거래내역에는 환율이 없으므로 거래일 환율(매수는 resolveForSave의 폴백, 매도는 조회 시 추정)을 쓴다
+      const trade = { security, date, quantity, exchangeRate: null };
       if (transaction.side === 'BUY') {
-        // 키움 거래내역에는 환율이 없으므로 거래일 환율(resolveForSave의 폴백)을 쓴다
-        buys.push({ ...trade, price: price!, exchangeRate: null });
+        buys.push({ ...trade, price: price! });
       } else {
-        sells.push(trade);
+        sells.push({ ...trade, price, kind: SaleKind.TRADE });
       }
     }
 
@@ -732,9 +770,58 @@ export class BalanceService {
   }
 
   /**
+   * 매도 행 하나(종목·매수일·sequence)의 매도가·매도 환율 수정. 합치거나 나누지 않는다.
+   * salePrice가 null이면 저장값을 지워 다시 매도일 종가로 추정한다. saleExchangeRate는 생략하면 그대로, null이면 지운다(KRW는 무시).
+   * - 행이 없으면 404, 매도하지 않은 행이거나 출고(TRANSFER_OUT) 행이면 400
+   * registerBalance·sellBalance와 같은 이유로 먼저 User 행을 잠가 같은 사용자의 변경을 순서대로 실행한다.
+   */
+  @Transactional()
+  async updateSale(
+    authUser: AuthUser,
+    input: UpdateSaleRequest,
+  ): Promise<PurchaseBalanceResponse> {
+    const userId = authUser.id;
+    const { securityId, purchaseDate, sequence } = input;
+
+    await this.accountWriter.lockOwner(userId);
+
+    const purchase = await this.purchaseDateBalanceRepository.findOneBy({
+      userId,
+      securityId,
+      purchaseDate,
+      sequence,
+    });
+    if (!purchase) {
+      throw new NotFoundException('수정할 매도 내역이 없습니다.');
+    }
+    if (purchase.saleDate === null) {
+      throw new BadRequestException('매도하지 않은 매수분입니다.');
+    }
+    if (!isTradeSale(purchase)) {
+      throw new BadRequestException('출고한 매수분에는 매도가가 없습니다.');
+    }
+    const security = await this.securityRepository.findOneBy({
+      id: securityId,
+    });
+    if (!security) {
+      throw new NotFoundException('존재하지 않는 종목입니다.');
+    }
+
+    purchase.salePrice = salePriceForSave(input.salePrice, security.currency);
+    if (input.saleExchangeRate !== undefined) {
+      purchase.saleExchangeRate = saleRateForSave(
+        input.saleExchangeRate,
+        security.currency,
+      );
+    }
+    return toPurchaseBalanceResponse(await this.purchaseWriter.update(purchase));
+  }
+
+  /**
    * 종목 하나의 매수 내역 (매수일 최신순, 같은 날은 sequence 역순). 매도한 매수분도 saleDate와 함께 포함.
    * 구매 환율은 USD 종목만: 매수분에 저장된 환율(exchangeRateDate null), 없으면 매수일(이전 최근) USD 종가 환율.
-   * amount·price는 저장값(basisDate 기준) 그대로, adjustedAmount·adjustedPrice는 분할을 반영한 값(보유 행은 오늘, 매도 행은 매도일 기준).
+   * amount·price는 저장값(basisDate 기준) 그대로, purchaseAmount는 원금(purchaseCost, 자른 단가로 곱한 값이 아님), adjustedAmount·adjustedPrice는 분할을 반영한 값(보유 행은 오늘, 매도 행은 매도일 기준).
+   * 매도한 행은 매도가(없으면 매도일 종가로 추정)와 매매손익도 준다(saleFieldsOf). 출고 행은 매매손익이 없다.
    * KRW 종목은 null. 종목이 없으면 404. accountId를 주면 그 계좌 매수분만, 없으면 전체 계좌.
    */
   async getPurchases(
@@ -761,6 +848,7 @@ export class BalanceService {
     // 응답 가격은 소수 2자리까지 버림 (KRW는 원래 정수)
     const pricePlaces = Math.min(decimalPlacesOf(currency), 2);
     const rates = new Map<string, DailyExchangeRate | null>();
+    const closes = new Map<string, DailySecurity | null>();
     const accounts = await this.accountsOf(authUser.id);
     const splits = (await this.stockSplitReader.findBySecurityIds([id])).of(id);
     const today = todayInSeoul();
@@ -787,9 +875,13 @@ export class BalanceService {
         securityCompany: accounts.get(purchase.accountId)!.securityCompany,
         accountType: accounts.get(purchase.accountId)!.accountType,
         amount: formatShares(purchase.amount, currency),
-        price: new Decimal(purchase.price)
-          .toDecimalPlaces(pricePlaces, Decimal.ROUND_DOWN)
-          .toFixed(pricePlaces),
+        // 분할 뒤 매도로 다시 저장된 행은 단가에 소수가 생길 수 있어 자르지 않는다
+        price: purchase.basisDate
+          ? formatShares(purchase.price, currency)
+          : new Decimal(purchase.price)
+              .toDecimalPlaces(pricePlaces, Decimal.ROUND_DOWN)
+              .toFixed(pricePlaces),
+        purchaseAmount: truncateByCurrency(purchaseCost(purchase), currency),
         basisDate: basisDateOf(purchase),
         adjustedAmount: formatShares(
           quantityOn(purchase, splits, purchase.saleDate ?? today),
@@ -802,6 +894,14 @@ export class BalanceService {
         saleDate: purchase.saleDate,
         exchangeRate,
         exchangeRateDate,
+        ...(await this.saleFieldsOf(
+          purchase,
+          currency,
+          splits,
+          exchangeRate,
+          closes,
+          rates,
+        )),
       });
     }
     // 보유 수량 요약: 매도하지 않은 매수분만, 오늘 주식 수 기준 (계좌 필터가 있으면 그 계좌만)
@@ -817,6 +917,57 @@ export class BalanceService {
       amount: formatShares(amount, currency),
       accountAmounts: accountAmountsOf(unsold, accounts, currency),
       items,
+    };
+  }
+
+  /** 매수 내역 한 행의 매도가·매도 환율·매매손익. 매도하지 않았거나 출고한 행은 모두 null */
+  private async saleFieldsOf(
+    purchase: PurchaseDateBalance,
+    currency: Currency,
+    splits: readonly SplitRatio[],
+    exchangeRate: string | null,
+    closes: Map<string, DailySecurity | null>,
+    rates: Map<string, DailyExchangeRate | null>,
+  ): Promise<SaleFields> {
+    const saleKind = saleKindOf(purchase);
+    if (!isTradeSale(purchase)) {
+      return { ...NO_SALE_FIELDS, saleKind };
+    }
+    const isUsd = currency === Currency.USD;
+    const sale = await this.saleReader.findSale(
+      purchase,
+      currency,
+      splits,
+      closes,
+    );
+    const saleRate = isUsd
+      ? await this.saleReader.findUsdRate(purchase, rates)
+      : null;
+    const saleRateFields = {
+      saleKind,
+      saleExchangeRate: saleRate ? new Decimal(saleRate.rate).toString() : null,
+      saleExchangeRateDate: saleRate?.date ?? null,
+    };
+    if (!sale) {
+      return { ...NO_SALE_FIELDS, ...saleRateFields };
+    }
+    const cost = purchaseCost(purchase);
+    const profit = sale.amount.minus(cost);
+    let krwProfit: string | null = null;
+    if (!isUsd) {
+      krwProfit = toKrw(profit);
+    } else if (saleRate && exchangeRate !== null) {
+      krwProfit = toKrw(
+        sale.amount.times(saleRate.rate).minus(cost.times(exchangeRate)),
+      );
+    }
+    return {
+      ...saleRateFields,
+      salePrice: formatShares(sale.price, currency),
+      salePriceEstimated: sale.estimated,
+      realizedProfit: truncateByCurrency(profit, currency),
+      realizedKrwProfit: krwProfit,
+      realizedReturnRate: percentOf(profit, cost),
     };
   }
 
@@ -1054,7 +1205,8 @@ export class BalanceService {
   /**
    * 증권사 거래내역 일괄 등록(Toss·KIS·키움)의 저장 단계: 매수 전부를 날짜 오름차순으로 등록한 뒤 매도 전부를 날짜 오름차순으로
    * 그 계좌에서 LIFO 매도한다 (보유 부족이면 400, 분할이 끼면 매도일 기준 수량으로 비교). 같은 날짜 안은 입력 순서(안정 정렬).
-   * 수량·단가는 종목 통화로 버리고, 구매 환율은 입력값 → 없으면 매수일 이전 최근 USD 환율 (KRW는 null)
+   * 수량·단가는 종목 통화로 버리고, 구매 환율은 입력값 → 없으면 매수일 이전 최근 USD 환율 (KRW는 null).
+   * 매도가·매도 환율은 거래내역 값을 저장하고, 없거나 0이면 null(조회 시 매도일 종가·환율로 추정)
    */
   private async saveImportedTrades(
     userId: number,
@@ -1062,7 +1214,7 @@ export class BalanceService {
     buys: ImportedBuy[],
     sells: ImportedSell[],
   ): Promise<void> {
-    const byDate = (a: ImportedSell, b: ImportedSell) =>
+    const byDate = (a: ImportedTrade, b: ImportedTrade) =>
       a.date.localeCompare(b.date);
 
     for (const { security, date, quantity, price, exchangeRate: input } of [
@@ -1088,7 +1240,9 @@ export class BalanceService {
     const splits = await this.stockSplitReader.findBySecurityIds(
       sells.map(({ security }) => security.id),
     );
-    for (const { security, date, quantity } of [...sells].sort(byDate)) {
+    for (const { security, date, quantity, price, exchangeRate, kind } of [
+      ...sells,
+    ].sort(byDate)) {
       await this.purchaseWriter.sellLifo(
         userId,
         accountId,
@@ -1097,6 +1251,11 @@ export class BalanceService {
         date,
         security.currency,
         splits.of(security.id),
+        saleTermsOf(
+          { salePrice: price, saleExchangeRate: exchangeRate },
+          security.currency,
+          kind,
+        ),
       );
     }
   }
@@ -1126,6 +1285,34 @@ function uniqueBySecurity(balances: UserBalance[]): UserBalance[] {
   });
 }
 
+type SaleFields = Pick<
+  PurchaseHistoryItemDto,
+  | 'saleKind'
+  | 'salePrice'
+  | 'salePriceEstimated'
+  | 'saleExchangeRate'
+  | 'saleExchangeRateDate'
+  | 'realizedProfit'
+  | 'realizedKrwProfit'
+  | 'realizedReturnRate'
+>;
+
+const NO_SALE_FIELDS: Omit<SaleFields, 'saleKind'> = {
+  salePrice: null,
+  salePriceEstimated: false,
+  saleExchangeRate: null,
+  saleExchangeRateDate: null,
+  realizedProfit: null,
+  realizedKrwProfit: null,
+  realizedReturnRate: null,
+};
+
+/** 응답의 매도 종류. 매도 전이면 null */
+const saleKindOf = (
+  purchase: Pick<PurchaseDateBalance, 'saleDate' | 'saleKind'>,
+): SaleKind | null =>
+  purchase.saleDate === null ? null : (purchase.saleKind ?? SaleKind.TRADE);
+
 /** 매수분 엔티티를 응답 필드만 담은 객체로 바꾼다 (relation userBalance 등 다른 필드는 내보내지 않는다) */
 function toPurchaseBalanceResponse(
   purchase: PurchaseDateBalance,
@@ -1140,6 +1327,10 @@ function toPurchaseBalanceResponse(
     price: purchase.price,
     saleDate: purchase.saleDate,
     exchangeRate: purchase.exchangeRate,
+    // 매도 조건 없이 새로 저장한 행은 엔티티에 값이 없어(undefined) null로 채운다
+    salePrice: purchase.salePrice ?? null,
+    saleExchangeRate: purchase.saleExchangeRate ?? null,
+    saleKind: saleKindOf(purchase),
     createdAt: purchase.createdAt,
     updatedAt: purchase.updatedAt,
   };

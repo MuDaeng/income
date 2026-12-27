@@ -3,9 +3,19 @@ import { Currency } from '@app/common';
 import {
   krwPriceDate,
   priceLookupDate,
+  tradePriceLookupDate,
   usdPriceDate,
   usdStartLookupDate,
 } from '../../src/security/price-date.js';
+
+describe('tradePriceLookupDate', () => {
+  it('USD 체결일은 미국 거래일이라 그대로, KRW는 15:30 전이면 전날까지', () => {
+    const morning = new Date('2026-11-27T01:00:00Z');
+    expect(tradePriceLookupDate(Currency.USD, '2026-11-26', morning)).toBe('2026-11-26');
+    expect(tradePriceLookupDate(Currency.KRW, '2026-11-27', morning)).toBe('2026-11-26');
+    expect(tradePriceLookupDate(Currency.KRW, '2026-11-20', morning)).toBe('2026-11-20');
+  });
+});
 
 describe('krwPriceDate', () => {
   it('한국 시간 15:30 전이면 어제, 15:30부터 오늘', () => {

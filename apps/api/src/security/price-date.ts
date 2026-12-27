@@ -58,6 +58,20 @@ export const priceLookupDate = (
 };
 
 /**
+ * 체결일(매수일·매도일) 당일의 종가를 찾을 때 볼 마지막 시세 날짜.
+ * USD 체결일은 시세와 같은 미국 거래일로 저장되므로(직접 등록은 그 날짜 시세의 저가~고가로 검증, KIS는 현지 날짜)
+ * priceLookupDate처럼 하루 당기지 않는다. KRW는 15:30 장 마감 전이면 전날까지
+ */
+export const tradePriceLookupDate = (
+  currency: Currency,
+  tradeDate: string,
+  now: Date = new Date(),
+): string =>
+  currency === Currency.USD
+    ? tradeDate
+    : priceLookupDate(currency, tradeDate, now);
+
+/**
  * 기간 수익률에서 USD 시작 기준 종가를 찾을 마지막 날짜. 시작일의 미국 하루치(시작일 기준 가장 최근에 끝난
  * 미국 거래일의 변동)가 기간에 들어가도록, 그 거래일 직전 종가를 고른다.
  * - lookupDate: 시작일의 미국 날짜(priceLookupDate(USD, from) = from − 1)

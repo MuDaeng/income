@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { SaleKind } from '@app/common';
 
 /**
  * 매수분(매수일별 잔고) 하나. 등록·매도·환율 수정·계좌 이동 응답.
@@ -39,6 +40,23 @@ export class PurchaseBalanceResponse {
     description: '저장된 구매 환율 (1 USD당 원화). KRW 종목이거나 저장하지 않았으면 null',
   })
   exchangeRate: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '저장된 매도가 (종목 통화, 매도일 기준 1주당). 보유 중이거나 저장하지 않았으면(조회 시 추정) null',
+  })
+  salePrice: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '저장된 매도 환율 (1 USD당 원화). KRW 종목이거나 저장하지 않았으면 null',
+  })
+  saleExchangeRate: string | null;
+
+  @ApiProperty({ enum: SaleKind, enumName: 'SaleKind', nullable: true, description: '매도 종류: TRADE 매매, TRANSFER_OUT 출고. 보유 중이면 null' })
+  saleKind: SaleKind | null;
 
   @ApiProperty({ description: '생성 시각' })
   createdAt: Date;

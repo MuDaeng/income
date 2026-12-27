@@ -11,7 +11,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `securities.md`: security search, `/daily-securities`, `GET /dividends`, `SecurityRefresher` online refresh, ex-dividend dates
 - `stock-splits.md`: `StockSplit`, share-count conversion rules per endpoint, selling after a split, collection, limits
 - `accounts.md`: `Account` entity and API, account resolution (`AccountWriter.resolve`)
-- `purchases.md`: `POST /balance`, sell and bulk sell, `/balance/purchases` list/edit/delete/move, purchase exchange rate, `PurchaseBalanceResponse`
+- `purchases.md`: `POST /balance`, sell and bulk sell, sale price and realized profit, `/balance/purchases` list/edit/delete/move, purchase exchange rate, `PurchaseBalanceResponse`
 - `broker-import.md`: Toss, KIS and Kiwoom bulk imports, stock lending
 - `dividends.md`: `/balance/dividends`, pre-tax and after-tax, tax-free dividends, `/balance/dividend-metrics`
 - `returns.md`: `/balance/returns`, real return (reinvestment), cumulative split, `/balance/monthly`
@@ -74,7 +74,7 @@ Reuse these instead of writing a private copy in a feature file.
   - `date-range.ts`: `isOrderedDateRange`, `isIsoDate`, `dateRangeFilter`, `YEAR_MONTH`/`isYearMonth` ('YYYY-MM' check for schemas).
   - `error-message.ts` (`errorMessage`), `sleep.ts`, `upsert-in-chunks.ts` (`upsertInChunks`, 1,000 rows per `upsert`), `insert-in-chunks.ts` (`insertInChunks`, 1,000 rows per `insert`), both on `in-chunks.ts` (`forEachChunk`, `DB_WRITE_CHUNK`), `collection.ts` (`groupBy` → `Map<string, T[]>` in first-seen key order), `like-pattern.ts` (`escapeLike`, escapes `\ % _` for a `Like()` pattern), `kst-date-time.ts` (`parseKstDateTime`/`formatKstDateTime`, KST wall-clock `YYYY-MM-DDTHH:mm:ss` ↔ `Date` for `DATETIME` columns).
 - `libs/common/src/security/`: `currency-decimal.ts` (`truncateByCurrency`, `toKrw`/`toUsd`, `truncateRate` = 6 decimals for exchange and percent rates, `parseKrwPrice`, `parseDecimalOrZero`) and `isSupportedCurrency` (`currency.enum.ts`, KRW·USD).
-- `apps/api`: `balance/holding.ts` `isHeldOn`, `balance/money.ts` `sumDecimals`, `balance/return-rate.ts` (`returnRate`, `percentOf`, `realReturn`), `security/price-date.ts` (`priceLookupDate`, `krwPriceDate`, `usdPriceDate`), `security/stock-split.ts` and `balance/purchase-basis.ts` (split conversion; never multiply a stored `PurchaseDateBalance.amount` by a price of another date directly).
+- `apps/api`: `balance/holding.ts` `isHeldOn`, `balance/money.ts` `sumDecimals`, `balance/return-rate.ts` (`returnRate`, `percentOf`, `realReturn`), `balance/sale.ts` (sale price, realized profit), `security/price-date.ts` (`priceLookupDate`, `tradePriceLookupDate` for the close of a purchase/sale date, `krwPriceDate`, `usdPriceDate`), `security/stock-split.ts` and `balance/purchase-basis.ts` (split conversion; never multiply a stored `PurchaseDateBalance.amount` by a price of another date directly).
 
 ## Controllers and decorators
 

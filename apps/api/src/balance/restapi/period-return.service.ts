@@ -4,6 +4,7 @@ import {
   addDays,
   Currency,
   type DailyExchangeRate,
+  type DailySecurity,
   groupBy,
   type PurchaseDateBalance,
   Security,
@@ -44,6 +45,14 @@ import {
 } from '../purchase-basis.js';
 import { PurchaseReader } from '../purchase.reader.js';
 import {
+  isTradeSale,
+  type RealizedLot,
+  type RealizedSummary,
+  summarizeRealized,
+  totalRealized,
+} from '../sale.js';
+import { SaleReader } from '../sale.reader.js';
+import {
   dividendFundedShares,
   realReturn,
   returnRate,
@@ -55,6 +64,7 @@ export class PeriodReturnService {
     private readonly securityReader: SecurityReader,
     private readonly purchaseReader: PurchaseReader,
     private readonly purchaseRateReader: PurchaseRateReader,
+    private readonly saleReader: SaleReader,
     private readonly dailyPriceReader: DailyPriceReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
@@ -73,9 +83,12 @@ export class PeriodReturnService {
    *    - 수량은 시작·종료 각각 고른 종가 날짜의 주식 수 기준으로 분할을 환산한다. 원금은 분할과 무관하다
    * 3. 기간 배당금 = DividendHistoryCalculator 결과(지급일이 [from, to])를 종목별로 합산.
    *    같은 결과에서 처음(첫 매수일)부터 to까지 세후 배당 누계도 종목별로 모아 원금 대비 배당금·실제 원금 비율을 낸다
-   * 4. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목. 실제 수익(배당 전액 재투자 기준, realReturn):
-   *    실제 원금 = 기준금액 − 배당금, 실제 수익금 = (평가금액 − 기준금액) + 배당금, 실제 수익률 = 실제 수익금 / 실제 원금.
-   *    세후도 같은 식에 세후 배당금을 쓴다
+   * 4. 매매손익 = 기간 중 판 매매 행(매도일이 [from, to], 출고 제외)의 매도금액 − 그 행의 기준금액(2와 같은 규칙).
+   *    종료일 당일 매도분은 보유가 아니므로(isHeldOn) 여기에 들어가고, 시작일 전 매도분은 앞 기간의 매매손익이다
+   * 5. 종목 = 종료일 보유 종목 ∪ 기간 중 배당 받은 종목 ∪ 기간 중 판 종목. 실제 수익(배당·매도 대금 전액 재투자 기준, realReturn):
+   *    실제 원금 = 기준금액 − 매매손익 − 배당금, 실제 수익금 = (평가금액 − 기준금액) + 매매손익 + 배당금,
+   *    실제 수익률 = 실제 수익금 / 실제 원금. 세후도 같은 매매손익에 세후 배당금을 쓴다(양도세 미반영).
+   *    evaluation 구역은 종료일 보유분만 다룬다
    * 합계는 응답에 보이는 종목별 값(버림 후)을 더한다.
    * accountId를 주면 그 계좌 매수분만으로 원금·평가·배당을 계산, 없으면 전체 계좌.
    * from을 생략하면 처음부터(모든 매수분의 기준금액 = 원금, 배당은 처음부터), to를 생략하면 오늘(Asia/Seoul).
@@ -96,6 +109,17 @@ export class PeriodReturnService {
     );
     const heldBySecurity = groupBy(
       purchases.filter((purchase) => isHeldOn(purchase, to)),
+      (purchase) => purchase.securityId,
+    );
+
+    // 기간 중 판 매매 행. 매도일 >= 매수일이라 모두 종료일까지 산 것이다
+    const soldBySecurity = groupBy(
+      purchases
+        .filter(isTradeSale)
+        .filter(
+          ({ saleDate }) =>
+            (from === null || saleDate >= from) && saleDate <= to,
+        ),
       (purchase) => purchase.securityId,
     );
 
@@ -148,10 +172,11 @@ export class PeriodReturnService {
       dividends.set(item.securityId, sum);
     }
 
-    // 4. 대상 종목
+    // 5. 대상 종목
     const targets = await this.securityReader.findSupportedByIds([
       ...heldBySecurity.keys(),
       ...dividends.keys(),
+      ...soldBySecurity.keys(),
     ]);
 
     const hasUsd = targets.some(
@@ -165,37 +190,64 @@ export class PeriodReturnService {
       throw new NotFoundException('종료일 이전의 USD 환율 정보가 없습니다.');
     }
 
-    // 시작일 전 매수한 USD 보유분이 있으면 시작일 전날(이전 최근) 환율. 없으면 그 매수분은 원금 기준
-    const hasUsdBeforeFrom = targets.some(
-      (s) =>
-        s.currency === Currency.USD &&
-        (heldBySecurity.get(s.id) ?? []).some((p) => boughtBefore(p, from)),
-    );
+    // 시작일 전 매수한 USD 보유분·매도분이 있으면 시작일 전날(이전 최근) 환율. 없으면 그 매수분은 원금 기준
+    const hasUsdBeforeFrom = (rows: Map<string, PurchaseDateBalance[]>) =>
+      targets.some(
+        (s) =>
+          s.currency === Currency.USD &&
+          (rows.get(s.id) ?? []).some((p) => boughtBefore(p, from)),
+      );
+    const hasHeldUsdBeforeFrom = hasUsdBeforeFrom(heldBySecurity);
     const startRate =
-      hasUsdBeforeFrom && from !== null
+      (hasHeldUsdBeforeFrom || hasUsdBeforeFrom(soldBySecurity)) &&
+      from !== null
         ? await this.exchangeRateReader.findUsdOnOrBefore(
             startValuationDate(from),
             rateCache,
           )
         : null;
 
-    // 1~2. 평가
+    // 1~2, 4. 평가와 매매손익
     const splits = await this.stockSplitReader.findBySecurityIds(
       targets.map((security) => security.id),
     );
     const evaluationItems: EvaluationItemDto[] = [];
+    const realizedItems: RealizedSummary[] = [];
+    const closeCache = new Map<string, DailySecurity | null>();
     for (const security of targets) {
+      const held = heldBySecurity.get(security.id) ?? [];
+      const sold = soldBySecurity.get(security.id) ?? [];
+      const start: StartValuation = {
+        daily: await this.findStartDaily(security, [...held, ...sold], from),
+        rate: startRate,
+      };
+      const ratios = splits.of(security.id);
       evaluationItems.push(
         await this.evaluate(
           security,
-          heldBySecurity.get(security.id) ?? [],
+          held,
           { from, to },
           endRate,
-          startRate,
+          start,
           rateCache,
-          splits.of(security.id),
+          ratios,
         ),
       );
+      const lots: RealizedLot[] = [];
+      for (const purchase of sold) {
+        lots.push(
+          await this.realize(
+            security.currency,
+            purchase,
+            from,
+            start,
+            closeCache,
+            rateCache,
+            ratios,
+          ),
+        );
+      }
+      realizedItems.push(summarizeRealized(lots));
     }
 
     const dividendItems: DividendSumItemDto[] = targets.map((security) => {
@@ -232,6 +284,7 @@ export class PeriodReturnService {
           dividendAmount,
           afterTaxDividendAmount,
           toKrw(cumulativeAfterTax.get(e.securityId) ?? 0),
+          realizedItems[i],
         ),
       };
     });
@@ -258,10 +311,14 @@ export class PeriodReturnService {
       to,
       exchangeRate: endRate ? new Decimal(endRate.closingRate).toString() : null,
       exchangeRateDate: endRate?.date ?? null,
-      startExchangeRate: startRate
-        ? new Decimal(startRate.closingRate).toString()
+      // 보유분의 기준금액에 쓴 환율. 매도분에만 썼으면 null
+      startExchangeRate:
+        startRate && hasHeldUsdBeforeFrom
+          ? new Decimal(startRate.closingRate).toString()
+          : null,
+      startExchangeRateDate: hasHeldUsdBeforeFrom
+        ? (startRate?.date ?? null)
         : null,
-      startExchangeRateDate: startRate?.date ?? null,
       evaluation: {
         items: evaluationItems,
         total: {
@@ -295,11 +352,18 @@ export class PeriodReturnService {
           },
           toKrw(dividendKrwSum),
           toKrw(afterTaxDividendKrwSum),
+          // 누계는 원금(종료일 보유분)과 견주는 값이라, 기간 중 팔기만 한 종목은 넣지 않는다
           toKrw(
             sumDecimals(
-              totalItems.map((item) => item.cumulativeAfterTaxDividendAmount),
+              totalItems
+                .filter(
+                  ({ securityId }) =>
+                    heldBySecurity.has(securityId) || dividends.has(securityId),
+                )
+                .map((item) => item.cumulativeAfterTaxDividendAmount),
             ),
           ),
+          totalRealized(realizedItems),
         ),
       },
     };
@@ -326,6 +390,64 @@ export class PeriodReturnService {
     );
   }
 
+  /** 종목의 시작 기준 종가 (시작일 전날 이전 최근). 시작일 전 매수분이 없거나 시세가 없으면 null */
+  private async findStartDaily(
+    { id, currency }: Security,
+    purchases: PurchaseDateBalance[],
+    from: string | null,
+  ): Promise<DailySecurity | null> {
+    if (from === null || !purchases.some((p) => boughtBefore(p, from))) {
+      return null;
+    }
+    return this.dailyPriceReader.findLatestOnOrBefore(
+      id,
+      currency === Currency.USD
+        ? await this.usdStartPriceDate(id, from)
+        : priceLookupDate(currency, startValuationDate(from)),
+    );
+  }
+
+  /**
+   * 기간 중 판 매매 행 하나의 원화 매매손익 = 매도금액 − 기준금액(보유분과 같은 규칙: 시작 종가 평가액, 없으면 원금).
+   * 매도가·환율을 저장값으로도 시세로도 알 수 없으면 null (404를 내지 않고 응답에 건수로 알린다)
+   */
+  private async realize(
+    currency: Currency,
+    purchase: PurchaseDateBalance & { saleDate: string },
+    from: string | null,
+    start: StartValuation,
+    closeCache: Map<string, DailySecurity | null>,
+    rateCache: Map<string, DailyExchangeRate | null>,
+    splits: readonly SplitRatio[],
+  ): Promise<RealizedLot> {
+    const sale = await this.saleReader.findSale(
+      purchase,
+      currency,
+      splits,
+      closeCache,
+    );
+    if (!sale) {
+      return { krwProfit: null, estimated: false };
+    }
+    const { estimated } = sale;
+    const startValue = startValueOf(purchase, currency, from, start, splits);
+    if (currency !== Currency.USD) {
+      const base = startValue?.krwValue ?? purchaseCost(purchase);
+      return { krwProfit: sale.amount.minus(base), estimated };
+    }
+    const saleRate = await this.saleReader.findUsdRate(purchase, rateCache);
+    let base = startValue?.krwValue ?? null;
+    if (base === null) {
+      const rate = await this.purchaseRateReader.findRate(purchase, rateCache);
+      base = rate === null ? null : purchaseCost(purchase).times(rate);
+    }
+    return {
+      krwProfit:
+        saleRate && base ? sale.amount.times(saleRate.rate).minus(base) : null,
+      estimated,
+    };
+  }
+
   /**
    * 종목 하나의 종료일 보유 수량·원금·기준금액·평가금액. 보유 수량이 0이면 모두 0.
    * 기준금액: 시작일 전 매수분은 시작일 전날(이전 최근) 종가 × 수량(USD는 시작일 전날 환율),
@@ -337,25 +459,13 @@ export class PeriodReturnService {
     held: PurchaseDateBalance[],
     period: { from: string | null; to: string },
     endRate: DailyExchangeRate | null,
-    startRate: DailyExchangeRate | null,
+    start: StartValuation,
     rateCache: Map<string, DailyExchangeRate | null>,
     splits: readonly SplitRatio[],
   ): Promise<EvaluationItemDto> {
     const { currency } = security;
     const isUsd = currency === Currency.USD;
-    // KRW는 장 마감(15:30) 전이면 전날까지, USD는 하루 전(미국 거래일)까지의 종가
-    const priceDateOf = (date: string): string => priceLookupDate(currency, date);
-
-    const startFrom = period.from;
-    const startDaily =
-      startFrom !== null && held.some((p) => boughtBefore(p, startFrom))
-        ? await this.dailyPriceReader.findLatestOnOrBefore(
-            security.id,
-            isUsd
-              ? await this.usdStartPriceDate(security.id, startFrom)
-              : priceDateOf(startValuationDate(startFrom)),
-          )
-        : null;
+    const startDaily = start.daily;
 
     let cost = new Decimal(0);
     let krwCost = new Decimal(0);
@@ -374,20 +484,16 @@ export class PeriodReturnService {
       cost = cost.plus(lotCost);
       krwCost = krwCost.plus(krwPurchaseCost);
 
-      if (
-        boughtBefore(purchase, period.from) &&
-        startDaily !== null &&
-        startDaily.date >= purchase.purchaseDate &&
-        (!isUsd || startRate !== null)
-      ) {
-        const startValue = multiplyShares(
-          quantityOn(purchase, splits, startDaily.date),
-          startDaily.closingPrice,
-        );
-        baseCost = baseCost.plus(startValue);
-        krwBase = krwBase.plus(
-          isUsd ? startValue.times(startRate!.closingRate) : startValue,
-        );
+      const startValue = startValueOf(
+        purchase,
+        currency,
+        period.from,
+        start,
+        splits,
+      );
+      if (startValue) {
+        baseCost = baseCost.plus(startValue.value);
+        krwBase = krwBase.plus(startValue.krwValue);
         startUsed = true;
       } else {
         baseCost = baseCost.plus(lotCost);
@@ -426,7 +532,8 @@ export class PeriodReturnService {
 
     const daily = await this.dailyPriceReader.findLatestOnOrBefore(
       security.id,
-      priceDateOf(period.to),
+      // KRW는 장 마감(15:30) 전이면 전날까지, USD는 하루 전(미국 거래일)까지의 종가
+      priceLookupDate(currency, period.to),
     );
     if (!daily) {
       throw new NotFoundException(
@@ -480,8 +587,42 @@ const boughtBefore = (
   from: string | null,
 ): boolean => from !== null && purchase.purchaseDate < from;
 
+/** 시작 기준 평가에 쓰는 시작일 전날(이전 최근) 종가와 USD 환율 */
+interface StartValuation {
+  daily: DailySecurity | null;
+  rate: DailyExchangeRate | null;
+}
+
 /**
- * 실제 수익 항목: 원금·기준금액·평가금액 + 세전/세후 기간 배당금으로 실제 원금·수익금·수익률 (realReturn),
+ * 시작일 전 매수분의 시작 기준 평가액(종목 통화·원화). 기간 중(시작일 당일 포함) 매수분이거나,
+ * 종가·환율이 없거나 종가가 매수일보다 앞서면(시세 누락) null → 원금이 기준금액
+ */
+const startValueOf = (
+  purchase: PurchaseDateBalance,
+  currency: Currency,
+  from: string | null,
+  { daily, rate }: StartValuation,
+  splits: readonly SplitRatio[],
+): { value: Decimal; krwValue: Decimal } | null => {
+  if (
+    !boughtBefore(purchase, from) ||
+    daily === null ||
+    daily.date < purchase.purchaseDate
+  ) {
+    return null;
+  }
+  const value = multiplyShares(
+    quantityOn(purchase, splits, daily.date),
+    daily.closingPrice,
+  );
+  if (currency !== Currency.USD) {
+    return { value, krwValue: value };
+  }
+  return rate ? { value, krwValue: value.times(rate.closingRate) } : null;
+};
+
+/**
+ * 실제 수익 항목: 원금·기준금액·평가금액 + 기간 매매손익 + 세전/세후 기간 배당금으로 실제 원금·수익금·수익률 (realReturn),
  * 처음(첫 매수일)부터 종료일까지 세후 배당 누계로 원금 대비 배당금·실제 원금 비율 (dividendFundedShares)
  */
 const realReturnFields = (
@@ -495,20 +636,25 @@ const realReturnFields = (
   dividendAmount: string,
   afterTaxDividendAmount: string,
   cumulativeAfterTaxDividendAmount: string,
+  realized: RealizedSummary,
 ): Omit<TotalReturnItemDto, 'securityId' | 'name'> => {
   const real = realReturn(
     amounts.baseAmount,
     amounts.evaluationAmount,
     dividendAmount,
     afterTaxDividendAmount,
+    realized.realizedProfit,
   );
   const afterTax = realReturn(
     amounts.baseAmount,
     amounts.evaluationAmount,
     afterTaxDividendAmount,
+    afterTaxDividendAmount,
+    realized.realizedProfit,
   );
   return {
     ...amounts,
+    ...realized,
     dividendAmount,
     principalAmount: real.principalAmount,
     profit: real.profit,

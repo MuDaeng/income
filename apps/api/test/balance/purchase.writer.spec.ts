@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Currency, PurchaseDateBalance, UserBalance } from '@app/common';
+import { Currency, PurchaseDateBalance, SaleKind, UserBalance } from '@app/common';
 import { BadRequestException } from '@nestjs/common';
 import { Decimal } from 'decimal.js';
 import { IsNull } from 'typeorm';
@@ -114,6 +114,84 @@ describe('PurchaseWriter', () => {
       await writer.moveAccount(purchase(), 1);
 
       expect(purchaseDateBalanceRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('매도 조건 (매도가·환율·종류)', () => {
+    const TERMS = {
+      salePrice: '120.000000',
+      saleExchangeRate: '1400.000000',
+      saleKind: SaleKind.TRADE,
+    };
+    const lot = (sequence: number, amount: string) =>
+      ({
+        userId: 1,
+        accountId: 1,
+        securityId: 'A',
+        purchaseDate: '2026-01-02',
+        sequence,
+        amount,
+        price: '100.000000',
+        exchangeRate: null,
+        basisDate: null,
+        saleDate: null,
+        salePrice: null,
+        saleExchangeRate: null,
+        saleKind: SaleKind.TRADE,
+      }) as PurchaseDateBalance;
+    /** 저장된 매도 행. findOne이 where의 매도 조건까지 맞을 때만 돌려준다 */
+    let soldRow: PurchaseDateBalance;
+
+    beforeEach(() => {
+      soldRow = Object.assign(lot(9, '1.000000'), { saleDate: '2026-02-02' }, TERMS);
+      purchaseDateBalanceRepository.save.mockImplementation((row: object) => Promise.resolve(row));
+      purchaseDateBalanceRepository.create.mockImplementation((row: object) => row);
+      purchaseDateBalanceRepository.findOne.mockImplementation(
+        ({ where, order }: { where: Partial<PurchaseDateBalance>; order?: object }) =>
+          Promise.resolve(
+            order ||
+              (where.salePrice === soldRow.salePrice &&
+                where.saleExchangeRate === soldRow.saleExchangeRate &&
+                where.saleKind === soldRow.saleKind)
+              ? soldRow
+              : null,
+          ),
+      );
+    });
+
+    it('LIFO로 판 행마다 매도 조건을 저장한다 (전량은 그 행에, 일부는 새 행에)', async () => {
+      const newest = lot(2, '3.000000');
+      const oldest = lot(1, '10.000000');
+      purchaseDateBalanceRepository.find.mockResolvedValue([newest, oldest]);
+      const terms = { ...TERMS, salePrice: '130.000000' };
+
+      const sold = await writer.sellLifo(1, 1, 'A', new Decimal(5), '2026-02-02', Currency.USD, [], terms);
+
+      expect(sold).toHaveLength(2);
+      expect(sold[0]).toBe(newest);
+      expect(sold[0]).toMatchObject({ amount: '3.000000', saleDate: '2026-02-02', ...terms });
+      expect(sold[1]).toMatchObject({ sequence: 10, amount: '2.000000', ...terms });
+      // 남은 매수분에는 매도 조건이 없다
+      expect(oldest).toMatchObject({ amount: '8.000000', saleDate: null, salePrice: null });
+    });
+
+    it('매도가·환율·종류가 모두 같은 행에만 합친다', async () => {
+      expect(await writer.sell(lot(1, '10'), 2, '2026-02-02', Currency.USD, [], TERMS)).toBe(soldRow);
+      expect(soldRow.amount).toBe('3.000000');
+
+      for (const changed of [
+        { salePrice: '121.000000' },
+        { salePrice: null },
+        { saleExchangeRate: '1401.000000' },
+        { saleKind: SaleKind.TRANSFER_OUT },
+      ]) {
+        const sold = await writer.sell(
+          lot(1, '10'), 2, '2026-02-02', Currency.USD, [], { ...TERMS, ...changed },
+        );
+        expect(sold).not.toBe(soldRow);
+        expect(sold).toMatchObject({ amount: '2.000000', ...changed });
+      }
+      expect(soldRow.amount).toBe('3.000000');
     });
   });
 

@@ -11,6 +11,7 @@ import {
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
+import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
@@ -46,6 +47,8 @@ const RATES: Record<string, string> = {
   '2026-11-06': '1350.000000',
 };
 
+const NO_SALE = { realizedProfit: '0', estimatedSaleCount: 0, missingSaleCount: 0 };
+
 describe('PeriodReturnService.getPeriodReturn', () => {
   /** 종목 id별 분할. 분할 테스트에서만 채운다 */
   const splits: Record<string, ReturnType<typeof splitOf>[]> = {};
@@ -65,6 +68,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
         PeriodReturnService,
         PurchaseReader,
         PurchaseRateReader,
+        SaleReader,
         DailyPriceReader,
         ExchangeRateReader,
         { provide: getRepositoryToken(PurchaseDateBalance), useValue: purchaseDateBalanceRepository },
@@ -220,6 +224,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       boughtBaseAmount: '7400000',
       evaluationAmount: '6000000',
       dividendAmount: '75000',
+      ...NO_SALE,
       // 실제 원금 = 7,400,000 − 63,450 (재투자한 세후 배당), 실제 수익금 = (6,000,000 − 7,400,000) + 75,000
       principalAmount: '7336550',
       profit: '-1325000',
@@ -243,13 +248,18 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       boughtBaseAmount: '9554000',
       evaluationAmount: '8227500',
       dividendAmount: '82110',
-      principalAmount: '9484521',
-      profit: '-1244390',
-      returnRate: '-13.12',
+      // 삼성전자 10주: 매도가가 없어 매도일(06-01) 이전 최근 종가 40,000으로 추정 → 400,000 − 500,000
+      realizedProfit: '-100000',
+      estimatedSaleCount: 1,
+      missingSaleCount: 0,
+      // 9,554,000 + 100,000 − 69,479
+      principalAmount: '9584521',
+      profit: '-1344390',
+      returnRate: '-14.02',
       afterTaxDividendAmount: '69479',
-      afterTaxPrincipalAmount: '9484521',
-      afterTaxProfit: '-1257021',
-      afterTaxReturnRate: '-13.25',
+      afterTaxPrincipalAmount: '9584521',
+      afterTaxProfit: '-1357021',
+      afterTaxReturnRate: '-14.15',
       cumulativeAfterTaxDividendAmount: '69479',
       cumulativePrincipalAmount: '9484521',
       cumulativeDividendShare: '0.72',
@@ -606,6 +616,7 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       boughtBaseAmount: '0',
       evaluationAmount: '0',
       dividendAmount: '0',
+      ...NO_SALE,
       principalAmount: '0',
       profit: '0',
       // 실제 원금 0 → 수익률 없음
@@ -638,6 +649,172 @@ describe('PeriodReturnService.getPeriodReturn', () => {
       [{ id: 1, rules: [] }, { to: range.to, accountId: 2 }, expect.any(Array)],
       [{ id: 1, rules: [] }, { to: range.to }, expect.any(Array)],
     ]);
+  });
+
+  describe('매매손익', () => {
+    const user = { id: 1, rules: [] };
+    // 02-02(105) 뒤로 이어지는 미국 거래일
+    const USD_BARS = {
+      '2026-02-03': '106.000000',
+      '2026-02-04': '107.000000',
+      '2026-02-05': '104.000000',
+    };
+    const sold = (
+      id: string,
+      purchaseDate: string,
+      saleDate: string | null,
+      values: object = {},
+    ) => ({ ...purchase(id, purchaseDate, '1.000000', '100.000000', saleDate), ...values });
+    const totalOf = async (from: string | undefined, to: string) =>
+      (await service.getPeriodReturn(user, { from, to })).total;
+
+    beforeEach(() => {
+      dividendHistoryCalculator.calculate.mockResolvedValue({ months: [] });
+      PRICES[KRW.id] = {
+        '2026-03-02': '110.000000',
+        '2026-03-03': '130.000000',
+        '2026-03-04': '125.000000',
+        '2026-03-05': '140.000000',
+        '2026-03-06': '150.000000',
+      };
+      Object.assign(PRICES[USD.id], USD_BARS);
+    });
+    afterEach(() => {
+      PRICES[KRW.id] = { '2026-11-06': '4000.000000' };
+      for (const date of Object.keys(USD_BARS)) {
+        delete PRICES[USD.id][date];
+      }
+      for (const id of Object.keys(splits)) {
+        delete splits[id];
+      }
+    });
+
+    it('시작일 전 매수분은 시작 종가, 기간 중 매수분은 원금을 기준으로 하고 from·to 당일 매도를 넣는다', async () => {
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        // from 당일 매도: 145 − 110(03-02 종가)
+        sold(KRW.id, '2026-01-02', '2026-03-03', { salePrice: '145.000000' }),
+        // to 당일 매도, 기간 중 매수: 160 − 100
+        sold(KRW.id, '2026-03-03', '2026-03-05', { salePrice: '160.000000' }),
+        // 당일 매수매도: 90 − 100
+        sold(KRW.id, '2026-03-04', '2026-03-04', { salePrice: '90.000000' }),
+        // 기간 밖: from 전날, to 다음 날(이건 보유분)
+        sold(KRW.id, '2026-01-02', '2026-03-02', { salePrice: '999.000000' }),
+        sold(KRW.id, '2026-01-02', '2026-03-06', { salePrice: '999.000000' }),
+        // 출고
+        sold(KRW.id, '2026-01-02', '2026-03-04', { saleKind: 'TRANSFER_OUT' }),
+      ]);
+
+      const { total } = await totalOf('2026-03-03', '2026-03-05');
+
+      // 보유분 110 → 140, 매매손익 35 + 60 − 10
+      expect(total).toMatchObject({
+        baseAmount: '110',
+        evaluationAmount: '140',
+        realizedProfit: '85',
+        estimatedSaleCount: 0,
+        missingSaleCount: 0,
+        principalAmount: '25',
+        profit: '115',
+        afterTaxProfit: '115',
+        returnRate: '460.00',
+      });
+    });
+
+    it('기간을 어디서 나눠도 수익금 합이 전체 기간 수익금과 같다 (전량·일부 매도, 분할, 추정 포함)', async () => {
+      splits[KRW.id] = [splitOf('2026-03-04', '1.000000', '2.000000')];
+      PRICES[KRW.id] = {
+        '2026-03-02': '110.000000',
+        '2026-03-03': '130.000000',
+        '2026-03-04': '62.000000',
+        '2026-03-05': '70.000000',
+        '2026-03-06': '75.000000',
+      };
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        { ...sold(KRW.id, '2026-01-02', null), amount: '7.000000' },
+        // 분할 뒤에 판 행 (매도일 기준 6주 × 50원으로 다시 저장됨)
+        { ...sold(KRW.id, '2026-01-02', '2026-03-05', { basisDate: '2026-03-05', salePrice: '71.000000' }), amount: '6.000000', price: '50.000000' },
+        // 분할 전 매도(추정), 분할일 당일 매도(매도일 기준 저장, 추정)
+        sold(KRW.id, '2026-01-02', '2026-03-03'),
+        { ...sold(KRW.id, '2026-03-03', '2026-03-04', { basisDate: '2026-03-04' }), amount: '2.000000', price: '64.000000' },
+        // 분할 뒤 당일 매수매도
+        sold(KRW.id, '2026-03-05', '2026-03-05', { salePrice: '72.000000' }),
+      ]);
+      const dates = ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06'];
+      const profitOf = async (from: string | undefined, to: string) =>
+        Number((await totalOf(from, to)).total.profit);
+
+      const whole = await profitOf(undefined, '2026-03-06');
+      for (let i = 0; i < dates.length - 1; i++) {
+        const parts =
+          (await profitOf(undefined, dates[i])) + (await profitOf(dates[i + 1], '2026-03-06'));
+        expect(parts, dates[i]).toBe(whole);
+      }
+      // 14주 × 75 − 700 | 6 × 71 − 300 | 130 − 100 | 2 × 62 − 128 | 72 − 100
+      expect(whole).toBe(350 + 126 + 30 - 4 - 28);
+    });
+
+    it('USD: 저장된 매도 환율·없으면 매도일 환율로 환산하고, 기간을 나눠도 합이 같다', async () => {
+      securityRepository.findBy.mockResolvedValue([USD]);
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        // 108 × 1460 − 100 × 1400
+        sold(USD.id, '2026-01-02', '2026-02-05', { salePrice: '108.000000', saleExchangeRate: '1460.000000' }),
+        // 추정 104(02-05 종가) × 1450 − 100 × 1400
+        sold(USD.id, '2026-01-02', '2026-02-10'),
+      ]);
+      const profitOf = async (from: string | undefined, to: string) =>
+        Number((await totalOf(from, to)).total.profit);
+
+      const { items, total } = await totalOf(undefined, '2026-02-10');
+      expect(items).toHaveLength(1);
+      expect(total).toMatchObject({ realizedProfit: '28480', estimatedSaleCount: 1, returnRate: null });
+      // 02-04(수) | 02-05(목)로 나눔
+      expect((await profitOf(undefined, '2026-02-04')) + (await profitOf('2026-02-05', '2026-02-10'))).toBe(28480);
+    });
+
+    it('판 종목만 있어도 목록에 나오고 evaluation 합계·보유 환율 필드는 그대로다', async () => {
+      securityRepository.findBy.mockResolvedValue([USD]);
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        sold(USD.id, '2026-01-02', '2026-02-05', { salePrice: '90.000000' }),
+      ]);
+
+      const result = await service.getPeriodReturn(user, { from: '2026-02-04', to: '2026-02-10' });
+
+      expect(result.evaluation.total).toMatchObject({ baseAmount: '0', evaluationAmount: '0', profit: '0' });
+      expect(result.startExchangeRate).toBeNull();
+      expect(result.startExchangeRateDate).toBeNull();
+      expect(result.exchangeRate).toBeNull();
+      // 02-02 종가는 02-04 시작의 시작 종가: 90 × 1450 − 105 × 1450
+      expect(result.total.items[0]).toMatchObject({ securityId: USD.id, realizedProfit: '-21750', returnRate: null });
+    });
+
+    it('종가나 환율이 없는 매도는 404 대신 빼고 건수로 알린다', async () => {
+      securityRepository.findBy.mockResolvedValue([KRW, USD]);
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        sold(KRW.id, '2025-12-01', '2025-12-10'),
+        // 매수 환율 없음(첫 환율 이전)
+        sold(USD.id, '2025-12-01', '2026-02-05', { salePrice: '90.000000' }),
+      ]);
+
+      expect((await totalOf(undefined, '2026-03-05')).total).toMatchObject({
+        realizedProfit: '0',
+        estimatedSaleCount: 0,
+        missingSaleCount: 2,
+      });
+    });
+
+    it('기간 중 팔기만 한 종목의 배당 누계는 합계의 누계에 넣지 않는다', async () => {
+      purchaseDateBalanceRepository.find.mockResolvedValue([
+        sold(KRW.id, '2026-01-02', '2026-03-04', { salePrice: '120.000000' }),
+        sold(SOLD.id, '2026-01-02', null),
+      ]);
+      dividendHistoryCalculator.calculate.mockResolvedValue({
+        months: [{ items: [{ securityId: KRW.id, paymentDate: '2026-02-10', usdAmount: null, krwAmount: '10', afterTaxUsdAmount: null, afterTaxKrwAmount: '8' }] }],
+      });
+
+      const { total } = await totalOf('2026-03-03', '2026-03-05');
+
+      expect(total).toMatchObject({ realizedProfit: '10', cumulativeAfterTaxDividendAmount: '0' });
+    });
   });
 
   describe('from·to 생략', () => {

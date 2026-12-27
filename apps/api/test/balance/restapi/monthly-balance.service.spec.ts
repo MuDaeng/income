@@ -29,6 +29,10 @@ const purchase = (
   exchangeRate: string | null = null,
 ) => ({ securityId, purchaseDate, amount, price, saleDate, exchangeRate });
 
+const NO_SALE = { realizedProfit: '0', estimatedSaleCount: 0, missingSaleCount: 0 };
+/** 삼성전자 2주: 50,000에 사서 10-20에 매도, 매도가가 없어 09-30 종가 60,000으로 추정 */
+const SOLD_REALIZED = { realizedProfit: '20000', estimatedSaleCount: 1, missingSaleCount: 0 };
+
 const PURCHASES = [
   purchase(KRW.id, '2025-12-01', '10.000000', '1000.000000'),
   // 월 중 매수 → 10월부터 반영
@@ -158,42 +162,47 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
       {
         securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '2',
         purchaseAmount: '100000', evaluationAmount: '120000', dividendAmount: '0', afterTaxDividendAmount: '0',
-        principalAmount: '100000', profit: '20000', returnRate: '20.00',
+        ...NO_SALE, principalAmount: '100000', profit: '20000', returnRate: '20.00',
       },
       {
         securityId: KRW.id, name: KRW.name, currency: Currency.KRW, quantity: '10',
         purchaseAmount: '10000', evaluationAmount: '11000', dividendAmount: '500', afterTaxDividendAmount: '500',
         // 실제 원금 = 10,000 − 500, 실제 수익금 = (11,000 − 10,000) + 500
-        principalAmount: '9500', profit: '1500', returnRate: '15.78',
+        ...NO_SALE, principalAmount: '9500', profit: '1500', returnRate: '15.78',
       },
       {
         securityId: USD.id, name: USD.name, currency: Currency.USD, quantity: '2.000000',
         purchaseAmount: '265000', evaluationAmount: '303600', dividendAmount: '0', afterTaxDividendAmount: '0',
-        principalAmount: '265000', profit: '38600', returnRate: '14.56',
+        ...NO_SALE, principalAmount: '265000', profit: '38600', returnRate: '14.56',
       },
     ]);
     expect(sep.total).toEqual({
       purchaseAmount: '375000',
       evaluationAmount: '434600',
       dividendAmount: '500', afterTaxDividendAmount: '500',
-      principalAmount: '374500',
+      ...NO_SALE, principalAmount: '374500',
       profit: '60100',
       returnRate: '16.04',
     });
 
-    // 10월: 삼성전자 매도(배당 아직 없음) → 빠짐, 리츠 추가 매수 반영
-    expect(oct.items.map((i) => i.securityId)).toEqual([KRW.id, USD.id]);
+    // 10월: 삼성전자 매도 → 수량 0, 매매손익만 남음. 리츠 추가 매수 반영
+    expect(oct.items.map((i) => i.securityId)).toEqual([SOLD.id, KRW.id, USD.id]);
     expect(oct.items[0]).toMatchObject({
+      quantity: '0', purchaseAmount: '0', ...SOLD_REALIZED, principalAmount: '-20000', profit: '20000', returnRate: null,
+    });
+    expect(oct.items[1]).toMatchObject({
       quantity: '15', purchaseAmount: '16000', evaluationAmount: '19500', dividendAmount: '800', afterTaxDividendAmount: '800', principalAmount: '15200', profit: '4300', returnRate: '28.28',
     });
-    expect(oct.items[1]).toMatchObject({ purchaseAmount: '265000', evaluationAmount: '336000' });
+    expect(oct.items[2]).toMatchObject({ purchaseAmount: '265000', evaluationAmount: '336000' });
     expect(oct.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '355500',
       dividendAmount: '800', afterTaxDividendAmount: '800',
-      principalAmount: '280200',
-      profit: '75300',
-      returnRate: '26.87',
+      ...SOLD_REALIZED,
+      // 281,000 − 매매손익 20,000 − 배당 800
+      principalAmount: '260200',
+      profit: '95300',
+      returnRate: '36.62',
     });
 
     // 11월(오늘 기준): 삼성전자는 수량 0이지만 매도 후 받은 배당으로 다시 나타남
@@ -201,15 +210,16 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
       securityId: SOLD.id, name: SOLD.name, currency: Currency.KRW, quantity: '0',
       purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '1000', afterTaxDividendAmount: '1000',
       // 매도 후 배당만 남으면 실제 원금이 음수 → 수익률 없음
-      principalAmount: '-1000', profit: '1000', returnRate: null,
+      ...SOLD_REALIZED, principalAmount: '-21000', profit: '21000', returnRate: null,
     });
     expect(nov.total).toEqual({
       purchaseAmount: '281000',
       evaluationAmount: '390200',
       dividendAmount: '1800', afterTaxDividendAmount: '1800',
-      principalAmount: '279200',
-      profit: '111000',
-      returnRate: '39.75',
+      ...SOLD_REALIZED,
+      principalAmount: '259200',
+      profit: '131000',
+      returnRate: '50.54',
     });
   });
 
@@ -273,16 +283,44 @@ describe('MonthlyBalanceService.getMonthlyBalance', () => {
         month: '2026-10', date: '2026-10-31', items: [],
         total: {
           purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', afterTaxDividendAmount: '0',
-          principalAmount: '0', profit: '0', returnRate: null,
+          ...NO_SALE, principalAmount: '0', profit: '0', returnRate: null,
         },
       },
       {
         month: '2026-11', date: '2026-11-14', items: [],
         total: {
           purchaseAmount: '0', evaluationAmount: '0', dividendAmount: '0', afterTaxDividendAmount: '0',
-          principalAmount: '0', profit: '0', returnRate: null,
+          ...NO_SALE, principalAmount: '0', profit: '0', returnRate: null,
         },
       },
+    ]);
+  });
+
+  it('매매손익: 매도일이 기준일 당일이면 들어가고, 출고는 빼고, 환율은 매도 환율 → 매도일 환율, 시세가 없으면 건수로 알린다', async () => {
+    dividendHistoryCalculator.calculate.mockResolvedValue({ months: [] });
+    const sold = (id: string, saleDate: string, values: object) => ({
+      ...purchase(id, '2026-09-10', '1.000000', '100.000000', saleDate, '1300.000000'),
+      ...values,
+    });
+    purchaseDateBalanceRepository.find.mockResolvedValue([
+      // 9월 말일 당일 매도: 110 × 1400 − 100 × 1300 = 24,000
+      sold(USD.id, '2026-09-30', { salePrice: '110.000000', saleExchangeRate: '1400.000000' }),
+      // 10월 매도, 환율은 매도일 이전 최근(10-30) 1400: 120 × 1400 − 130,000 = 38,000
+      sold(USD.id, '2026-10-31', { salePrice: '120.000000' }),
+      sold(USD.id, '2026-10-31', { saleKind: 'TRANSFER_OUT' }),
+      // 매도일 이전 종가 없음
+      sold(SOLD.id, '2026-09-20', {}),
+    ]);
+
+    const { months } = await service.getMonthlyBalance(
+      { id: 1, rules: [] },
+      { from: '2026-09', to: '2026-10' },
+    );
+
+    expect(months.map(({ total }) => total)).toMatchObject([
+      // 보유 중인 2주 평가손익 2 × 110 × 1380 − 260,000 = 43,600도 더해진다
+      { realizedProfit: '24000', profit: '67600', estimatedSaleCount: 0, missingSaleCount: 1 },
+      { realizedProfit: '62000', profit: '62000', estimatedSaleCount: 0, missingSaleCount: 1 },
     ]);
   });
 

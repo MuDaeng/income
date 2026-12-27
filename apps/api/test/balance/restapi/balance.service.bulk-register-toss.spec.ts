@@ -3,6 +3,7 @@ import { Decimal } from 'decimal.js';
 import { Between, In } from 'typeorm';
 import {
   Currency,
+  SaleKind,
 } from '@app/common';
 import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
@@ -239,7 +240,30 @@ describe('BalanceService.bulkRegisterToss', () => {
       '2026-10-16',
       Currency.USD,
       [],
+      { salePrice: null, saleExchangeRate: '1386.123456', saleKind: SaleKind.TRADE },
     );
+  });
+
+  it('SELL은 체결가·환율을 저장하고(KRW는 정수, 환율 null), 실제 출고는 매도가 없이 TRANSFER_OUT으로 저장한다', async () => {
+    await service.bulkRegisterToss(user, {
+      confirmedTransfersOut: [
+        { isinCode: KR_ISIN, settlementDate: '2026-10-26', quantity: '1', index: 0 },
+      ],
+      transactionList: [
+        krBuy({ transactionType: 'SELL', filledPrice: '71000.5', settlementDate: '2026-10-22' }),
+        krBuy({
+          transactionType: 'SECURITIES_TRANSFER_OUT',
+          quantity: '1',
+          filledPrice: null,
+          settlementDate: '2026-10-26',
+        }),
+      ],
+    });
+
+    expect(purchaseWriter.sellLifo.mock.calls.map((call) => call[7] as unknown)).toEqual([
+      { salePrice: '71000', saleExchangeRate: null, saleKind: SaleKind.TRADE },
+      { salePrice: null, saleExchangeRate: null, saleKind: SaleKind.TRANSFER_OUT },
+    ]);
   });
 
   it('보유 부족으로 매도가 실패하면 그대로 던진다(전체 롤백)', async () => {

@@ -7,6 +7,7 @@ import {
   DailyExchangeRate,
   DailySecurity,
   PurchaseDateBalance,
+  SaleKind,
   Security,
   User,
   UserBalance,
@@ -17,6 +18,7 @@ import { stockSplitProvider } from '../../security/stock-split-providers.js';
 import { accountProviders } from '../account-providers.js';
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
+import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
@@ -86,6 +88,7 @@ describe('BalanceService.sellBalance', () => {
         DailyPriceReader,
         ExchangeRateReader,
         PurchaseRateReader,
+        SaleReader,
         PurchaseWriter,
         ...accountProviders(),
         {
@@ -119,6 +122,9 @@ describe('BalanceService.sellBalance', () => {
         price: '70000.000000',
         exchangeRate: IsNull(),
         basisDate: IsNull(),
+        salePrice: IsNull(),
+        saleExchangeRate: IsNull(),
+        saleKind: SaleKind.TRADE,
         accountId: 1,
       },
     });
@@ -144,6 +150,9 @@ describe('BalanceService.sellBalance', () => {
         price: '70000.000000',
         exchangeRate: '1400.500000',
         basisDate: IsNull(),
+        salePrice: IsNull(),
+        saleExchangeRate: IsNull(),
+        saleKind: SaleKind.TRADE,
         accountId: 1,
       },
     });
@@ -205,7 +214,37 @@ describe('BalanceService.sellBalance', () => {
       amount: '3',
       price: '70000.000000',
       saleDate: '2026-11-08',
+      salePrice: null,
+      saleExchangeRate: null,
+      saleKind: SaleKind.TRADE,
     });
+  });
+
+  it('매도가·환율을 종목 통화로 버려 저장하고, 매도가·환율까지 같은 매도 행만 찾는다', async () => {
+    securityRepository.findOneBy.mockResolvedValue({ id: '005930', currency: Currency.USD });
+    givenRows(unsold('10.000000'), null, { ...KEY, sequence: 1 });
+
+    const result = await service.sellBalance(
+      { id: 1, rules: [] },
+      { ...input('3'), salePrice: '80.1234567', saleExchangeRate: '1400.1234567' },
+    );
+
+    const terms = { salePrice: '80.123456', saleExchangeRate: '1400.123456', saleKind: SaleKind.TRADE };
+    expect(purchaseDateBalanceRepository.findOne).toHaveBeenNthCalledWith(2, {
+      where: expect.objectContaining(terms) as object,
+    });
+    expect(result).toMatchObject({ sequence: 2, ...terms });
+  });
+
+  it('KRW 종목은 매도 환율을 저장하지 않고 매도가는 정수로 버린다', async () => {
+    givenRows(unsold('10.000000'), null);
+
+    const result = await service.sellBalance(
+      { id: 1, rules: [] },
+      { ...input('10'), salePrice: '80000.9', saleExchangeRate: '1400' },
+    );
+
+    expect(result).toMatchObject({ salePrice: '80000', saleExchangeRate: null, saleKind: SaleKind.TRADE });
   });
 
   it('일부, 같은 매도일 행 있음 → 미매도 행 감소 + 그 행 증가', async () => {

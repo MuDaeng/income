@@ -7,7 +7,7 @@
 - 쓰기 엔드포인트(`POST`·`PATCH`·`DELETE`)는 `@Transactional()` 안에서 먼저 `AccountWriter.lockOwner`로 `User` 행을 잠근다. 같은 사용자의 쓰기가 순서대로 실행되어 sequence와 `UserBalance`가 겹치지 않는다.
 - 매수분 하나는 (`securityId`, `purchaseDate`, `sequence`)로 정해진다. sequence는 계좌와 상관없이 같은 사용자·종목·매수일 안의 max + 1이다.
 - `SecurityRefresher.refresh`의 자세한 흐름(KIS 배당·시세 갱신)은 [daily-security.md](./daily-security.md#get-daily-securities)에 있다. 이 파일에서는 `refresh(security)` 호출로만 표시한다.
-- 매수분 하나를 돌려주는 쓰기 엔드포인트(`POST /balance`, `/sale`, `/sale/bulk`, `PATCH /balance/purchases`, `/purchases/account`)의 응답은 `PurchaseBalanceResponse`(`restapi/dto/purchase-balance.dto.ts`)다. 필드는 `PurchaseDateBalance` 엔티티 컬럼과 같고(`userId`, `accountId`, `securityId`, `purchaseDate`, `sequence`, `amount`, `price`, `saleDate`, `exchangeRate`, `createdAt`, `updatedAt`), 서비스가 `toPurchaseBalanceResponse`로 옮겨 담아 relation(`userBalance`)은 내보내지 않는다.
+- 매수분 하나를 돌려주는 쓰기 엔드포인트(`POST /balance`, `/sale`, `/sale/bulk`, `PATCH /balance/purchases`, `/purchases/sale`, `/purchases/account`)의 응답은 `PurchaseBalanceResponse`(`restapi/dto/purchase-balance.dto.ts`)다. 필드는 `PurchaseDateBalance` 엔티티 컬럼과 같고(`userId`, `accountId`, `securityId`, `purchaseDate`, `sequence`, `amount`, `price`, `saleDate`, `exchangeRate`, `salePrice`, `saleExchangeRate`, `saleKind`(미매도면 null), `createdAt`, `updatedAt`), 서비스가 `toPurchaseBalanceResponse`로 옮겨 담아 relation(`userBalance`)은 내보내지 않는다.
 
 ## POST /balance
 
@@ -122,10 +122,10 @@ sequenceDiagram
 
 ## POST /balance/sale
 
-미매도 매수분 하나(종목·매수일·sequence)의 전량 또는 일부를 매도일로 매도 처리한다. 같은 매도일·매수가·환율·계좌의 매도 행이 있으면 거기에 합친다.
+미매도 매수분 하나(종목·매수일·sequence)의 전량 또는 일부를 매도일로 매도 처리한다. 같은 매도일·매수가·환율·계좌·매도가·매도 환율·매도 종류의 매도 행이 있으면 거기에 합친다.
 
 - 인증: JWT(Bearer)
-- 입력: body `sellBalanceSchema` (`securityId`, `purchaseDate`, `sequence`, `amount`, `saleDate`, `saleDate ≥ purchaseDate`)
+- 입력: body `sellBalanceSchema` (`securityId`, `purchaseDate`, `sequence`, `amount`, `saleDate`, `salePrice?`, `saleExchangeRate?`, `saleDate ≥ purchaseDate`)
 - 응답: 201 `PurchaseBalanceResponse` (매도 처리된 행)
 - 예외: 미매도 매수분 없음 404, 종목 없음 404, 매도 수량이 보유 수량보다 많음 400
 
@@ -161,18 +161,18 @@ sequenceDiagram
         BS-->>C: 404 존재하지 않는 종목입니다.
     end
     BS->>DB: StockSplitReader.findBySecurityIds: SELECT stock_split WHERE id IN (securityId)
-    BS->>PW: sell(source, amount, saleDate, currency, splits)
+    BS->>PW: sell(source, amount, saleDate, currency, splits, saleTermsOf(입력))
     opt PurchaseWriter.sell
         PW->>PW: restatePurchase(기준일과 매도일 사이에 분할이 있으면 수량·단가를 매도일 기준으로 환산, basisDate = saleDate)
         alt amount가 보유 수량보다 큼
             PW-->>C: 400 매도 수량이 보유 수량보다 많습니다. (트랜잭션 롤백)
         end
-        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate 의 매도 행)
+        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate·salePrice·saleExchangeRate·saleKind 의 매도 행)
         PDBR->>DB: SELECT purchase_date_balance WHERE ... AND saleDate = ? AND price = ? AND exchangeRate = ?(또는 IS NULL)
         PDBR-->>PW: 합칠 매도 행(sold) 또는 null
         alt 전량 매도 (amount = 보유 수량)
             alt sold 없음
-                PW->>PDBR: save(source) (saleDate만 설정)
+                PW->>PDBR: save(source) (saleDate와 매도 조건 설정)
                 PDBR->>DB: UPDATE purchase_date_balance SET saleDate = ?
             else sold 있음
                 PW->>PDBR: delete(source PK)
@@ -204,7 +204,7 @@ sequenceDiagram
 계좌별 일괄매도. 계좌(`accountId`, 없으면 그 증권사의 첫 계좌)의 미매도 매수분 중 매도일 이전(포함)에 산 것을 매수일 최근 순(같은 날은 sequence 큰 순)으로 수량만큼 매도한다(LIFO).
 
 - 인증: JWT(Bearer)
-- 입력: body `bulkSellBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `amount`, `saleDate`)
+- 입력: body `bulkSellBalanceSchema` (`securityId`, `securityCompany`, `accountId?`, `amount`, `saleDate`, `salePrice?`, `saleExchangeRate?`)
 - 응답: 201 `PurchaseBalanceResponse[]` (처리 순서)
 - 예외: 계좌 404/400, 종목 없음 404, 대상 보유 수량 합계 부족 400(아무것도 매도하지 않음)
 
@@ -271,12 +271,12 @@ sequenceDiagram
     end
     loop 남은 수량이 0이 될 때까지 sources 순서대로 (LIFO)
         PW->>PW: sellPortion(source, min(남은 수량, source.amount), saleDate, currency)
-        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate 의 매도 행)
+        PW->>PDBR: findOne(같은 userId·accountId·securityId·purchaseDate·saleDate·price·exchangeRate·basisDate·salePrice·saleExchangeRate·saleKind 의 매도 행)
         PDBR->>DB: SELECT purchase_date_balance WHERE ... AND saleDate = ? AND price = ? AND exchangeRate = ?(또는 IS NULL)
         PDBR-->>PW: 합칠 매도 행(sold) 또는 null
         alt 전량 매도 (amount = 보유 수량)
             alt sold 없음
-                PW->>PDBR: save(source) (saleDate만 설정)
+                PW->>PDBR: save(source) (saleDate와 매도 조건 설정)
                 PDBR->>DB: UPDATE purchase_date_balance SET saleDate = ?
             else sold 있음
                 PW->>PDBR: delete(source PK)
@@ -439,7 +439,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits, 매도가·환율·종류)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceTossResponse
@@ -558,7 +558,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits, 매도가·환율·종류)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceKisResponse
@@ -680,7 +680,7 @@ sequenceDiagram
         PW-->>BS: PurchaseDateBalance
     end
     loop 매도 (date 오름차순)
-        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits)
+        BS->>PW: sellLifo(userId, accountId, security.id, 수량, date, currency, splits, 매도가·환율·종류)
         Note over PW,DB: POST /balance/sale/bulk의 sellLifo와 같은 흐름 (보유 부족이면 400, 전체 롤백)
     end
     BS-->>BC: BulkRegisterBalanceKiwoomResponse
@@ -815,7 +815,11 @@ sequenceDiagram
                 ERR-->>BS: DailyExchangeRate 또는 null (없으면 둘 다 null)
             end
         end
-        BS->>BS: item (가격 소수 2자리 버림, 계좌 증권사·타입)
+        opt 매매로 매도한 행
+            BS->>BS: SaleReader.findSale(저장 매도가, 없으면 매도일 이전 최근 종가), USD면 findUsdRate(저장 환율, 없으면 매도일 이전 최근 환율)
+            BS->>BS: 매매손익 = 매도금액 − 원금 (종목 통화·원화)
+        end
+        BS->>BS: item (가격 소수 2자리 버림, 원금, 계좌 증권사·타입)
     end
     BS->>BS: amount = 미매도 매수분 합, accountAmountsOf(미매도, accounts, currency)
     BS-->>BC: PurchaseHistoryResponse
@@ -868,6 +872,60 @@ sequenceDiagram
     BS->>PW: update(purchase)
     PW->>PDBR: save(purchase)
     PDBR->>DB: UPDATE purchase_date_balance SET exchangeRate = ?
+    PW-->>BS: PurchaseDateBalance
+    BS->>BS: toPurchaseBalanceResponse(purchase)
+    BS-->>BC: PurchaseBalanceResponse
+    BC-->>C: 200 PurchaseBalanceResponse
+```
+
+## PATCH /balance/purchases/sale
+
+매도된 매수분 하나(종목·매수일·sequence)의 매도가·매도 환율을 바꾼다. `salePrice`가 `null`이면 매도가를 지우고 조회 때 매도일 종가로 추정한다.
+
+- 인증: JWT(Bearer)
+- 입력: body `updateSaleSchema` (`securityId`, `purchaseDate`, `sequence`, `salePrice`: 양수 문자열 또는 null, `saleExchangeRate?`: 양수 문자열 또는 null, 생략하면 유지)
+- 응답: 200 `PurchaseBalanceResponse`
+- 예외: 매수분 없음 404, 종목 없음 404, 미매도 400, 출고 처리된 행 400
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant BC as BalanceController
+    participant BS as BalanceService
+    participant AW as AccountWriter
+    participant UR as UserRepository
+    participant PDBR as PurchaseDateBalanceRepository
+    participant SR as SecurityRepository
+    participant PW as PurchaseWriter
+    participant DB as MySQL
+    C->>BC: PATCH /balance/purchases/sale { securityId, purchaseDate, sequence, salePrice, saleExchangeRate? } → updateSale(user, body)
+    BC->>BS: updateSale(user, body)
+    Note over BS,DB: @Transactional()
+    BS->>AW: lockOwner(userId)
+    AW->>UR: findOne(where id, lock pessimistic_write)
+    UR->>DB: SELECT user WHERE id = ? FOR UPDATE
+    UR-->>AW: User 또는 null
+    alt 사용자 없음
+        AW-->>C: 401 존재하지 않는 사용자입니다.
+    end
+    BS->>PDBR: findOneBy({ userId, securityId, purchaseDate, sequence })
+    PDBR->>DB: SELECT purchase_date_balance WHERE ...
+    alt 매수분 없음
+        BS-->>C: 404 수정할 매도 내역이 없습니다.
+    else 미매도 행
+        BS-->>C: 400 매도하지 않은 매수분입니다.
+    else 출고 행 (saleKind TRANSFER_OUT)
+        BS-->>C: 400 출고한 매수분에는 매도가가 없습니다.
+    end
+    BS->>SR: findOneBy({ id: securityId })
+    SR->>DB: SELECT security WHERE id = ?
+    alt 종목 없음
+        BS-->>C: 404 존재하지 않는 종목입니다.
+    end
+    BS->>BS: salePrice = 통화 자릿수로 버림 또는 null, saleExchangeRate = 생략이면 유지, 아니면 truncateRate 또는 null (KRW는 항상 null)
+    BS->>PW: update(purchase)
+    PW->>PDBR: save(purchase)
+    PDBR->>DB: UPDATE purchase_date_balance SET salePrice = ?, saleExchangeRate = ?
     PW-->>BS: PurchaseDateBalance
     BS->>BS: toPurchaseBalanceResponse(purchase)
     BS-->>BC: PurchaseBalanceResponse
@@ -1185,7 +1243,7 @@ sequenceDiagram
 
 ## GET /balance/returns
 
-기간 총수익률. 종료일 보유분의 평가수익(평가금액 − 기준금액)에 기간 배당금을 더해 배당 전액 재투자 기준 실제 수익금·수익률을 낸다. 기준금액은 시작일 전 매수분이면 시작일 전날 종가 × 수량, 기간 중 매수분이면 원금이다. 배당은 `DividendHistoryCalculator`로 처음부터 `to`까지 한 번 계산해 기간 배당금과 세후 배당 누계로 나눈다.
+기간 총수익률. 종료일 보유분의 평가수익(평가금액 − 기준금액)에 기간 중 판 매수분의 매매손익과 기간 배당금을 더해 배당·매도 대금 전액 재투자 기준 실제 수익금·수익률을 낸다. 기준금액은 시작일 전 매수분이면 시작일 전날 종가 × 수량, 기간 중 매수분이면 원금이다. 배당은 `DividendHistoryCalculator`로 처음부터 `to`까지 한 번 계산해 기간 배당금과 세후 배당 누계로 나눈다.
 
 - 인증: JWT(Bearer)
 - 입력: query `periodReturnSchema` (`from?`, `to?`, `accountId?`, `from ≤ to`). `from` 생략 = 처음부터, `to` 생략 = 오늘
@@ -1214,12 +1272,12 @@ sequenceDiagram
     PRS->>PR: findByUser(userId, accountId?)
     PR->>PDBR: find(where userId·accountId?)
     PDBR->>DB: SELECT purchase_date_balance WHERE userId = ?
-    PR-->>PRS: 매수분 → isHeldOn(purchase, to)인 것만 종목별 Map
+    PR-->>PRS: 매수분 → isHeldOn(purchase, to)인 것과 기간 중 판 매매 행(isTradeSale, from ≤ 매도일 ≤ to)을 각각 종목별 Map
     PRS->>DHC: calculate(user, { to, accountId }, purchases)
     Note over DHC,DB: GET /balance/dividends의 calculate 흐름 (보유했던 종목 refresh 포함, from 없이 처음부터 to까지). 매수분은 넘겨받은 목록을 써서 다시 조회하지 않음
     DHC-->>PRS: DividendHistoryResponse
     PRS->>PRS: months의 지급분으로 종목별 세후 배당 누계(처음부터)와 기간 배당금(지급일 ≥ from) 합산
-    PRS->>SRd: findSupportedByIds(보유 종목 ∪ 기간 배당 종목)
+    PRS->>SRd: findSupportedByIds(보유 종목 ∪ 기간 배당 종목 ∪ 기간 중 판 종목)
     SRd->>SR: findBy({ id: In(...) })
     SR->>DB: SELECT security WHERE id IN (...)
     SRd-->>PRS: targets (KRW·USD, ISIN 순)
@@ -1231,7 +1289,7 @@ sequenceDiagram
             PRS-->>C: 404 종료일 이전의 USD 환율 정보가 없습니다.
         end
     end
-    opt from 있음 그리고 시작일 전에 산 USD 보유분 있음
+    opt from 있음 그리고 시작일 전에 산 USD 보유분·매도분 있음
         PRS->>ERR: findUsdOnOrBefore(from − 1일, rateCache)
         ERR->>DERR: findOne(...) (캐시에 없을 때)
         DERR->>DB: SELECT daily_exchange_rate ... LIMIT 1
@@ -1280,6 +1338,10 @@ sequenceDiagram
             PRS->>PRS: 평가금액 = 종가 × 수량 (USD는 × endRate), heldBase = 기준금액 − boughtBase, returnRate
         end
     end
+    loop 기간 중 판 매수분
+        PRS->>DB: SaleReader.findSale·findUsdRate (저장 매도가·환율, 없으면 매도일 이전 최근 종가·환율)
+        PRS->>PRS: 매매손익 = 원화 매도금액 − 기준금액(위와 같은 규칙), 종가·환율이 없으면 missingSaleCount
+    end
     PRS->>PRS: dividendItems (종목별 기간 배당 세전·세후)
     PRS->>PRS: totalItems = realReturnFields (realReturn 세전·세후, dividendFundedShares)
     PRS->>PRS: 합계 = 종목별 버림 값의 합
@@ -1289,7 +1351,7 @@ sequenceDiagram
 
 ## GET /balance/monthly
 
-`from`~`to` 년월의 월말마다 원금·평가금액·누적배당금(세전·세후)과 배당 전액 재투자 기준 실제 수익을 돌려준다. 기준일은 그 달 말일(이번 달이면 오늘)이다. 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
+`from`~`to` 년월의 월말마다 원금·평가금액·누적 매매손익·누적배당금(세전·세후)과 배당·매도 대금 전액 재투자 기준 실제 수익을 돌려준다. 기준일은 그 달 말일(이번 달이면 오늘)이다. 시세·환율은 마지막 기준일까지 한 번에 읽어 메모리에서 찾는다.
 
 - 인증: JWT(Bearer)
 - 입력: query `monthlyBalanceSchema` (`from`, `to`: 필수 `YYYY-MM`, `from ≤ to`, `to`는 이번 달까지, 최대 120개월, `accountId?`)
@@ -1347,10 +1409,11 @@ sequenceDiagram
             end
         end
     end
+    MBS->>MBS: 판 매매 행마다 매매손익 (저장 매도가·환율, 없으면 메모리의 매도일 이전 최근 종가·환율, 없으면 누락 건수)
     loop 월마다
         loop 종목마다
-            MBS->>MBS: held = isHeldOn(p, date), paid = 지급일 ≤ date인 배당
-            opt 보유분이나 받은 배당이 있음
+            MBS->>MBS: held = isHeldOn(p, date), paid = 지급일 ≤ date인 배당, sold = 매도일 ≤ date인 매매 행
+            opt 보유분, 받은 배당, 판 매매 행 중 하나라도 있음
                 MBS->>MBS: evaluate(security, held, 세전·세후 배당, date)
                 opt 보유 수량이 0보다 큼
                     MBS->>MBS: latestOnOrBefore(시세, priceLookupDate(currency, date))
@@ -1364,7 +1427,7 @@ sequenceDiagram
                         end
                     end
                 end
-                MBS->>MBS: 원금·평가금액·누적배당금, realReturn(원금, 평가, 배당, 세후 배당)
+                MBS->>MBS: 원금·평가금액·누적배당금, 누적 매매손익, realReturn(원금, 평가, 배당, 세후 배당, 매매손익)
             end
         end
         MBS->>MBS: sumItems (월 합계)

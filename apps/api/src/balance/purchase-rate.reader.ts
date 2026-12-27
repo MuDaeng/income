@@ -20,19 +20,30 @@ export class PurchaseRateReader {
     purchase: PurchaseDateBalance,
     cache: Map<string, DailyExchangeRate | null>,
   ): Promise<string> {
-    if (purchase.exchangeRate != null) {
-      return purchase.exchangeRate;
-    }
-    const rate = await this.exchangeRateReader.findUsdOnOrBefore(
-      purchase.purchaseDate,
-      cache,
-    );
-    if (!rate) {
+    const rate = await this.findRate(purchase, cache);
+    if (rate === null) {
       throw new NotFoundException(
         `${purchase.purchaseDate} 이전의 USD 환율 정보가 없습니다.`,
       );
     }
-    return rate.closingRate;
+    return rate;
+  }
+
+  /** getRate와 같지만 둘 다 없으면 null */
+  async findRate(
+    purchase: PurchaseDateBalance,
+    cache: Map<string, DailyExchangeRate | null>,
+  ): Promise<string | null> {
+    return (
+      purchase.exchangeRate ??
+      (
+        await this.exchangeRateReader.findUsdOnOrBefore(
+          purchase.purchaseDate,
+          cache,
+        )
+      )?.closingRate ??
+      null
+    );
   }
 
   /**

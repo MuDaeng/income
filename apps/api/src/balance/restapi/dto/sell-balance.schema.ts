@@ -16,6 +16,12 @@ export const sellBalanceSchema = z
     amount: positiveDecimalString,
     /** 매도일 'YYYY-MM-DD' */
     saleDate: z.iso.date(),
+    /**
+     * 매도 단가(종목 통화, 매도일의 주식 수 기준 1주당). 생략하거나 null이면 조회할 때 매도일 종가로 추정한다
+     */
+    salePrice: positiveDecimalString.nullish(),
+    /** 매도 환율(1 USD당 원화). KRW 종목은 무시, 생략하면 조회할 때 매도일(이전 최근) USD 종가 환율 */
+    saleExchangeRate: positiveDecimalString.nullish(),
   })
   .refine(isSaleDateNotBeforePurchaseDate, SALE_DATE_BEFORE_PURCHASE_DATE_ERROR);
 

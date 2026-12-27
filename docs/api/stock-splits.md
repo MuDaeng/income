@@ -22,6 +22,7 @@ A split or reverse split must not change the value, cost, return or dividends of
 |---|---|
 | `GET /balance` | the date of the latest close used (the day before on a split morning until the new bar arrives) |
 | `GET /balance/returns` | start value: the start close's date; end value: the end close's date |
+| realized profit (`/balance/returns`, `/balance/monthly`) | the sale date (the close's date for an estimated price); the period's start close as above |
 | `GET /balance/monthly` | the date of the close used for that month |
 | `GET /balance/dividends`, tax reserve financial income | the ex-dividend date (record date when missing) |
 | `GET /balance/dividend-metrics` | the close's date (today without a price); past per-share dividends are converted to the same date |
@@ -36,6 +37,7 @@ A dividend whose ex-date is the split date is taken as per new share: that day a
 The entered quantity is in shares as of `saleDate`. When a split lies between a row's basis date and `saleDate`, `PurchaseWriter` first restates the row in place (`restatePurchase`: converted `amount`/`price`, `basisDate = saleDate`), then splits or sells it as usual. Without one nothing changes and `basisDate` stays null.
 
 - Rows only merge into a sold row with the same `basisDate`.
+- `salePrice` is per share as of `saleDate`. An estimated one comes from a close of an earlier date when `saleDate` has no bar, so it is converted from that close's date.
 - A restated row is rounded to 6 decimals, so the sale allows 0.000001 share per restated row: selling the broker's full quantity always closes the position.
 - `purchaseCost` rounds that error away. With a ratio that does not divide evenly, partial sales can still move the total cost by less than 1 won.
 

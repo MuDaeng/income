@@ -26,6 +26,22 @@ describe('realReturn', () => {
     expect(realReturn('0', '0', '1000').returnRate).toBeNull();
   });
 
+  it('매매손익은 원금에서 빼고 수익금에 더한다: 100,000을 130,000에 팔아 다시 산 경우 원금 100,000·수익금 30,000', () => {
+    expect(realReturn('130000', '130000', '0', '0', '30000')).toEqual({
+      principalAmount: '100000',
+      profit: '30000',
+      returnRate: '30.00',
+    });
+  });
+
+  it('보유분이 없으면 수익률 null (손실만 남아도 −100%가 아님)', () => {
+    expect(realReturn('0', '0', '0', '0', '-10000')).toEqual({
+      principalAmount: '10000',
+      profit: '-10000',
+      returnRate: null,
+    });
+  });
+
   it('실제 원금은 세전 배당금을 넘겨도 재투자한 세후 배당금으로 뺀다', () => {
     expect(realReturn('108000', '108000', '8000', '6800')).toEqual({
       principalAmount: '101200',

@@ -19,6 +19,7 @@ import { PeriodReturnService } from './restapi/period-return.service.js';
 import { PurchaseRateReader } from './purchase-rate.reader.js';
 import { PurchaseReader } from './purchase.reader.js';
 import { PurchaseWriter } from './purchase.writer.js';
+import { SaleReader } from './sale.reader.js';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { PurchaseWriter } from './purchase.writer.js';
     PurchaseReader,
     PurchaseRateReader,
     PurchaseWriter,
+    SaleReader,
     DividendHistoryCalculator,
   ],
   exports: [DividendHistoryCalculator],

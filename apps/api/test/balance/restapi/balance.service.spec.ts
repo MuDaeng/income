@@ -26,6 +26,7 @@ const ACCOUNTS = [
 ];
 import { BalanceService } from '../../../src/balance/restapi/balance.service.js';
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
+import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
@@ -52,6 +53,7 @@ describe('BalanceService.getIntegratedBalance', () => {
         DailyPriceReader,
         ExchangeRateReader,
         PurchaseRateReader,
+        SaleReader,
         PurchaseWriter,
         ...accountProviders(ACCOUNTS),
         {

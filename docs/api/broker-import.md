@@ -9,6 +9,7 @@ Each import rebuilds one account from the broker's trade list in one `@Transacti
 - Swagger base classes in `restapi/dto/bulk-register-balance.dto.ts`: `BulkRegisterBalanceRequestDto`, `TrgetterBulkRegisterBalanceDto` (= + `accountNo`), `BulkRegisterBalanceResultDto`.
 - Test module `apps/api/test/balance/restapi/bulk-register-module.ts` (`bulkRegisterMocks`, `createBulkRegisterModule`).
 - KIS/Kiwoom only: `hasTradeAmount` (quantity > 0, and price > 0 for buys). Toss keeps its own null-only check because transfers have no price.
+- Sale terms (`purchases.md`, Selling): Toss `filledPrice` + `exchangeRate`, KIS `executedPrice`, Kiwoom `price`, null when missing or 0. KIS and Kiwoom send no rate, so `saleExchangeRate` is null. Re-importing an account therefore replaces estimated sale prices with real ones.
 - USD purchase exchange rate: `PurchaseRateReader.resolveForSave` (see `purchases.md`).
 - Amount/price are truncated by currency with no daily-price/range check.
 - No `SecurityRefresher` call.
@@ -43,7 +44,7 @@ Lending out shows up as `SECURITIES_TRANSFER_OUT` and the return as `SECURITIES_
 - Offset items go to `skipped` (`빌려주기 반환`, `빌려주기 출고(반환됨)`).
 - Outstanding lent transfers come back in `lentTransfers` (`{ key, remainingQuantity }`).
 - Key = `{ isinCode, settlementDate, quantity, index }`. `index` = order among transfers out with the same ISIN/date/quantity, by transaction time; quantity is normalised so `10` = `10.000000`.
-- The client sends a key back in `confirmedTransfersOut` when that transfer out really left; it is then sold LIFO.
+- The client sends a key back in `confirmedTransfersOut` when that transfer out really left; it is then sold LIFO with `saleKind` `TRANSFER_OUT`, without a price, so it makes no realized profit.
 
 ## KIS: `POST /balance/kis`
 
