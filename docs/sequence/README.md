@@ -18,7 +18,8 @@
 | [daily-security.md](./daily-security.md) | `DailySecurityController` (`/daily-securities`) | 1 |
 | [dividend.md](./dividend.md) | `DividendController` (`/dividends`) | 1 |
 | [security.md](./security.md) | `SecurityController` (`/securities`) | 1 |
-| 합계 | | 42 |
+| [notification.md](./notification.md) | `NotificationController` (`/notifications`) | 5 |
+| 합계 | | 47 |
 
 ### admin.md
 - [GET /admin/batch-histories](./admin.md#get-adminbatch-histories)
@@ -31,6 +32,13 @@
 - [GET /admin/stock-splits](./admin.md#get-adminstock-splits)
 - [POST /admin/stock-splits](./admin.md#post-adminstock-splits)
 - [DELETE /admin/stock-splits](./admin.md#delete-adminstock-splits)
+
+### notification.md
+- [GET /notifications/settings](./notification.md#get-notificationssettings)
+- [PUT /notifications/consents](./notification.md#put-notificationsconsents)
+- [PUT /notifications/subscriptions](./notification.md#put-notificationssubscriptions)
+- [POST /notifications/subscriptions/delete](./notification.md#post-notificationssubscriptionsdelete)
+- [POST /notifications/test](./notification.md#post-notificationstest)
 
 ### auth.md
 - [GET /auth/google](./auth.md#get-authgoogle)
@@ -88,7 +96,7 @@
    - `RequestIpMiddleware`: 모든 라우트에서 클라이언트 IP(`req.ip`)를 `AsyncLocalStorage` 컨텍스트에 둔다. 저장할 때 `RequestIpSubscriber`가 `BaseTimeEntity`의 `createdIp`·`updatedIp`에 넣는다.
    - `RequestLogMiddleware`: 모든 라우트에서(`OPTIONS` 제외) 응답이 끝나면(`res` `'finish'`) `RequestLogWriter.insert`로 `request_log`에 한 행(시각, IP, 사용자 id, 메서드, url, 상태코드, 소요 시간, User-Agent)을 남긴다. 404·401·403·500도 남고, 저장 실패는 경고 로그만 남긴다. 다이어그램에는 그리지 않는다([docs/api/request-log.md](../api/request-log.md)).
 2. **전역 Guard: `ThrottlerGuard`** (`APP_GUARD`, `rate-limit.ts`)
-   - 클라이언트 IP(`req.ip`, `trust proxy 1`)마다 1분 창. 기본 100회, `@Throttle(AUTH_THROTTLE)` 라우트(`/auth/google`, `/auth/google/callback`, `/auth/access`, `/auth/reissue`) 10회, `@Throttle(PRICE_THROTTLE)` 라우트(`GET /daily-securities`, `GET /dividends`) 30회. 넘으면 **429**.
+   - 클라이언트 IP(`req.ip`, `trust proxy 1`)마다 1분 창. 기본 100회, `@Throttle(AUTH_THROTTLE)` 라우트(`/auth/google`, `/auth/google/callback`, `/auth/access`, `/auth/reissue`) 10회, `@Throttle(PRICE_THROTTLE)` 라우트(`GET /daily-securities`, `GET /dividends`) 30회, `@Throttle(NOTIFICATION_TEST_THROTTLE)` 라우트(`POST /notifications/test`) 5회. 넘으면 **429**.
 3. **컨트롤러·라우트 Guard** (컨트롤러에 붙은 것 → 라우트에 붙은 것 순서)
    - `인증: JWT(Bearer)` = `AuthGuard('jwt')` + `JwtStrategy`: `Authorization: Bearer <accessToken>`을 access secret으로 검증(만료 포함). 없거나 유효하지 않으면 **401**. 통과하면 `JwtStrategy.validate(payload)`가 `AuthUser { id, rules }`를 `req.user`에 넣고, 컨트롤러는 `@CurrentUser()`로 받는다.
    - `인증: JWT + 관리자` = 위 + `AdminGuard`: `req.user.rules`에 `admin`이 없으면 **403** (`/admin/*` 전체).
@@ -126,10 +134,11 @@
 
 ## 외부 API
 
-api 앱이 직접 부르는 외부 API는 둘뿐이다.
+api 앱이 직접 부르는 외부 API는 셋이다.
 
 - **Google OAuth** (`passport-google-oauth20`): `/auth/google`, `/auth/google/callback`.
 - **KIS(한국투자증권) Open API** (`KisClient`): `SecurityRefresher`를 거쳐 국내 배당일정, 국내·해외 일별 시세를 받는다. 토큰은 `client_token`(`clientType = KIS`)에 저장해 재사용한다.
+- **브라우저 푸시 서비스** (`WebPushClient`, FCM·Mozilla·WNS·Apple): `POST /notifications/test`.
 
 Toss·한국투자증권·키움 거래내역 일괄 등록(`POST /balance/toss`·`kis`·`kiwoom`)은 프론트가 보낸 거래내역 본문을 쓰며, 증권사 API를 호출하지 않는다. Massive·data.go.kr·Toss 종목 목록은 batch 전용이다.
 

@@ -9,6 +9,7 @@ import {
   DOMESTIC_MARKETS,
   errorMessage,
   ExchangeRateFetcher,
+  NotificationLogWriter,
   OVERSEAS_MARKETS,
   parseKstDateTime,
   RequestLogWriter,
@@ -23,6 +24,8 @@ import {
   UsDividendFetcher,
   UsStockSplitFetcher,
 } from '@app/common';
+import { BatchFailureNotifier } from '../notification/batch-failure.notifier.js';
+import { DividendNotifier } from '../notification/dividend.notifier.js';
 
 /** 모든 잡의 실행 시각 기준 */
 export const BATCH_TIME_ZONE = SEOUL_TIME_ZONE;
@@ -36,14 +39,15 @@ export const DOMESTIC_DAILY_PRICE_LOOKBACK_DAYS = 4;
 export const US_DIVIDEND_FUTURE_YEARS = 1;
 /** us-daily-prices-backfill이 받는 햇수 (Massive Basic 한도) */
 export const US_DAILY_PRICE_BACKFILL_YEARS = 2;
-/** API 요청 기록(RequestLog)은 이만큼(일) 남기고 그 전 행은 지운다 */
-export const REQUEST_LOG_RETENTION_DAYS = 90;
+/** API 요청 기록(RequestLog)과 알림 발송 기록(NotificationLog)은 이만큼(일) 남기고 그 전 행은 지운다 */
+export const LOG_RETENTION_DAYS = 90;
 
 /** --run=<이름>으로 한 번 실행할 수 있는 잡 */
 export const BATCH_JOB_NAMES = [
   'exchange-rates',
   'domestic-securities',
   'overseas-securities',
+  'notifications',
   'us-daily-prices',
   'us-dividends-backfill',
   'us-daily-prices-backfill',
@@ -58,15 +62,16 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - 16:00 USD/KRW 일별 환율 (Massive)
  * - 17:00 국내 종목 목록 KOSPI·KOSDAQ (Toss) — 새로 상장된 종목 추가
  * - 08:00 해외 종목 목록 NYSE·NASDAQ·AMEX (Toss)
+ * - 08:30 배당락일·지급 예정·배당 감소 알림 (웹 푸시, 동의한 사용자만)
  * - 14:30 미국 주식 일별 시세 최근 7일 (Massive Daily Market Summary) — 미국 동부 자정이 지나야 전날 데이터가 공개됨.
  *   이어서 미국 현금배당 (Massive Dividends 전 종목, 배당락일 시세 시작일 ~ 1년 후)과 분할 (Massive Splits 전 종목, 최근 2년 + 예정)
  * - us-dividends-backfill: 스케줄 없음. --run으로 미국 배당 2년 전 ~ 1년 후를 한 번 적재
  * - us-daily-prices-backfill: 스케줄 없음. --run으로 미국 시세 최근 2년을 원주가로 다시 적재
  * - 13:30 국내 주식·ETF 일별 시세 오늘−4일 ~ 오늘 (data.go.kr) — 전 영업일 시세가 낮에 공개됨
  * - 00:00 refresh token이 만료된 로그인 세션(Token 행) 삭제 (updatedAt 기준)
- * - 04:00 90일 지난 API 요청 기록(RequestLog 행) 삭제
+ * - 04:00 90일 지난 API 요청 기록(RequestLog 행)과 알림 발송 기록(NotificationLog 행) 삭제
  * 국내 배당은 배치가 아니라 조회 API에서 가져온다 (국내 시세도 조회 때 KIS로 하루치를 보충).
- * 각 잡은 실패해도 예외를 로그로 남기고 프로세스는 계속 돈다(다음 날 다시 실행).
+ * 각 잡은 실패해도 예외를 로그로 남기고 동의한 관리자에게 알린 뒤 프로세스는 계속 돈다(다음 날 다시 실행).
  */
 @Injectable()
 export class BatchJobs {
@@ -82,6 +87,9 @@ export class BatchJobs {
     private readonly batchHistoryWriter: BatchHistoryWriter,
     private readonly requestLogWriter: RequestLogWriter,
     private readonly usStockSplitFetcher: UsStockSplitFetcher,
+    private readonly notificationLogWriter: NotificationLogWriter,
+    private readonly dividendNotifier: DividendNotifier,
+    private readonly batchFailureNotifier: BatchFailureNotifier,
   ) {}
 
   @Cron('0 16 * * *', {
@@ -117,6 +125,19 @@ export class BatchJobs {
     return this.run('overseas-securities', () =>
       this.securityFetcher.importFromToss(OVERSEAS_MARKETS),
     );
+  }
+
+  /**
+   * 배당락일 직전 거래일·지급 예정일·배당 감소 공시를 동의한 사용자에게 웹 푸시로 알린다.
+   * 국내·미국 장이 열리기 전이라 배당락일 알림을 받고 그날 살 수 있다
+   */
+  @Cron('30 8 * * *', {
+    name: 'notifications',
+    timeZone: BATCH_TIME_ZONE,
+    waitForCompletion: true,
+  })
+  sendNotifications(): Promise<boolean> {
+    return this.run('notifications', () => this.dividendNotifier.notifyToday());
   }
 
   /**
@@ -202,7 +223,7 @@ export class BatchJobs {
     );
   }
 
-  /** 한국 시간 오늘 − 90일 00:00보다 이전에 도착한 요청 기록을 지운다 */
+  /** 한국 시간 오늘 − 90일 00:00보다 이전에 도착한 요청 기록과 그전에 보낸 알림 기록을 지운다 */
   @Cron('0 4 * * *', {
     name: 'request-log-cleanup',
     timeZone: BATCH_TIME_ZONE,
@@ -210,11 +231,12 @@ export class BatchJobs {
   })
   cleanUpRequestLogs(): Promise<boolean> {
     const before = parseKstDateTime(
-      `${addDays(todayInSeoul(), -REQUEST_LOG_RETENTION_DAYS)}T00:00:00`,
+      `${addDays(todayInSeoul(), -LOG_RETENTION_DAYS)}T00:00:00`,
     );
-    return this.run('request-log-cleanup', () =>
-      this.requestLogWriter.deleteBefore(before),
-    );
+    return this.run('request-log-cleanup', async () => ({
+      ...(await this.requestLogWriter.deleteBefore(before)),
+      notificationLogs: await this.notificationLogWriter.deleteBefore(before),
+    }));
   }
 
   /** 이름으로 잡 하나를 바로 실행 (main.ts의 --run) */
@@ -226,6 +248,8 @@ export class BatchJobs {
         return this.importDomesticSecurities();
       case 'overseas-securities':
         return this.importOverseasSecurities();
+      case 'notifications':
+        return this.sendNotifications();
       case 'us-daily-prices':
         return this.importUsDailyPrices();
       case 'us-dividends-backfill':
@@ -241,7 +265,7 @@ export class BatchJobs {
     }
   }
 
-  /** 시작·결과·소요 시간을 로그와 BatchHistory에 남긴다. 실패는 로그만 하고 false */
+  /** 시작·결과·소요 시간을 로그와 BatchHistory에 남긴다. 실패는 로그와 관리자 알림만 하고 false */
   private async run(name: BatchJobName, job: () => Promise<unknown>) {
     const startedAt = Date.now();
     this.logger.log(`[${name}] 시작`);
@@ -258,6 +282,7 @@ export class BatchJobs {
         error instanceof Error ? error.stack : undefined,
       );
       await this.batchHistoryWriter.finish(history, BatchStatus.FAILED, message);
+      await this.batchFailureNotifier.notify(name);
       return false;
     }
   }

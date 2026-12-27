@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
@@ -7,6 +8,8 @@ import type { App } from 'supertest/types.js';
 import { AuthController } from '../src/auth/restapi/auth.controller.js';
 import { AuthService } from '../src/auth/restapi/auth.service.js';
 import { RefreshTokenGuard } from '../src/auth/restapi/refresh-token.guard.js';
+import { NotificationController } from '../src/notification/restapi/notification.controller.js';
+import { NotificationService } from '../src/notification/restapi/notification.service.js';
 import { DailySecurityController } from '../src/security/restapi/daily-security.controller.js';
 import { DailySecurityService } from '../src/security/restapi/daily-security.service.js';
 import { THROTTLER_OPTIONS } from '../src/rate-limit.js';
@@ -18,7 +21,11 @@ describe('요청 속도 제한', () => {
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot(THROTTLER_OPTIONS)],
-      controllers: [AuthController, DailySecurityController],
+      controllers: [
+        AuthController,
+        DailySecurityController,
+        NotificationController,
+      ],
       providers: [
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         {
@@ -29,9 +36,17 @@ describe('요청 속도 제한', () => {
           provide: DailySecurityService,
           useValue: { getDailyPrices: () => Promise.resolve({ prices: [] }) },
         },
+        {
+          provide: NotificationService,
+          useValue: {
+            sendTest: () => Promise.resolve({ sent: 1, expired: 0, failed: 0 }),
+          },
+        },
       ],
     })
       .overrideGuard(RefreshTokenGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(AuthGuard('jwt'))
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -64,5 +79,13 @@ describe('요청 속도 제한', () => {
 
     expect(codes.slice(0, 30)).toEqual(Array(30).fill(200));
     expect(codes[30]).toBe(429);
+  });
+
+  it('POST /notifications/test는 분당 5회까지, 6번째는 429', async () => {
+    const codes = await hit(6, () =>
+      request(app.getHttpServer()).post('/notifications/test'),
+    );
+
+    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
   });
 });

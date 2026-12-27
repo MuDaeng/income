@@ -21,6 +21,7 @@ Per-API behaviour lives in `docs/api/`. Read only the files your task needs, and
 - `request-log.md`: `RequestLog` per-request log (what is and is not recorded, `userId` source), 90-day cleanup
 - `rate-limit.md`: throttler settings
 - `expense-transactions.md`: `/expense-transactions` Banksalad expense import (period replace), list, kind edit, monthly summary and tax-reserve fill items
+- `notifications.md`: `/notifications` web push consent and subscriptions, allowed push hosts, sending rules, dividend and batch-failure notifications, VAPID keys
 - `tax-reserve.md`: `/tax-reserve` tax reserve estimate (income tax to set aside, money left each month), occupation/expense-rate/tax tables and their sources, financial income sum
 
 ## Commands

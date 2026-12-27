@@ -1,13 +1,13 @@
 # Batch app
 
-`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule`, `BatchHistoryModule` and `RequestLogModule`.
+`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule`, `BatchHistoryModule` and `RequestLogModule`, plus its own `BatchNotificationModule` (`apps/batch/src/notification/`).
 
 Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`: `BatchJobs` (`scheduler/batch.jobs.ts`) holds the `@Cron` jobs. The app root keeps only `main.ts` and `batch.module.ts`.
 
 ## Commands
 
 - `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
-- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|notifications|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
 - On startup the app logs each job's next run.
 
 ## Schedule
@@ -19,10 +19,11 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 | 16:00 | `exchange-rates` | USD/KRW rates: `ExchangeRateFetcher.importFromMassive` for the last 7 days, so missed days self-heal. |
 | 17:00 | `domestic-securities` | Domestic listings: `SecurityFetcher.importFromToss(DOMESTIC_MARKETS)` = KOSPI·KOSDAQ. |
 | 08:00 | `overseas-securities` | Overseas listings: `SecurityFetcher.importFromToss(OVERSEAS_MARKETS)` = NYSE·NASDAQ·AMEX. |
+| 08:30 | `notifications` | Web push for ex-dividend dates, payments and dividend cuts (see `notifications.md`). |
 | 14:30 | `us-daily-prices` | US daily prices + US dividends + US stock splits (below). |
 | 13:30 | `domestic-daily-prices` | Domestic stock + ETF daily prices (below). |
 | 00:00 | `expired-tokens` | Expired login sessions (below). |
-| 04:00 | `request-log-cleanup` | API request logs older than 90 days (below). |
+| 04:00 | `request-log-cleanup` | API request logs and notification logs older than 90 days (below). |
 
 ### `us-daily-prices` (14:30 KST)
 
@@ -46,8 +47,13 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 ### `request-log-cleanup` (04:00 KST)
 
-- `RequestLogWriter.deleteBefore` (`libs/common/src/request-log/`) deletes every `RequestLog` row whose `requestedAt` is before `todayInSeoul()` − 90 days (`REQUEST_LOG_RETENTION_DAYS`) at 00:00 KST, in one `delete` with `LessThan`.
-- The job result is `{ deleted }`. See `request-log.md`.
+- `RequestLogWriter.deleteBefore` (`libs/common/src/request-log/`) deletes every `RequestLog` row whose `requestedAt` is before `todayInSeoul()` − 90 days (`LOG_RETENTION_DAYS`) at 00:00 KST, in one `delete` with `LessThan`.
+- `NotificationLogWriter.deleteBefore` then does the same for `NotificationLog.sentAt`.
+- The job result is `{ deleted, notificationLogs: { deleted } }`. See `request-log.md` and `notifications.md`.
+
+### `notifications` (08:30 KST)
+
+`DividendNotifier.notifyToday` sends today's dividend notifications to the users who agreed. The result is `{ skipped: true }` while the server has no VAPID keys, otherwise per type `{ users, sent, expired, failed }` (`users` = notified users, the rest devices). A push service rejecting a message is not a job failure. Rules in `notifications.md`.
 
 ### `us-dividends-backfill` (no schedule)
 
@@ -61,7 +67,7 @@ Run it once after deploying stock splits. Before that change Massive bars were s
 
 ## Failures
 
-A failed job is logged and returns false; the process keeps running.
+A failed job is logged, reported to the admins who agreed to `BATCH_FAILED` (see `notifications.md`) and returns false; the process keeps running.
 
 ## BatchHistory
 

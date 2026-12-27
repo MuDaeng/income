@@ -16,3 +16,6 @@ export const AUTH_THROTTLE = { default: { ttl: MINUTE, limit: 10 } };
 
 /** 로그인 없이 외부 API 갱신을 일으키는 시세·배당 조회 (GET /daily-securities, GET /dividends): 분당 30회 */
 export const PRICE_THROTTLE = { default: { ttl: MINUTE, limit: 30 } };
+
+/** 외부 푸시 서비스를 부르는 시험 알림 (POST /notifications/test): 분당 5회 */
+export const NOTIFICATION_TEST_THROTTLE = { default: { ttl: MINUTE, limit: 5 } };

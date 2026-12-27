@@ -12,3 +12,4 @@ export * from './expense/index.js';
 export * from './client/index.js';
 export * from './batch/index.js';
 export * from './request-log/index.js';
+export * from './notification/index.js';

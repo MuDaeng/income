@@ -6,6 +6,7 @@ import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BalanceModule } from './balance/balance.module.js';
 import { ExpenseModule } from './expense/expense.module.js';
+import { NotificationModule } from './notification/notification.module.js';
 import { THROTTLER_OPTIONS } from './rate-limit.js';
 import { RequestIpMiddleware } from './request-ip.middleware.js';
 import { RequestLogMiddleware } from './request-log.middleware.js';
@@ -24,6 +25,7 @@ import { UserModule } from './user/user.module.js';
     AdminModule,
     BalanceModule,
     ExpenseModule,
+    NotificationModule,
     SecurityModule,
     TaxModule,
     UserModule,

@@ -20,6 +20,7 @@
 - **기간 수익률**: 기간 말 평가수익 + 기간 배당금, 원금 대비 수익금·수익률 (매수 시점 환율 기준이라 환차익 포함)
 - **월별 잔고**: 월말별 원금·평가금액·누적 배당금
 - **주식 분할·병합 반영**: 분할만으로 평가금액·원금·수익률·배당이 바뀌지 않게 수량을 시세 날짜 기준으로 환산 (미국은 Massive, 국내 액면분할은 KIS에서 자동 수집, ETF 분할·무상증자는 관리자가 등록)
+- **알림**: 배당락일 직전 거래일, 배당 지급 예정일, 배당 감소 공시를 웹 푸시로 알림 (종류별로 동의한 사용자만, 관리자는 배치 실패 알림도. 서버에 VAPID 키를 넣기 전까지는 꺼져 있음)
 - **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정, 주식 분할·병합 등록 (`admin` 권한 사용자만)
 - **데이터 자동 수집**: 매일 종목 목록·국내/미국 시세·환율·미국 배당·미국 주식 분할을 가져오는 배치, 조회 시 국내 배당·액면분할을 하루 한 번 갱신하고 국내·미국 시세 하루치를 KIS로 보충(미국은 배치 전 오전 공백을 채움)(전량 매도 후 1년이 지난 종목은 갱신하지 않음) (API에는 수집용 엔드포인트가 없음)
 - **보안**: Google 로그인 CSRF 방지(state 쿠키), IP별 요청 수 제한(기본 분당 100회, 인증·공개 조회 API는 더 낮게)
@@ -47,7 +48,7 @@
 
 ```
 apps/
-  api/     HTTP API (admin, auth, balance, security, user)
+  api/     HTTP API (admin, auth, balance, notification, security, user)
   batch/   매일 도는 수집·정리 작업 (HTTP 없음)
   migration/  DB migration 실행·확인 명령
 libs/
@@ -61,7 +62,9 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | 시각 | 작업 | 내용 |
 |---|---|---|
 | 00:00 | `expired-tokens` | 만료된 로그인 세션(리프레시 토큰) 삭제 |
+| 04:00 | `request-log-cleanup` | 90일 지난 API 요청 기록·알림 발송 기록 삭제 |
 | 08:00 | `overseas-securities` | 미국 상장 종목 목록 |
+| 08:30 | `notifications` | 배당락일·지급 예정·배당 감소 웹 푸시 알림 |
 | 13:30 | `domestic-daily-prices` | 국내 주식·ETF 일별 시세 (오늘~4일 전, data.go.kr) |
 | 14:30 | `us-daily-prices` | 미국 일별 시세 (최근 7일) + 미국 배당 (배당락일 7일 전 ~ 1년 후) + 미국 주식 분할 (최근 2년 + 예정) |
 | 16:00 | `exchange-rates` | USD/KRW 환율 (최근 7일) |
@@ -69,7 +72,7 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 
 `us-dividends-backfill`은 스케줄 없이 `--run=us-dividends-backfill`로 미국 배당 2년 전 ~ 1년 후를 한 번 적재합니다. `us-daily-prices-backfill`은 `--run=us-daily-prices-backfill`로 미국 시세 최근 2년을 분할을 반영하지 않은 실제 가격으로 다시 적재합니다(분할 반영 기능 배포 후 한 번).
 
-실패한 작업은 로그만 남기고 프로세스는 계속 돕니다. 실행마다 결과가 `batch_history` 테이블에 남습니다.
+실패한 작업은 로그를 남기고 동의한 관리자에게 알린 뒤 프로세스는 계속 돕니다. 실행마다 결과가 `batch_history` 테이블에 남습니다.
 
 ## API
 
@@ -109,6 +112,11 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | GET | `/balance/monthly` | 월말별 원금·평가금액·누적 매매손익·누적배당금 (from~to 년월, 이번 달은 오늘 기준, 국내 종목은 15:30 전이면 전날 종가, 미국 종목은 기준일 하루 전(미국 거래일) 종가, `accountId`를 주면 그 계좌만) |
 | GET | `/balance/returns` | 기간 수익률: 시작일 전 매수분은 시작일 전날 종가, 시작일 당일·기간 중 매수분은 원금을 기준금액으로 한 수익금·수익률과 기간 배당·매매손익, 세전·세후 (from·to 생략 가능: from 생략 = 처음부터(기준금액 = 원금), to 생략 = 오늘. 국내 종목은 15:30 전이면 전날 종가, 미국 종목은 시작·종료일 하루 전(미국 거래일) 종가라 어제~오늘이면 어젯밤 미국장 하루치, `accountId`를 주면 그 계좌만) |
 | GET | `/balance/capital-gains` | 해외주식 양도소득세 추정 (`year` 생략 = 올해, 결제일 기준 연도, 일반 계좌 USD 종목, 계좌별 선입선출, 연 250만원 공제 후 22%, 수수료 미반영) |
+| GET | `/notifications/settings` | 알림 사용 가능 여부, 구독용 공개 키, 종류별 동의 상태 |
+| PUT | `/notifications/consents` | 알림 종류 하나의 동의·철회 (`{ type, agreed }`) |
+| PUT | `/notifications/subscriptions` | 이 브라우저의 푸시 구독 등록 (`PushSubscription.toJSON()`) |
+| POST | `/notifications/subscriptions/delete` | 내 푸시 구독 삭제 (`{ endpoint }`) |
+| POST | `/notifications/test` | 내 모든 기기로 시험 알림 (분당 5회) |
 | GET | `/admin/batch-histories` | 배치 실행 이력 (관리자) |
 | GET | `/admin/security-searches/price` | 종목별 국내 시세 조회 이력 (관리자) |
 | GET | `/admin/client-tokens` | 외부 API 토큰 마지막 갱신 시각 (관리자, `clientType`·`updatedAt`) |
@@ -137,7 +145,7 @@ npm run start:batch:dev
 # 배치 작업 하나만 바로 실행하고 종료 (빌드 후)
 npm run build:batch
 node dist/apps/batch/main --run=exchange-rates
-# --run=exchange-rates | domestic-securities | overseas-securities | us-daily-prices | us-dividends-backfill | us-daily-prices-backfill | domestic-daily-prices | expired-tokens
+# --run=exchange-rates | domestic-securities | overseas-securities | notifications | us-daily-prices | us-dividends-backfill | us-daily-prices-backfill | domestic-daily-prices | expired-tokens | request-log-cleanup
 ```
 
 MySQL과 루트의 `.env`가 필요합니다. 주요 항목:

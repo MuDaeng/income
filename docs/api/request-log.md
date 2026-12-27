@@ -25,4 +25,4 @@ Every API request that reaches Nest leaves one `RequestLog` row (`libs/common/sr
 
 ## Retention
 
-The batch job `request-log-cleanup` (04:00 KST) deletes rows older than 90 days (see `batch.md`). Admins read rows through `GET /admin/request-logs` (see `admin.md`).
+The batch job `request-log-cleanup` (04:00 KST) deletes rows older than 90 days, notification logs included (see `batch.md`). Admins read rows through `GET /admin/request-logs` (see `admin.md`).

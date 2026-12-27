@@ -6,6 +6,7 @@ import {
   OVERSEAS_MARKETS,
   type BatchHistoryWriter,
   type ExchangeRateFetcher,
+  type NotificationLogWriter,
   type RequestLogWriter,
   type SecurityFetcher,
   type TokenProvider,
@@ -13,6 +14,8 @@ import {
   type UsDividendFetcher,
   type UsStockSplitFetcher,
 } from '@app/common';
+import type { BatchFailureNotifier } from '../../src/notification/batch-failure.notifier.js';
+import type { DividendNotifier } from '../../src/notification/dividend.notifier.js';
 import { BATCH_TIME_ZONE, BatchJobs } from '../../src/scheduler/batch.jobs.js';
 
 /** @Cron이 남기는 메타데이터 (@nestjs/schedule 내부 키) */
@@ -37,6 +40,9 @@ describe('BatchJobs', () => {
   const importFromDataGoKr = vi.fn();
   const deleteExpiredRefreshTokens = vi.fn();
   const deleteBefore = vi.fn();
+  const deleteNotificationLogsBefore = vi.fn();
+  const notifyToday = vi.fn();
+  const notifyFailure = vi.fn();
   const start = vi.fn();
   const finish = vi.fn();
   const HISTORY = { id: 1, name: 'job' };
@@ -63,6 +69,11 @@ describe('BatchJobs', () => {
       { start, finish } as unknown as BatchHistoryWriter,
       { deleteBefore } as unknown as RequestLogWriter,
       { importFromMassive: importUsSplits } as unknown as UsStockSplitFetcher,
+      {
+        deleteBefore: deleteNotificationLogsBefore,
+      } as unknown as NotificationLogWriter,
+      { notifyToday } as unknown as DividendNotifier,
+      { notify: notifyFailure } as unknown as BatchFailureNotifier,
     );
     start.mockResolvedValue(HISTORY);
   });
@@ -111,10 +122,11 @@ describe('BatchJobs', () => {
     expect(deleteExpiredRefreshTokens).toHaveBeenCalledTimes(2);
   });
 
-  it('04시 잡은 한국 시간 오늘 − 90일 00:00 이전에 도착한 요청 기록만 지운다 (--run=request-log-cleanup로도 실행)', async () => {
+  it('04시 잡은 한국 시간 오늘 − 90일 00:00 이전에 도착한 요청 기록과 그전에 보낸 알림 기록만 지운다 (--run=request-log-cleanup로도 실행)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-18T19:00:00Z')); // 한국 12-19 04:00
     deleteBefore.mockResolvedValue({ deleted: 120 });
+    deleteNotificationLogsBefore.mockResolvedValue({ deleted: 5 });
 
     await expect(jobs.cleanUpRequestLogs()).resolves.toBe(true);
     await expect(jobs.runByName('request-log-cleanup')).resolves.toBe(true);
@@ -129,12 +141,33 @@ describe('BatchJobs', () => {
       [new Date('2026-09-19T15:00:00Z')],
       [new Date('2026-09-19T15:00:00Z')],
     ]);
+    expect(deleteNotificationLogsBefore.mock.calls).toEqual(
+      deleteBefore.mock.calls,
+    );
     expect(start).toHaveBeenCalledWith('request-log-cleanup');
     expect(finish).toHaveBeenCalledWith(
       HISTORY,
       BatchStatus.SUCCESS,
-      '{"deleted":120}',
+      '{"deleted":120,"notificationLogs":{"deleted":5}}',
     );
+  });
+
+  it('08:30 잡은 배당 알림을 보내고 결과를 남긴다. 키가 없어 건너뛰어도 SUCCESS (--run=notifications로도 실행)', async () => {
+    notifyToday.mockResolvedValue({ skipped: true });
+
+    await expect(jobs.sendNotifications()).resolves.toBe(true);
+    await expect(jobs.runByName('notifications')).resolves.toBe(true);
+    expect(cronOf('sendNotifications')).toMatchObject({
+      cronTime: '30 8 * * *',
+      timeZone: 'Asia/Seoul',
+      name: 'notifications',
+    });
+    expect(finish).toHaveBeenLastCalledWith(
+      HISTORY,
+      BatchStatus.SUCCESS,
+      '{"skipped":true}',
+    );
+    expect(notifyFailure).not.toHaveBeenCalled();
   });
 
   it('환율은 오늘(UTC)까지 최근 7일을 가져온다', async () => {
@@ -264,6 +297,16 @@ describe('BatchJobs', () => {
       HISTORY,
       BatchStatus.SUCCESS,
       '{"deleted":3}',
+    );
+  });
+
+  it('실패하면 이력을 남긴 뒤 잡 이름만 관리자 알림에 넘긴다 (notifications 잡도 한 번만)', async () => {
+    notifyToday.mockRejectedValue(new Error('내부 정보'));
+
+    await expect(jobs.sendNotifications()).resolves.toBe(false);
+    expect(notifyFailure.mock.calls).toEqual([['notifications']]);
+    expect(finish.mock.invocationCallOrder[0]).toBeLessThan(
+      notifyFailure.mock.invocationCallOrder[0],
     );
   });
 
