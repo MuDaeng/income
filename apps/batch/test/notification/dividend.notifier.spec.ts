@@ -29,6 +29,7 @@ describe('DividendNotifier', () => {
     userId,
     securities: [{ name: '가나전자', currency: Currency.KRW } as Security],
     exDividendDate: '2026-12-29',
+    amount: { krwAmount: '777777', usdAmount: '0.000000', usdKrwAmount: null },
   });
 
   beforeEach(() => {
@@ -83,10 +84,17 @@ describe('DividendNotifier', () => {
   });
 
   it('한 사용자에서 오류가 나도 나머지에 보낸 뒤 실패로 끝낸다', async () => {
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     calculate.mockResolvedValueOnce([target(1), target(2)]);
     notify.mockRejectedValueOnce(new Error('DB 오류'));
-    await expect(notifier.notifyToday()).rejects.toThrow('알림 1건 처리 중 오류');
+    const error: Error = await notifier.notifyToday().then(
+      () => { throw new Error('실패해야 한다'); },
+      (reason: Error) => reason,
+    );
+    expect(error.message).toContain('알림 1건 처리 중 오류');
     expect(notify).toHaveBeenCalledTimes(2);
+    // 받을 금액은 알림에만 있고 로그와 BatchHistory(오류 메시지)에는 남지 않는다
+    expect(notify.mock.calls[0][3].body).toContain('777,777원');
+    expect(`${error.message} ${log.mock.calls.join()}`).not.toMatch(/777,?777/);
   });
 });

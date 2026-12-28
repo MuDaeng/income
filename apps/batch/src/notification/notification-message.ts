@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import {
   addDays,
   Currency,
@@ -5,6 +6,7 @@ import {
   parseIsoDate,
   type PushMessage,
 } from '@app/common';
+import type { DividendAmount } from './dividend-amount.js';
 import type {
   DividendNotificationTarget,
   DividendNotificationType,
@@ -14,13 +16,14 @@ import type {
 const MAX_NAMES = 3;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 배당 알림 문구. 잠금 화면에 보이므로 종목 이름만 쓰고 금액·수량은 넣지 않는다 */
+/** 배당 알림 문구. 받을 세후 합계와 종목 이름을 쓴다. 잠금 화면에 보이므로 수량은 넣지 않는다 */
 export const dividendMessage = (
   type: DividendNotificationType,
-  { securities, exDividendDate }: DividendNotificationTarget,
+  { securities, exDividendDate, amount }: DividendNotificationTarget,
   today: string,
 ): PushMessage => {
   const names = namesOf(securities.map(({ name }) => name));
+  const total = amount && amountOf(amount);
   switch (type) {
     case NotificationType.EX_DIVIDEND: {
       const day =
@@ -32,7 +35,8 @@ export const dividendMessage = (
         : '';
       return {
         title: `${day} 배당락일`,
-        body: `${names}. 배당을 받으려면 오늘까지 사서 보유해야 합니다${us}.`,
+        // 오늘 더 사거나 팔면 달라진다
+        body: `${total ? `지금 보유 수량이면 ${total}. ` : ''}${names}. 배당을 받으려면 오늘까지 사서 보유해야 합니다${us}.`,
         url: '/dividends',
       };
     }
@@ -40,7 +44,7 @@ export const dividendMessage = (
       // 실제 입금을 확인한 것이 아니므로 '예정'
       return {
         title: '오늘 배당 지급 예정',
-        body: `${names}. 입금되는 날은 증권사에 따라 늦을 수 있습니다.`,
+        body: `${total ? `${total}. ` : ''}${names}. 입금되는 날은 증권사에 따라 늦을 수 있습니다.`,
         url: '/dividends',
       };
     case NotificationType.DIVIDEND_CUT:
@@ -58,6 +62,34 @@ export const batchFailedMessage = (jobName: string): PushMessage => ({
   body: `${jobName} 잡이 실패했습니다.`,
   url: '/admin/batches',
 });
+
+/** '세후 약 12,340원 ($8.52)'. 받을 금액이 없으면 null */
+const amountOf = ({
+  krwAmount,
+  usdAmount,
+  usdKrwAmount,
+}: DividendAmount): string | null => {
+  const hasKrw = new Decimal(krwAmount).gt(0);
+  const usd = new Decimal(usdAmount).gt(0) ? formatUsd(usdAmount) : null;
+  if (usd === null) {
+    return hasKrw ? `세후 약 ${formatKrw(krwAmount)}` : null;
+  }
+  if (usdKrwAmount === null) {
+    return `세후 약 ${hasKrw ? `${formatKrw(krwAmount)}과 ` : ''}${usd}`;
+  }
+  const total = formatKrw(new Decimal(krwAmount).plus(usdKrwAmount));
+  return `세후 약 ${total} (${hasKrw ? `달러 배당 ${usd} 포함` : usd})`;
+};
+
+const formatKrw = (value: Decimal.Value): string =>
+  `${Number(value).toLocaleString('ko-KR')}원`;
+
+/** 화면(배당 내역)처럼 소수 2자리로 반올림한다 */
+const formatUsd = (value: Decimal.Value): string =>
+  `$${Number(value).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 const namesOf = (names: string[]): string => {
   const rest = names.length - MAX_NAMES;

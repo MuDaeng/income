@@ -7,7 +7,7 @@ export interface PushTarget {
   auth: string;
 }
 
-/** service worker가 받는 알림. 잠금 화면에 보이므로 금액·수량을 넣지 않는다 */
+/** service worker가 받는 알림. 잠금 화면에 보이므로 보유 수량을 넣지 않는다. 받을 배당금이 들어 있을 수 있어 로그에 남기지 않는다 */
 export interface PushMessage {
   title: string;
   body: string;

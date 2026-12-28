@@ -2,21 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, MoreThanOrEqual, Repository } from 'typeorm';
 import {
+  Account,
   addDays,
   addYears,
   convertPerShare,
+  Currency,
   Dividend,
   dividendBasisDate,
+  dividendPayout,
   DividendType,
+  entitledShares,
+  ExchangeRateReader,
   groupBy,
   isEntitled,
+  isTaxedAccount,
+  isTaxFree,
   krwTradingDayBefore,
   NotificationType,
   parseKstDateTime,
   PurchaseDateBalance,
   Security,
   StockSplit,
+  TaxFreeDividendReader,
 } from '@app/common';
+import { type DividendAmount, sumPayouts } from './dividend-amount.js';
 import { type DividendRound, isDividendCut } from './dividend-cut.js';
 
 export type DividendNotificationType =
@@ -30,6 +39,8 @@ export type DividendNotificationTarget = {
   securities: Security[];
   /** 배당락일 (EX_DIVIDEND만) */
   exDividendDate: string | null;
+  /** 이 종목들의 배당으로 받을 세후 합계 (DIVIDEND_CUT은 null) */
+  amount: DividendAmount | null;
 };
 
 /** 직전 거래일이 오늘일 수 있는 배당락일의 범위 (금요일 → 다음 월요일) */
@@ -51,6 +62,10 @@ export class DividendNotificationCalculator {
     private readonly securityRepository: Repository<Security>,
     @InjectRepository(StockSplit)
     private readonly stockSplitRepository: Repository<StockSplit>,
+    @InjectRepository(Account)
+    private readonly accountRepository: Repository<Account>,
+    private readonly taxFreeDividendReader: TaxFreeDividendReader,
+    private readonly exchangeRateReader: ExchangeRateReader,
   ) {}
 
   async calculate(
@@ -68,6 +83,8 @@ export class DividendNotificationCalculator {
         securityId: true,
         purchaseDate: true,
         sequence: true,
+        amount: true,
+        basisDate: true,
         saleDate: true,
       },
       where: { userId: In(userIds) },
@@ -101,6 +118,15 @@ export class DividendNotificationCalculator {
       ),
       ({ userId }) => String(userId),
     );
+    const amountOf =
+      type === NotificationType.DIVIDEND_CUT || byUser.size === 0
+        ? () => null
+        : await this.amountCalculator(
+            [...byUser.values()].map(([{ userId }]) => userId),
+            securities,
+            dividends,
+            today,
+          );
     return [...byUser.values()].map((rows) => {
       const ids = new Set(rows.map(({ securityId }) => securityId));
       return {
@@ -113,8 +139,74 @@ export class DividendNotificationCalculator {
                 .map((dividend) => dividend.exDividendDate!)
                 .toSorted()[0]
             : null,
+        amount: amountOf(rows),
       };
     });
+  }
+
+  /**
+   * 한 사용자의 매수분으로 받을 세후 합계를 구하는 함수. 배당 내역·예상 배당과 같은 dividendPayout을 쓰고,
+   * USD는 today 이전 가장 최근 환율로 환산한다. 필요한 값은 사용자·종목 전부를 한 번에 읽는다
+   */
+  private async amountCalculator(
+    userIds: number[],
+    securities: Security[],
+    dividends: Map<string, Dividend[]>,
+    today: string,
+  ): Promise<(purchases: PurchaseDateBalance[]) => DividendAmount> {
+    const ids = securities.map(({ id }) => id);
+    const splits = await this.findSplits(ids);
+    const taxFreeRanges = groupBy(
+      await this.taxFreeDividendReader.findBySecurityIds(ids),
+      ({ id }) => id,
+    );
+    // 계좌 id는 사용자마다 1부터라 사용자별로 묶어야 다른 사람의 계좌 종류가 섞이지 않는다
+    const accounts = groupBy(
+      await this.accountRepository.findBy({ userId: In(userIds) }),
+      ({ userId }) => String(userId),
+    );
+    const usdRate = securities.some(({ currency }) => currency === Currency.USD)
+      ? ((await this.exchangeRateReader.findUsdOnOrBefore(today))
+          ?.closingRate ?? null)
+      : null;
+
+    return (purchases) => {
+      const taxedAccountIds = new Set(
+        (accounts.get(String(purchases[0].userId)) ?? [])
+          .filter(({ accountType }) => isTaxedAccount(accountType))
+          .map(({ id }) => id),
+      );
+      const payouts = securities.flatMap(({ id, currency }) => {
+        const rows = purchases.filter(({ securityId }) => securityId === id);
+        return dividends.get(id)!.flatMap((dividend) => {
+          const payout = dividendPayout(
+            entitledShares(rows, dividend, splits.get(id) ?? []),
+            dividend.amount,
+            currency,
+            {
+              taxFree: isTaxFree(
+                taxFreeRanges.get(id) ?? [],
+                dividend.noticeDate,
+              ),
+              taxedAccountIds,
+            },
+          );
+          return payout
+            ? [{ currency, afterTaxAmount: payout.afterTaxAmount }]
+            : [];
+        });
+      });
+      return sumPayouts(payouts, usdRate);
+    };
+  }
+
+  private async findSplits(
+    securityIds: string[],
+  ): Promise<Map<string, StockSplit[]>> {
+    return groupBy(
+      await this.stockSplitRepository.findBy({ id: In(securityIds) }),
+      ({ id }) => id,
+    );
   }
 
   private findDividends(
@@ -200,10 +292,7 @@ export class DividendNotificationCalculator {
       }),
       ({ id }) => id,
     );
-    const splits = groupBy(
-      await this.stockSplitRepository.findBy({ id: In(ids) }),
-      ({ id }) => id,
-    );
+    const splits = await this.findSplits(ids);
     const toRound = (dividend: Dividend): DividendRound => ({
       paymentDate: dividend.paymentDate,
       perShare: convertPerShare(

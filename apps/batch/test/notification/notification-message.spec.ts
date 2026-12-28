@@ -10,6 +10,7 @@ const target = (exDividendDate: string | null, ...securities: Security[]) => ({
   userId: 1,
   securities,
   exDividendDate,
+  amount: null,
 });
 
 describe('dividendMessage', () => {
@@ -44,6 +45,25 @@ describe('dividendMessage', () => {
     );
     expect(message.title).toContain('예정');
     expect(message.body).toMatch(/^가, 나, 다 외 2종목\./);
+  });
+
+  it.each([
+    ['국내+미국', '409', '8.523000', '11931', '세후 약 12,340원 (달러 배당 $8.52 포함). '],
+    ['미국만', '0', '1234.565000', '1728391', '세후 약 1,728,391원 ($1,234.57). '],
+    ['국내만', '12340', '0.000000', null, '세후 약 12,340원. '],
+    ['환율 없음, 미국만', '0', '8.500000', null, '세후 약 $8.50. '],
+    ['환율 없음, 국내+미국', '12340', '8.520000', null, '세후 약 12,340원과 $8.52. '],
+    ['받을 금액 없음', '0', '0.000000', '0', ''],
+  ])('맨 앞에 받을 금액을 적는다: %s', (_, krwAmount, usdAmount, usdKrwAmount, expected) => {
+    const amount = { krwAmount, usdAmount, usdKrwAmount };
+    const body = (type: NotificationType.EX_DIVIDEND | NotificationType.DIVIDEND_PAID) =>
+      dividendMessage(type, { ...target('2026-12-29', security('애플')), amount }, '2026-12-28').body;
+    expect(body(NotificationType.DIVIDEND_PAID)).toBe(
+      `${expected}애플. 입금되는 날은 증권사에 따라 늦을 수 있습니다.`,
+    );
+    expect(body(NotificationType.EX_DIVIDEND)).toBe(
+      `${expected && `지금 보유 수량이면 ${expected}`}애플. 배당을 받으려면 오늘까지 사서 보유해야 합니다.`,
+    );
   });
 });
 

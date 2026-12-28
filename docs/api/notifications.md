@@ -61,7 +61,7 @@ Sends a test notification to all of the caller's devices, whatever they agreed t
 
 ## Payload
 
-`{ title, body, url }`. `url` is a path inside the app. The text shows on lock screens, so it has security names but never amounts or quantities.
+`{ title, body, url }`. `url` is a path inside the app. The text shows on lock screens: it has security names and, by the user's decision, the after-tax dividend total of `EX_DIVIDEND` and `DIVIDEND_PAID`, but never quantities. Amounts are not written to logs, `NotificationLog` or `BatchHistory`.
 
 ## Sending (`NotificationSender.notify`)
 
@@ -75,6 +75,18 @@ The claim is not released when every device fails: a timed-out request may still
 ## Dividend notifications (`notifications` job, 08:30 KST)
 
 One message per type, user and day (`dedupeKey` = Korean date), listing up to 3 securities and "외 n종목". Only stored cash dividends are used; the job calls no market data API.
+
+### Amount
+
+The body of `EX_DIVIDEND` and `DIVIDEND_PAID` starts with the after-tax total the user receives from all listed dividends (`dividend-amount.ts`), e.g. "세후 약 12,340원 (달러 배당 $8.52 포함). 애플, 코카콜라. …".
+
+- Same calculation as `/balance/dividends`: `entitledShares` and `dividendPayout` (split conversion, accounts under a cent dropped, tax only in `NORMAL` accounts, tax-free ranges), each dividend converted and truncated to won, then summed. See `dividends.md`.
+- USD converts at the latest rate on or before the day of the message. 약, because the broker applies its own rate.
+- US securities only: "세후 약 12,340원 ($8.52)". Domestic only: "세후 약 12,340원".
+- No rate stored: "세후 약 $8.52", or "세후 약 12,340원과 $8.52" with domestic dividends.
+- `EX_DIVIDEND` puts "지금 보유 수량이면" in front, because buying or selling that day changes it.
+- Nothing to receive (every account under a cent): no amount sentence.
+- Dollars are rounded to 2 decimals like the screens. Dividends without an amount or a payment date are never stored, so the total covers every listed security.
 
 ### `EX_DIVIDEND`
 

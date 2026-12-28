@@ -1,14 +1,26 @@
 import type { FindManyOptions, FindOptionsWhere, Repository } from 'typeorm';
 import { FindOperator } from 'typeorm';
 import {
+  type Account,
+  AccountType,
   Currency,
+  type DailyExchangeRate,
   Dividend,
   DividendType,
+  ExchangeRateReader,
   NotificationType,
   type PurchaseDateBalance,
   type Security,
   type StockSplit,
+  type TaxFreeDividend,
+  TaxFreeDividendReader,
 } from '@app/common';
+import { DividendHistoryCalculator } from '../../../api/src/balance/dividend-history.calculator.js';
+import { PurchaseReader } from '../../../api/src/balance/purchase.reader.js';
+import { SecurityReader } from '../../../api/src/security/security.reader.js';
+import type { SecurityRefresher } from '../../../api/src/security/security.refresher.js';
+import { StockSplitReader } from '../../../api/src/security/stock-split.reader.js';
+import { AccountReader } from '../../../api/src/user/account.reader.js';
 import {
   DividendNotificationCalculator,
   type DividendNotificationType,
@@ -29,22 +41,40 @@ const matches = (condition: unknown, value: unknown): boolean => {
     }
     case 'moreThanOrEqual':
       return (value as string) >= (operand as string);
+    case 'lessThanOrEqual':
+      return (value as string) <= (operand as string);
     default:
       throw new Error(`테스트에 없는 연산자: ${condition.type}`);
   }
 };
 
-const repositoryOf = <T extends object>(rows: () => T[]) => {
+/** 조회한 저장소 이름 */
+let queries: string[] = [];
+
+const repositoryOf = <T extends object>(name: string, rows: () => T[]) => {
   const filter = (where: FindOptionsWhere<T> = {}) =>
     rows().filter((row) =>
       Object.entries(where).every(([key, condition]) =>
         matches(condition, row[key as keyof T]),
       ),
     );
+  /** 실제 DB처럼 select에 없는 컬럼은 돌려주지 않는다 */
+  const find = ({ where, select }: FindManyOptions<T>): T[] => {
+    queries.push(name);
+    return filter(where as FindOptionsWhere<T>).map((row) =>
+      select
+        ? (Object.fromEntries(
+            Object.entries(row).filter(([key]) => key in select),
+          ) as T)
+        : row,
+    );
+  };
   return {
-    find: (options: FindManyOptions<T>) =>
-      Promise.resolve(filter(options.where as FindOptionsWhere<T>)),
-    findBy: (where: FindOptionsWhere<T>) => Promise.resolve(filter(where)),
+    find: (options: FindManyOptions<T>) => Promise.resolve(find(options)),
+    findBy: (where: FindOptionsWhere<T>) => Promise.resolve(find({ where })),
+    /** 행을 날짜 오름차순으로 넣고 order가 date DESC인 조회에만 쓴다 */
+    findOne: (options: FindManyOptions<T>) =>
+      Promise.resolve(find(options).at(-1) ?? null),
   } as unknown as Repository<T>;
 };
 
@@ -54,15 +84,30 @@ describe('DividendNotificationCalculator', () => {
   let purchases: PurchaseDateBalance[];
   let dividends: Dividend[];
   let splits: StockSplit[];
+  let accounts: Account[];
+  let taxFree: TaxFreeDividend[];
+  let rates: DailyExchangeRate[];
   const securities = [
     { id: 'KR1', name: '가나전자', currency: Currency.KRW },
     { id: 'US1', name: '배당 ETF', currency: Currency.USD },
   ] as Security[];
+  const purchaseRepository = repositoryOf('purchases', () => purchases);
+  const dividendRepository = repositoryOf('dividends', () => dividends);
+  const securityRepository = repositoryOf('securities', () => securities);
+  const splitRepository = repositoryOf('splits', () => splits);
+  const accountRepository = repositoryOf('accounts', () => accounts);
+  const taxFreeRepository = repositoryOf('taxFree', () => taxFree);
+  const rateRepository = repositoryOf('rates', () => rates);
+  const taxFreeDividendReader = new TaxFreeDividendReader(taxFreeRepository);
+  const exchangeRateReader = new ExchangeRateReader(rateRepository);
   const calculator = new DividendNotificationCalculator(
-    repositoryOf(() => purchases),
-    repositoryOf(() => dividends),
-    repositoryOf(() => securities),
-    repositoryOf(() => splits),
+    purchaseRepository,
+    dividendRepository,
+    securityRepository,
+    splitRepository,
+    accountRepository,
+    taxFreeDividendReader,
+    exchangeRateReader,
   );
 
   const hold = (
@@ -70,7 +115,19 @@ describe('DividendNotificationCalculator', () => {
     securityId: string,
     purchaseDate = '2026-01-02',
     saleDate: string | null = null,
-  ) => purchases.push({ userId, accountId: 1, securityId, purchaseDate, sequence: 1, saleDate } as PurchaseDateBalance);
+    row: Partial<PurchaseDateBalance> = {},
+  ) =>
+    purchases.push({
+      userId,
+      accountId: 1,
+      securityId,
+      purchaseDate,
+      sequence: 1,
+      amount: '10.000000',
+      basisDate: null,
+      saleDate,
+      ...row,
+    } as PurchaseDateBalance);
   const pay = (row: Partial<Dividend>) =>
     dividends.push({
       id: 'KR1',
@@ -98,6 +155,18 @@ describe('DividendNotificationCalculator', () => {
     purchases = [];
     dividends = [];
     splits = [];
+    taxFree = [];
+    // 계좌 id는 사용자마다 1부터 시작한다
+    accounts = [
+      { userId: 1, id: 1, accountType: AccountType.NORMAL },
+      { userId: 1, id: 2, accountType: AccountType.ISA },
+      { userId: 2, id: 1, accountType: AccountType.ISA },
+    ] as Account[];
+    rates = [
+      { date: '2026-12-24', currency: Currency.USD, closingRate: '1400.500000' },
+      { date: '2026-12-29', currency: Currency.USD, closingRate: '9999.000000' },
+    ] as DailyExchangeRate[];
+    queries = [];
   });
 
   describe('EX_DIVIDEND', () => {
@@ -167,6 +236,8 @@ describe('DividendNotificationCalculator', () => {
       hold(2, 'KR1', '2026-01-02', '2026-12-01');
       pay({ paymentDate: '2027-01-15', amount: '80.000000', createdAt: NEW });
       await expect(cuts()).resolves.toEqual([[1, ['KR1']]]);
+      const [target] = await calculator.calculate(NotificationType.DIVIDEND_CUT, [1], TODAY);
+      expect(target.amount).toBeNull();
     });
 
     it.each([
@@ -184,6 +255,121 @@ describe('DividendNotificationCalculator', () => {
       splits.push({ id: 'KR1', effectiveDate: '2026-11-02', ratioFrom: '1', ratioTo: '2' } as StockSplit);
       pay({ paymentDate: '2027-01-15', amount: '50.000000', createdAt: NEW });
       await expect(cuts()).resolves.toEqual([]);
+    });
+  });
+
+  describe('받을 세후 합계', () => {
+    const TODAY = '2026-12-28';
+    const amounts = async (
+      type: DividendNotificationType = NotificationType.DIVIDEND_PAID,
+      userIds = [1, 2],
+    ) =>
+      (await calculator.calculate(type, userIds, TODAY)).map((target) => [
+        target.userId,
+        target.amount,
+      ]);
+    const paid = (id: string, amount: string, row: Partial<Dividend> = {}) =>
+      pay({ id, amount, noticeDate: '2026-12-10', exDividendDate: '2026-12-10', paymentDate: TODAY, ...row });
+
+    it('사용자마다 자기 수량과 자기 계좌 종류로 계산해 전 종목을 더한다', async () => {
+      hold(1, 'KR1');
+      hold(1, 'KR1', '2026-01-02', null, { accountId: 2, amount: '5.000000' });
+      hold(1, 'US1');
+      hold(2, 'KR1', '2026-01-02', null, { amount: '3.000000' });
+      paid('KR1', '100.000000');
+      paid('US1', '0.500000');
+      await expect(amounts()).resolves.toEqual([
+        // 1500 − 일반 계좌 1000 × 15.4%, 5 − 15% = 4.25달러 × 1400.5 = 5952.125
+        [1, { krwAmount: '1346', usdAmount: '4.250000', usdKrwAmount: '5952' }],
+        // 사용자 2의 1번 계좌는 ISA
+        [2, { krwAmount: '300', usdAmount: '0.000000', usdKrwAmount: '0' }],
+      ]);
+    });
+
+    it('배당락일 알림은 지금 보유한 수량을 배당락일 주식 수로 환산하고, 같은 종목의 배당 여러 건을 더한다', async () => {
+      hold(1, 'KR1');
+      hold(1, 'KR1', '2026-01-02', '2026-12-01');
+      splits.push({ id: 'KR1', effectiveDate: '2026-06-01', ratioFrom: '1', ratioTo: '2' } as StockSplit);
+      pay({ exDividendDate: '2026-12-29', amount: '100.000000' });
+      pay({ exDividendDate: '2026-12-29', amount: '50.000000', paymentDate: '2027-01-21', special: true });
+      await expect(amounts(NotificationType.EX_DIVIDEND, [1])).resolves.toEqual([
+        // 20주: (2000 − 308) + (1000 − 154)
+        [1, { krwAmount: '2538', usdAmount: '0.000000', usdKrwAmount: null }],
+      ]);
+      expect(queries).not.toContain('rates');
+    });
+
+    it('비과세 지정 배당은 세금이 없고, 계좌별 1센트 미만은 빠지고, 환율이 없으면 원화 환산이 null', async () => {
+      hold(1, 'KR1');
+      hold(1, 'US1', '2026-01-02', null, { amount: '0.010000' });
+      hold(2, 'US1');
+      paid('KR1', '100.000000');
+      paid('US1', '0.500000');
+      taxFree.push({ id: 'KR1', fromDate: '2026-12-01', toDate: null } as TaxFreeDividend);
+      rates = [];
+      await expect(amounts()).resolves.toEqual([
+        [1, { krwAmount: '1000', usdAmount: '0.000000', usdKrwAmount: null }],
+        [2, { krwAmount: '0', usdAmount: '5.000000', usdKrwAmount: null }],
+      ]);
+    });
+
+    it('앱의 배당 내역(DividendHistoryCalculator)과 같은 금액이다', async () => {
+      hold(1, 'KR1', '2026-01-02', null, { amount: '7.000000' });
+      hold(1, 'KR1', '2026-03-02', '2026-12-15', { accountId: 2, amount: '3.000000', basisDate: '2026-12-15' });
+      hold(1, 'US1', '2026-01-02', null, { amount: '1.234567' });
+      hold(1, 'US1', '2026-02-02', null, { accountId: 2, amount: '0.010000' });
+      hold(2, 'US1', '2026-02-02', null, { amount: '99.000000' });
+      splits.push({ id: 'KR1', effectiveDate: '2026-06-01', ratioFrom: '3', ratioTo: '1' } as StockSplit);
+      paid('KR1', '361.000000');
+      paid('US1', '0.777777');
+
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${TODAY}T08:30:00+09:00`));
+      const history = await new DividendHistoryCalculator(
+        new SecurityReader(securityRepository),
+        dividendRepository,
+        new PurchaseReader(purchaseRepository),
+        exchangeRateReader,
+        {} as SecurityRefresher,
+        new AccountReader(accountRepository, purchaseRepository),
+        taxFreeDividendReader,
+        new StockSplitReader(splitRepository),
+      )
+        .calculate({ id: 1, rules: [] }, { from: TODAY, to: TODAY }, undefined, false)
+        .finally(() => vi.useRealTimers());
+
+      expect(Number(history.total.afterTaxKrwAmount)).toBeGreaterThan(0);
+      expect(Number(history.total.afterTaxUsdAmount)).toBeGreaterThan(0);
+      await expect(amounts(NotificationType.DIVIDEND_PAID, [1])).resolves.toEqual([
+        [
+          1,
+          {
+            krwAmount: history.total.afterTaxKrwAmount,
+            usdAmount: history.total.afterTaxUsdAmount,
+            usdKrwAmount: history.total.afterTaxUsdKrwAmount,
+          },
+        ],
+      ]);
+    });
+
+    it('알릴 배당이 없으면 금액 조회를 하지 않고, 있으면 사용자 수와 관계없이 한 번씩만 한다', async () => {
+      hold(1, 'US1');
+      hold(2, 'US1');
+      await amounts();
+      expect(queries).toEqual(['purchases', 'dividends']);
+
+      queries = [];
+      paid('US1', '0.500000');
+      await amounts();
+      expect(queries.toSorted()).toEqual([
+        'accounts',
+        'dividends',
+        'purchases',
+        'rates',
+        'securities',
+        'splits',
+        'taxFree',
+      ]);
     });
   });
 
