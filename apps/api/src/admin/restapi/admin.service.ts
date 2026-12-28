@@ -111,6 +111,7 @@ export class AdminService {
     return searches.map((search) => ({
       securityId: search.id,
       name: securities.get(search.id)?.name ?? null,
+      symbol: securities.get(search.id)?.symbol ?? null,
       lastSearchDate: search.lastSearchDate,
       createdAt: search.createdAt,
       updatedAt: search.updatedAt,

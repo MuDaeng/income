@@ -23,9 +23,9 @@
 
 ## `GET /admin/security-searches/price`
 
-`AdminService.getPriceSearches`. Returns every `SecuritySearch` row with `type = PRICE` as `[{ securityId, name, lastSearchDate, createdAt, updatedAt }]`, newest `lastSearchDate` first (then `securityId`).
+`AdminService.getPriceSearches`. Returns every `SecuritySearch` row with `type = PRICE` as `[{ securityId, name, symbol, lastSearchDate, createdAt, updatedAt }]`, newest `lastSearchDate` first (then `securityId`).
 
-`SecuritySearch` has no relation to `Security`, so names come from a second `find` by `In(ids)` (`name` null if the security is missing).
+`SecuritySearch` has no relation to `Security`, so names and symbols come from a second `find` by `In(ids)` (both null if the security is missing).
 
 ## `GET /admin/client-tokens`
 

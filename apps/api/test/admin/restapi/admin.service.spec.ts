@@ -78,12 +78,12 @@ describe('AdminService.getPriceSearches', () => {
     findSecurities.mockReset();
   });
 
-  it('PRICE 행을 최근 조회순으로 읽고 종목명을 붙여 정해진 키 순서로 돌려준다', async () => {
+  it('PRICE 행을 최근 조회순으로 읽고 종목명·심볼을 붙여 정해진 키 순서로 돌려준다', async () => {
     findSearches.mockResolvedValue([
       { id: 'KR7005930003', type: SearchType.PRICE, lastSearchDate: '2026-11-17', fromDate: null, createdAt, updatedAt },
       { id: 'KR7000000000', type: SearchType.PRICE, lastSearchDate: '2026-11-16', fromDate: null, createdAt, updatedAt },
     ]);
-    findSecurities.mockResolvedValue([{ id: 'KR7005930003', name: '삼성전자' }]);
+    findSecurities.mockResolvedValue([{ id: 'KR7005930003', name: '삼성전자', symbol: '005930' }]);
 
     const result = await service.getPriceSearches();
 
@@ -96,12 +96,13 @@ describe('AdminService.getPriceSearches', () => {
       where: { id: In(['KR7005930003', 'KR7000000000']) },
     });
     expect(result).toEqual([
-      { securityId: 'KR7005930003', name: '삼성전자', lastSearchDate: '2026-11-17', createdAt, updatedAt },
-      { securityId: 'KR7000000000', name: null, lastSearchDate: '2026-11-16', createdAt, updatedAt },
+      { securityId: 'KR7005930003', name: '삼성전자', symbol: '005930', lastSearchDate: '2026-11-17', createdAt, updatedAt },
+      { securityId: 'KR7000000000', name: null, symbol: null, lastSearchDate: '2026-11-16', createdAt, updatedAt },
     ]);
     expect(Object.keys(result[0])).toEqual([
       'securityId',
       'name',
+      'symbol',
       'lastSearchDate',
       'createdAt',
       'updatedAt',
