@@ -1,10 +1,8 @@
 import { Decimal } from 'decimal.js';
-import {
-  AccountType,
-  Currency,
-  type TaxFreeDividend,
-  truncateByCurrency,
-} from '@app/common';
+import { Currency } from '../security/currency.enum.js';
+import { truncateByCurrency } from '../security/currency-decimal.js';
+import type { TaxFreeDividend } from '../security/tax-free-dividend.entity.js';
+import { AccountType } from '../user/account-type.enum.js';
 
 /**
  * 배당 원천징수 세율 (일반 계좌).

@@ -1,34 +1,22 @@
 import { Decimal } from 'decimal.js';
 import {
+  basisDateOf,
   convertPerShare,
-  convertShares,
   Currency,
   type PurchaseDateBalance,
+  quantityOn,
   type SplitRatio,
+  sumDecimals,
   truncateByCurrency,
   truncateRate,
 } from '@app/common';
 import { formatShares } from '../security/stock-split.js';
-import { sumDecimals } from './money.js';
 
 /** 매수분의 저장 수량·단가와 그 기준 날짜 */
 type PurchaseBasis = Pick<
   PurchaseDateBalance,
   'purchaseDate' | 'basisDate' | 'amount' | 'price'
 >;
-
-/** 저장된 수량·단가가 기준으로 하는 날짜 */
-export const basisDateOf = (
-  purchase: Pick<PurchaseBasis, 'purchaseDate' | 'basisDate'>,
-): string => purchase.basisDate ?? purchase.purchaseDate;
-
-/** 매수분의 date 기준 수량 (보유 여부는 보지 않는다) */
-export const quantityOn = (
-  purchase: Omit<PurchaseBasis, 'price'>,
-  splits: readonly SplitRatio[],
-  date: string,
-): Decimal =>
-  convertShares(purchase.amount, splits, basisDateOf(purchase), date);
 
 /** 매수분의 date 기준 단가 */
 export const priceOn = (

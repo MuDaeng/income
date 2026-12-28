@@ -1,6 +1,5 @@
 import { Decimal } from 'decimal.js';
-import { Currency, toKrw } from '@app/common';
-import { DIVIDEND_TAX_RATES } from '../balance/dividend-tax.js';
+import { Currency, DIVIDEND_TAX_RATES, toKrw } from '@app/common';
 import {
   max0,
   pensionCreditOf,

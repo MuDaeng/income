@@ -3,11 +3,9 @@ import {
   convertShares,
   Currency,
   dividendBasisDate,
-} from '@app/common';
-import {
-  formatShares,
   multiplyShares,
-} from '../../src/security/stock-split.js';
+} from '@app/common';
+import { formatShares } from '../../src/security/stock-split.js';
 import { splitOf } from './stock-split-providers.js';
 
 describe('convertShares', () => {

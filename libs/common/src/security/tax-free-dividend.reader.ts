@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { TaxFreeDividend } from '@app/common';
+import { TaxFreeDividend } from './tax-free-dividend.entity.js';
 
 /** 관리자가 지정한 비과세 배당(감액배당) 기간 조회 */
 @Injectable()

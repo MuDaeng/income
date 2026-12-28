@@ -8,12 +8,33 @@ export type SplitRatio = Pick<
   'effectiveDate' | 'ratioFrom' | 'ratioTo'
 >;
 
+/** 저장·표시하는 환산 값의 소수 자릿수 (DECIMAL(20, 6)) */
+export const SHARE_PLACES = 6;
+
+/**
+ * 환산 값으로 계산한 금액을 정리한다. factors(환산한 수량·단가) 중 소수 6자리를 넘는 값이 있으면 나눗셈 오차
+ * (9999.99999…)로 버림 결과가 1 작아지지 않게 6자리로 반올림한다. 분할이 없으면 6자리를 넘지 않아 그대로다
+ */
+export const settle = (value: Decimal, ...factors: Decimal[]): Decimal =>
+  factors.some((factor) => factor.decimalPlaces() > SHARE_PLACES)
+    ? value.toDecimalPlaces(SHARE_PLACES, Decimal.ROUND_HALF_UP)
+    : value;
+
+/** 환산한 수량 × 1주당 금액 */
+export const multiplyShares = (
+  shares: Decimal,
+  perShare: Decimal.Value,
+): Decimal => {
+  const price = new Decimal(perShare);
+  return settle(shares.times(price), shares, price);
+};
+
 /**
  * from 기준 수량을 to 기준 수량으로 환산한다 ('YYYY-MM-DD').
  * - from < to: from < effectiveDate <= to인 분할마다 × ratioTo / ratioFrom (적용일 당일은 분할 후 기준)
  * - to < from: to < effectiveDate <= from인 분할을 거꾸로 되돌린다
  * 사이에 분할이 없으면 값이 그대로다. 나누어떨어지지 않으면 반올림하지 않은 값(유효숫자 20자리)을 돌려주므로
- * 금액·표시용 값은 반올림해서 만든다 (api의 multiplyShares·formatShares)
+ * 금액·표시용 값은 반올림해서 만든다 (multiplyShares, api의 formatShares)
  */
 export const convertShares = (
   shares: Decimal.Value,

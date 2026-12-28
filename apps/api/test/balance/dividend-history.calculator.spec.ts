@@ -7,9 +7,11 @@ import {
   DailyExchangeRate,
   Dividend,
   DividendType,
+  ExchangeRateReader,
   PurchaseDateBalance,
   Security,
   TaxFreeDividend,
+  TaxFreeDividendReader,
 } from '@app/common';
 import { SecurityReader } from '../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
@@ -19,8 +21,6 @@ import {
   needsRefresh,
 } from '../../src/balance/dividend-history.calculator.js';
 import { PurchaseReader } from '../../src/balance/purchase.reader.js';
-import { ExchangeRateReader } from '../../src/security/exchange-rate.reader.js';
-import { TaxFreeDividendReader } from '../../src/security/tax-free-dividend.reader.js';
 import { ACCOUNT, accountProviders } from './account-providers.js';
 
 // 1: 일반(과세), 2: ISA(비과세)

@@ -2,10 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Currency,
   type DailyExchangeRate,
+  ExchangeRateReader,
   type PurchaseDateBalance,
   truncateRate,
 } from '@app/common';
-import { ExchangeRateReader } from '../security/exchange-rate.reader.js';
 
 /** USD 매수분의 구매 환율(KRW per USD) */
 @Injectable()

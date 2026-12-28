@@ -1,5 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { groupBy, monthsBetween, type Security, todayInSeoul, toKrw } from '@app/common';
+import {
+  groupBy,
+  monthsBetween,
+  type Security,
+  sumDecimals,
+  todayInSeoul,
+  toKrw,
+} from '@app/common';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { SecurityReader } from '../../security/security.reader.js';
 import {
@@ -8,7 +15,6 @@ import {
 } from '../dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../dividend-history.calculator.js';
 import { forecastEnd, forecastStart } from '../dividend-projection.js';
-import { sumDecimals } from '../money.js';
 import type {
   DividendForecastItemDto,
   DividendForecastResponse,

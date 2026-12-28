@@ -4,10 +4,10 @@ import {
   ExpenseMode,
   MonthlyExpenseKind,
   monthCount,
+  sumDecimals,
   toKrw,
   truncateRate,
 } from '@app/common';
-import { sumDecimals } from '../balance/money.js';
 import {
   DEFAULT_TAX_TABLES,
   type IncomeTaxRule,

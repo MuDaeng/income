@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThanOrEqual, Repository } from 'typeorm';
-import { Currency, DailyExchangeRate } from '@app/common';
+import { Currency } from './currency.enum.js';
+import { DailyExchangeRate } from './daily-exchange-rate.entity.js';
 
-/** 저장된 USD 환율(KRW per USD) 조회. 환율 가져오기(Massive)는 batch의 @app/common ExchangeRateFetcher */
+/** 저장된 USD 환율(KRW per USD) 조회. 환율 가져오기(Massive)는 batch의 ExchangeRateFetcher */
 @Injectable()
 export class ExchangeRateReader {
   constructor(

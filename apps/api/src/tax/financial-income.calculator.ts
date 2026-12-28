@@ -1,10 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Currency, errorMessage, toKrw } from '@app/common';
+import {
+  Currency,
+  errorMessage,
+  isTaxedAccount,
+  sumDecimals,
+  toKrw,
+} from '@app/common';
 import type { AuthUser } from '../auth/restapi/jwt.strategy.js';
 import { DividendForecastCalculator } from '../balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../balance/dividend-history.calculator.js';
-import { isTaxedAccount } from '../balance/dividend-tax.js';
-import { sumDecimals } from '../balance/money.js';
 import type { DividendItemDto } from '../balance/restapi/dto/dividend-history.dto.js';
 import { AccountReader } from '../user/account.reader.js';
 

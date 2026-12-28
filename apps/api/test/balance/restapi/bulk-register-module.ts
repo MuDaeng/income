@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   DailyExchangeRate,
   DailySecurity,
+  ExchangeRateReader,
   PurchaseDateBalance,
   Security,
   User,
@@ -14,7 +15,6 @@ import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
 import { stockSplitProvider } from '../../security/stock-split-providers.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
-import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
 import { accountProviders } from '../account-providers.js';

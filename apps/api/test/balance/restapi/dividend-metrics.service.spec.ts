@@ -8,6 +8,7 @@ import {
   DailySecurity,
   Dividend,
   DividendType,
+  ExchangeRateReader,
   PurchaseDateBalance,
   Security,
 } from '@app/common';
@@ -17,7 +18,6 @@ import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DividendMetricsService } from '../../../src/balance/restapi/dividend-metrics.service.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { DividendReader } from '../../../src/security/dividend.reader.js';
-import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { SecurityRefresher } from '../../../src/security/security.refresher.js';
 import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 

@@ -19,7 +19,7 @@ First refreshes each security the user has held (`SecurityRefresher.refresh`), e
 - Splits: the quantity is converted to shares as of the ex-dividend date (record date when missing), the basis of the per-share amount (see `stock-splits.md`).
 - Rows with quantity 0 are dropped. Each item carries `noticeDate` and `exDividendDate` (nullable).
 - Amount = per-share × quantity, `truncateByCurrency`.
-- USD minimum payment: brokers pay per account and never less than a cent. So the entitled quantity of each account whose own pre-tax amount (per-share × that account's quantity, truncated) is below `MIN_USD_DIVIDEND` (0.01 dollar) is removed first (`dividendPayout` in `balance/dividend-payout.ts`, shared with the forecast).
+- USD minimum payment: brokers pay per account and never less than a cent. So the entitled quantity of each account whose own pre-tax amount (per-share × that account's quantity, truncated) is below `MIN_USD_DIVIDEND` (0.01 dollar) is removed first (`dividendPayout` in `libs/common/src/balance/dividend-payout.ts`, shared with the forecast).
   - The item's quantity/amount/tax cover only the paying accounts.
   - An item with nothing left is dropped (even if the accounts together reach a cent), out of `months`, `total` and `scheduled`, so `/balance/returns` and `/balance/monthly` leave it out as well. `/balance/dividend-metrics` is per share and unaffected.
 - USD converts with the latest USD `closingRate` on or before `paymentDate`. Without one, `krwAmount` is null and left out of the sums.
@@ -29,7 +29,7 @@ First refreshes each security the user has held (`SecurityRefresher.refresh`), e
 
 - Every item also has `taxAmount`, `afterTaxAmount` (security currency), `afterTaxUsdAmount` (null for KRW) and `afterTaxKrwAmount` (USD × the same payment-date rate, null without one).
 - Every summary has `afterTaxKrwAmount`/`afterTaxUsdAmount`/`afterTaxUsdKrwAmount`/`afterTaxTotalKrwAmount`.
-- Tax = per-share × the entitled quantity held in taxed accounts × the rate, truncated by currency (`balance/dividend-tax.ts`, which also holds `isTaxFree` for the tax-free ranges below).
+- Tax = per-share × the entitled quantity held in taxed accounts × the rate, truncated by currency (`libs/common/src/balance/dividend-tax.ts`, which also holds `isTaxFree` for the tax-free ranges below).
 - Only `NORMAL` accounts are taxed: KRW 15.4%, USD 15% US withholding. ISA·IRP·PS pay nothing on receipt, so after tax = pre-tax.
 - Not modelled: ISA maturity / pension withdrawal taxes and the 10-won truncation of Korean withholding.
 - The calculator reads the account types with `AccountReader.findByUser`.
@@ -39,7 +39,7 @@ First refreshes each security the user has held (`SecurityRefresher.refresh`), e
 - A dividend whose record date (`noticeDate`, not `paymentDate`) falls in a range an admin registered in `TaxFreeDividend` is taxed 0 in every account (`taxFree: true` on the item, after tax = pre-tax), so the `/balance/returns` after-tax fields follow.
 - Record date, because companies announce them by fiscal period, e.g. "from the FY2025 year-end dividend", whose record date is 12-31 but payment is the next April.
 - `TaxFreeDividend`: `libs/common/src/security/tax-free-dividend.entity.ts`, table `tax_free_dividend`, PK `id` = ISIN + `fromDate`, `toDate` nullable = open-ended, both inclusive, `memo`. Managed through the admin API (see `admin.md`).
-- The calculator reads the ranges once per call with `TaxFreeDividendReader.findBySecurityIds` (`security/tax-free-dividend.reader.ts`, exported by `SecurityModule`).
+- The calculator reads the ranges once per call with `TaxFreeDividendReader.findBySecurityIds` (`libs/common/src/security/tax-free-dividend.reader.ts`, provided and exported by `SecurityModule`).
 - Whole dividends only. Partial capital-reserve payouts and the 2026 rule taxing large shareholders above book value are not modelled.
 - No external API marks them, so they are set by hand. Checked 2026-11:
   - KIS 배당일정 `divi_kind` is only 결산/중간/분기, and `high_divi_gb` = 고배당기업 for 2026 분리과세 (set for Samsung too).

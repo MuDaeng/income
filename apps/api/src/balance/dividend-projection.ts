@@ -9,9 +9,9 @@ import {
   REGULAR_COUNTS,
   SAME_PAYMENT_DAYS,
   SCHEDULE_SHIFT_DAYS,
+  sumDecimals,
   YEAR_DAYS,
 } from '@app/common';
-import { sumDecimals } from './money.js';
 
 /** 지급 기록 한 회차. perShare는 모든 회차가 같은 날짜의 주식 수 기준이어야 한다 */
 export type DividendPayment = {

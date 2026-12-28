@@ -5,13 +5,13 @@ import { Repository } from 'typeorm';
 import { Transactional } from 'typeorm-transactional';
 import {
   MonthlyExpenseItem,
+  sumDecimals,
   TaxReserveContract,
   TaxReserveSetting,
   todayInSeoul,
   toKrw,
 } from '@app/common';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
-import { sumDecimals } from '../../balance/money.js';
 import { type FinancialIncome, FinancialIncomeCalculator } from '../financial-income.calculator.js';
 import { calculateFinancialIncomeTax } from '../financial-income-tax.js';
 import {

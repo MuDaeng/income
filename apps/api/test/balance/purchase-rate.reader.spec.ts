@@ -1,7 +1,11 @@
 import { NotFoundException } from '@nestjs/common';
-import { Currency, type DailyExchangeRate, type PurchaseDateBalance } from '@app/common';
+import {
+  Currency,
+  type DailyExchangeRate,
+  type ExchangeRateReader,
+  type PurchaseDateBalance,
+} from '@app/common';
 import { PurchaseRateReader } from '../../src/balance/purchase-rate.reader.js';
-import type { ExchangeRateReader } from '../../src/security/exchange-rate.reader.js';
 
 const purchase = (exchangeRate: string | null) =>
   ({ purchaseDate: '2026-01-02', exchangeRate }) as PurchaseDateBalance;

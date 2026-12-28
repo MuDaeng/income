@@ -5,6 +5,7 @@ import {
   Currency,
   DailyExchangeRate,
   DailySecurity,
+  ExchangeRateReader,
   PurchaseDateBalance,
   Security,
 } from '@app/common';
@@ -14,7 +15,6 @@ import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js
 import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
-import { ExchangeRateReader } from '../../../src/security/exchange-rate.reader.js';
 import { PeriodReturnService } from '../../../src/balance/restapi/period-return.service.js';
 import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 
