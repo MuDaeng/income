@@ -107,10 +107,10 @@ export class AdminService {
     if (searches.length === 0) {
       return [];
     }
-    const names = await this.securityNamesOf(searches.map((search) => search.id));
+    const securities = await this.securitiesOf(searches.map((search) => search.id));
     return searches.map((search) => ({
       securityId: search.id,
-      name: names.get(search.id) ?? null,
+      name: securities.get(search.id)?.name ?? null,
       lastSearchDate: search.lastSearchDate,
       createdAt: search.createdAt,
       updatedAt: search.updatedAt,
@@ -137,9 +137,9 @@ export class AdminService {
     if (ranges.length === 0) {
       return [];
     }
-    const names = await this.securityNamesOf(ranges.map((range) => range.id));
+    const securities = await this.securitiesOf(ranges.map((range) => range.id));
     return ranges.map((range) =>
-      toTaxFreeDividendItem(range, names.get(range.id) ?? null),
+      toTaxFreeDividendItem(range, securities.get(range.id)?.name ?? null),
     );
   }
 
@@ -200,9 +200,9 @@ export class AdminService {
     if (splits.length === 0) {
       return [];
     }
-    const names = await this.securityNamesOf(splits.map((split) => split.id));
+    const securities = await this.securitiesOf(splits.map((split) => split.id));
     return splits.map((split) =>
-      toStockSplitItem(split, names.get(split.id) ?? null),
+      toStockSplitItem(split, securities.get(split.id)),
     );
   }
 
@@ -216,7 +216,7 @@ export class AdminService {
   ): Promise<StockSplitItemDto> {
     const { securityId, effectiveDate, ratioFrom, ratioTo } = input;
     const security = await this.securityRepository.findOne({
-      select: { id: true, name: true },
+      select: { id: true, name: true, symbol: true },
       where: { id: securityId },
     });
     if (!security) {
@@ -238,7 +238,7 @@ export class AdminService {
     const saved = await this.stockSplitRepository.findOneOrFail({
       where: { id: securityId, effectiveDate },
     });
-    return toStockSplitItem(saved, security.name);
+    return toStockSplitItem(saved, security);
   }
 
   /** 직접 등록한 분할 하나 삭제. 없으면 404, 자동 수집분이면 400 (지워도 다음 수집 때 다시 생긴다) */
@@ -256,22 +256,28 @@ export class AdminService {
     await this.stockSplitRepository.delete(key);
   }
 
-  /** 종목 id → 이름 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·StockSplit은 이름만 필요해 따로 읽는다). 없는 종목은 빠진다 */
-  private async securityNamesOf(ids: string[]): Promise<Map<string, string>> {
+  /** 종목 id → 이름·심볼 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·StockSplit은 표시용 값만 필요해 따로 읽는다). 없는 종목은 빠진다 */
+  private async securitiesOf(
+    ids: string[],
+  ): Promise<Map<string, SecurityLabel>> {
     const securities = await this.securityRepository.find({
-      select: { id: true, name: true },
+      select: { id: true, name: true, symbol: true },
       where: { id: In([...new Set(ids)]) },
     });
-    return new Map(securities.map(({ id, name }) => [id, name]));
+    return new Map(securities.map((security) => [security.id, security]));
   }
 }
 
+/** 목록에 보여 줄 종목 정보 */
+type SecurityLabel = Pick<Security, 'name' | 'symbol'>;
+
 const toStockSplitItem = (
   split: StockSplit,
-  name: string | null,
+  security: SecurityLabel | undefined,
 ): StockSplitItemDto => ({
   securityId: split.id,
-  name,
+  name: security?.name ?? null,
+  symbol: security?.symbol ?? null,
   effectiveDate: split.effectiveDate,
   ratioFrom: new Decimal(split.ratioFrom).toString(),
   ratioTo: new Decimal(split.ratioTo).toString(),

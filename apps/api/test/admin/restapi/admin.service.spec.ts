@@ -92,7 +92,7 @@ describe('AdminService.getPriceSearches', () => {
       order: { lastSearchDate: 'DESC', id: 'ASC' },
     });
     expect(findSecurities).toHaveBeenCalledWith({
-      select: { id: true, name: true },
+      select: { id: true, name: true, symbol: true },
       where: { id: In(['KR7005930003', 'KR7000000000']) },
     });
     expect(result).toEqual([
@@ -193,7 +193,7 @@ describe('AdminService 비과세 배당 지정', () => {
       order: { id: 'ASC', fromDate: 'ASC' },
     });
     expect(securityRepository.find).toHaveBeenCalledWith({
-      select: { id: true, name: true },
+      select: { id: true, name: true, symbol: true },
       where: { id: In(['KR7316140003', 'KR7000000009']) },
     });
     expect(result).toEqual([
@@ -282,16 +282,16 @@ describe('AdminService 주식 분할', () => {
     vi.resetAllMocks();
   });
 
-  it('자동 수집분도 함께 적용일 최신순으로 종목명을 붙여 돌려주고, 없으면 종목을 조회하지 않는다', async () => {
+  it('자동 수집분도 함께 적용일 최신순으로 종목명·심볼을 붙여 돌려주고, 없으면 종목을 조회하지 않는다', async () => {
     stockSplitRepository.find.mockResolvedValueOnce([
       { ...row, source: StockSplitSource.MASSIVE },
       { ...row, id: 'KR7000000009', ratioFrom: '2.500000', ratioTo: '1.000000', source: StockSplitSource.MANUAL },
     ]);
-    securityRepository.find.mockResolvedValue([{ id: key.securityId, name: 'NVIDIA' }]);
+    securityRepository.find.mockResolvedValue([{ id: key.securityId, name: 'NVIDIA', symbol: 'NVDA' }]);
 
     expect(await service.getStockSplits()).toEqual([
-      { ...key, name: 'NVIDIA', ratioFrom: '1', ratioTo: '10', source: 'MASSIVE', createdAt, updatedAt },
-      { ...key, securityId: 'KR7000000009', name: null, ratioFrom: '2.5', ratioTo: '1', source: 'MANUAL', createdAt, updatedAt },
+      { ...key, name: 'NVIDIA', symbol: 'NVDA', ratioFrom: '1', ratioTo: '10', source: 'MASSIVE', createdAt, updatedAt },
+      { ...key, securityId: 'KR7000000009', name: null, symbol: null, ratioFrom: '2.5', ratioTo: '1', source: 'MANUAL', createdAt, updatedAt },
     ]);
     expect(stockSplitRepository.find).toHaveBeenCalledWith({
       order: { effectiveDate: 'DESC', id: 'ASC' },
@@ -303,11 +303,11 @@ describe('AdminService 주식 분할', () => {
   });
 
   it('등록은 MANUAL로 upsert하고, 없는 종목은 404', async () => {
-    securityRepository.findOne.mockResolvedValueOnce({ id: key.securityId, name: 'NVIDIA' });
+    securityRepository.findOne.mockResolvedValueOnce({ id: key.securityId, name: 'NVIDIA', symbol: 'NVDA' });
     stockSplitRepository.findOneOrFail.mockResolvedValue({ ...row, source: StockSplitSource.MANUAL });
 
     expect(await service.registerStockSplit({ ...key, ratioFrom: '1', ratioTo: '10' })).toEqual({
-      ...key, name: 'NVIDIA', ratioFrom: '1', ratioTo: '10', source: 'MANUAL', createdAt, updatedAt,
+      ...key, name: 'NVIDIA', symbol: 'NVDA', ratioFrom: '1', ratioTo: '10', source: 'MANUAL', createdAt, updatedAt,
     });
     expect(stockSplitRepository.upsert.mock.calls).toEqual([
       [

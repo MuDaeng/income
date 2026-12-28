@@ -79,10 +79,10 @@ sequenceDiagram
     alt 조회 기록 없음
         AS-->>AC: []
     else 있음
-        AS->>AS: securityNamesOf(ids)
-        AS->>SR: find(select id·name, where id IN (중복 제거한 ids))
-        SR->>DB: SELECT id, name FROM security WHERE id IN (...)
-        SR-->>AS: Security[] → Map(id → name)
+        AS->>AS: securitiesOf(ids)
+        AS->>SR: find(select id·name·symbol, where id IN (중복 제거한 ids))
+        SR->>DB: SELECT id, name, symbol FROM security WHERE id IN (...)
+        SR-->>AS: Security[] → Map(id → 이름·심볼)
         AS->>AS: 행마다 { securityId, name 또는 null, lastSearchDate, createdAt, updatedAt }
         AS-->>AC: PriceSearchItemDto[]
     end
@@ -137,10 +137,10 @@ sequenceDiagram
     alt 지정 없음
         AS-->>AC: []
     else 있음
-        AS->>AS: securityNamesOf(ids)
-        AS->>SR: find(select id·name, where id IN (...))
-        SR->>DB: SELECT id, name FROM security WHERE id IN (...)
-        SR-->>AS: Security[] → Map(id → name)
+        AS->>AS: securitiesOf(ids)
+        AS->>SR: find(select id·name·symbol, where id IN (...))
+        SR->>DB: SELECT id, name, symbol FROM security WHERE id IN (...)
+        SR-->>AS: Security[] → Map(id → 이름·심볼)
         AS->>AS: toTaxFreeDividendItem(range, name 또는 null)
         AS-->>AC: TaxFreeDividendItemDto[]
     end
@@ -236,10 +236,10 @@ sequenceDiagram
     alt 분할 없음
         AS-->>AC: []
     else 있음
-        AS->>AS: securityNamesOf(ids)
-        AS->>SR: find(select id·name, where id IN (...))
-        SR->>DB: SELECT id, name FROM security WHERE id IN (...)
-        SR-->>AS: Security[] → Map(id → name)
+        AS->>AS: securitiesOf(ids)
+        AS->>SR: find(select id·name·symbol, where id IN (...))
+        SR->>DB: SELECT id, name, symbol FROM security WHERE id IN (...)
+        SR-->>AS: Security[] → Map(id → 이름·심볼)
         AS-->>AC: StockSplitItemDto[]
     end
     AC-->>C: 200 StockSplitItemDto[]
@@ -264,8 +264,8 @@ sequenceDiagram
     participant DB as MySQL
     C->>AC: POST /admin/stock-splits { securityId, effectiveDate, ratioFrom, ratioTo } → registerStockSplit(body)
     AC->>AS: registerStockSplit(body)
-    AS->>SR: findOne(select id·name, where id = securityId)
-    SR->>DB: SELECT id, name FROM security WHERE id = ?
+    AS->>SR: findOne(select id·name·symbol, where id = securityId)
+    SR->>DB: SELECT id, name, symbol FROM security WHERE id = ?
     SR-->>AS: Security 또는 null
     alt 종목 없음
         AS-->>C: 404 종목을 찾을 수 없습니다

@@ -60,7 +60,7 @@ See `stock-splits.md`. `ratioFrom` old shares become `ratioTo` new shares.
 
 ### `GET /admin/stock-splits`
 
-`AdminService.getStockSplits` → `[{ securityId, name, effectiveDate, ratioFrom, ratioTo, source, createdAt, updatedAt }]`, newest `effectiveDate` first (then `securityId`). Collected rows (`source` `KIS`/`MASSIVE`) are included with `MANUAL` ones. Ratios are decimal strings without trailing zeros (`'10'`). `name` is null if the security is missing.
+`AdminService.getStockSplits` → `[{ securityId, name, symbol, effectiveDate, ratioFrom, ratioTo, source, createdAt, updatedAt }]`, newest `effectiveDate` first (then `securityId`). Collected rows (`source` `KIS`/`MASSIVE`) are included with `MANUAL` ones. Ratios are decimal strings without trailing zeros (`'10'`). `name` and `symbol` are null if the security is missing.
 
 ### `POST /admin/stock-splits`
 

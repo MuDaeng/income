@@ -13,6 +13,14 @@ export class StockSplitItemDto {
   name: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      '종목 심볼 (국내 6자리 코드, 미국 티커. 종목 마스터에 없으면 null)',
+  })
+  symbol: string | null;
+
+  @ApiProperty({
     description: '적용일 (YYYY-MM-DD). 이 날부터 분할 후 가격·주식 수, 미국은 미국 날짜',
   })
   effectiveDate: string;
