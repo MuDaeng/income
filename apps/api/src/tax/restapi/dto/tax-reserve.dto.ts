@@ -184,8 +184,11 @@ export class TaxReserveResultDto {
   @ApiProperty({ type: String, nullable: true, description: '단순경비율 초과율 (4,000만 원 초과분). 고시에 초과율이 없는 업종은 null' })
   excessRate: string | null;
 
-  @ApiProperty({ description: '업종 기준경비율' })
+  @ApiProperty({ description: '업종 기준경비율 (고시 값)' })
   standardRate: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '계산에 쓴 기준경비율. 복식부기의무자는 standardRate의 2분의 1. STANDARD가 아니면 null' })
+  appliedStandardRate: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: '기준경비율 소득금액 상한 배율 (STANDARD일 때 2.8 또는 복식부기의무자 3.4, 그 밖에는 null)' })
   multiplier: string | null;

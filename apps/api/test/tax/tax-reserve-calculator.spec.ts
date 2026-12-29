@@ -128,19 +128,21 @@ describe('calculateTaxReserve', () => {
         simpleRate: '0.641',
         excessRate: '0.497',
         standardRate: '0.174',
+        // 복식부기의무자는 기준경비율의 2분의 1
+        appliedStandardRate: '0.087',
         multiplier: '3.4',
-        // min(84,000,000 × 0.826, 84,000,000 × 0.359 × 3.4)
-        incomeAmount: '69384000',
-        taxBase: '67884000',
-        calculatedTax: '10532160',
-        noBookkeepingPenalty: '2106432',
-        determinedTax: '12558592',
-        localTax: '1255859',
+        // min(84,000,000 × (1 − 0.087), 84,000,000 × 0.359 × 3.4)
+        incomeAmount: '76692000',
+        taxBase: '75192000',
+        calculatedTax: '12286080',
+        noBookkeepingPenalty: '2457216',
+        determinedTax: '14663296',
+        localTax: '1466329',
         withheldTax: '2520000',
         withheldLocalTax: '252000',
-        mayPayment: '10038592',
-        mayLocalPayment: '1003859',
-        reserveTotal: '11042451',
+        mayPayment: '12143296',
+        mayLocalPayment: '1214329',
+        reserveTotal: '13357625',
       });
       expect(result.periods).toEqual([
         {
@@ -150,9 +152,9 @@ describe('calculateTaxReserve', () => {
           monthlyAmount: '7000000',
           monthlyLaborInsurance: '0',
           monthlyDeposit: '6769000',
-          monthlyReserve: '920205',
+          monthlyReserve: '1113136',
           monthlyVat: '0',
-          monthlyRemaining: '5848795',
+          monthlyRemaining: '5655864',
         },
       ]);
     });
@@ -225,12 +227,28 @@ describe('calculateTaxReserve', () => {
       expect(result.noBookkeepingPenalty).toBe('1575820');
     });
 
-    it('직전연도 수입이 복식부기의무 기준 이상이면 배율 3.4', () => {
+    it('직전연도 수입이 복식부기의무 기준 이상이면 기준경비율의 절반과 배율 3.4 (상한 비교의 단순경비율은 그대로)', () => {
       const result = calc({ previousYearRevenue: '200000000' });
 
       expect(result.multiplier).toBe('3.4');
-      // min(84,000,000 × 0.753, 84,000,000 × 0.248 × 3.4)
-      expect(result.incomeAmount).toBe('63252000');
+      expect(result.appliedStandardRate).toBe('0.1235');
+      // min(84,000,000 × (1 − 0.1235) = 73,626,000, 84,000,000 × 0.248 × 3.4)
+      expect(result.incomeAmount).toBe('70828800');
+    });
+
+    it('직전연도 수입이 복식부기의무 기준 바로 아래면 기준경비율 전부, 기준과 같으면 절반', () => {
+      const rateOf = (previousYearRevenue: string) =>
+        calc({ previousYearRevenue }).appliedStandardRate;
+
+      expect(rateOf('149999999')).toBe('0.247');
+      expect(rateOf('150000000')).toBe('0.1235');
+    });
+
+    it('장부와 단순경비율이면 appliedStandardRate는 null', () => {
+      expect(calc({ expenseMode: ExpenseMode.BOOK }).appliedStandardRate).toBeNull();
+      expect(
+        calc({ businessStartYear: 2025, previousYearRevenue: null }).appliedStandardRate,
+      ).toBeNull();
     });
 
     it('직전연도는 단순경비율 대상이어도 해당연도 수입이 복식부기의무 기준 이상이면 기준경비율, 소규모사업자라 가산세 없음', () => {
@@ -718,7 +736,7 @@ describe('calculateTaxReserve', () => {
           monthlyLaborInsurance: '70000',
           // 7,000,000 × 0.967 − 70,000
           monthlyDeposit: '6699000',
-          monthlyRemaining: '5778795',
+          monthlyRemaining: '5585864',
         },
       ]);
       const { laborInsuranceYear: _on, periods: _onPeriods, ...onTax } = on;

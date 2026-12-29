@@ -120,6 +120,8 @@ export interface TaxReserveResult {
   simpleRate: string;
   excessRate: string | null;
   standardRate: string;
+  /** 계산에 쓴 기준경비율. 복식부기의무자는 standardRate의 2분의 1, 기준경비율로 계산하지 않았으면 null */
+  appliedStandardRate: string | null;
   multiplier: string | null;
   simpleThreshold: string;
   bookkeepingThreshold: string;
@@ -352,6 +354,7 @@ export const calculateTaxReserve = (
   let expenseMethod: ExpenseMethod;
   let reason: ExpenseMethodReason;
   let multiplier: string | null = null;
+  let appliedStandardRate: Decimal | null = null;
   let incomeAmount: Decimal;
   // 경비율(추계) 신고는 정해진 경비율 외에 기부금을 필요경비로 뺄 수 없다
   let hometownDonationExpense = '0';
@@ -409,8 +412,10 @@ export const calculateTaxReserve = (
       multiplier = doubleEntry
         ? rule.doubleEntryStandardMultiplier
         : rule.standardMultiplier;
+      // 복식부기의무자는 기준경비율의 2분의 1만 뺀다 (소득세법 시행령 제143조 제3항 제1호 다목). 상한 비교의 단순경비율은 줄이지 않는다
+      appliedStandardRate = new Decimal(industryRate.standardRate).div(doubleEntry ? 2 : 1);
       incomeAmount = min(
-        revenue.times(new Decimal(1).minus(industryRate.standardRate)),
+        revenue.times(new Decimal(1).minus(appliedStandardRate)),
         revenue
           .times(new Decimal(1).minus(industryRate.simpleRate))
           .times(multiplier),
@@ -576,6 +581,7 @@ export const calculateTaxReserve = (
     simpleRate: rate(industryRate.simpleRate),
     excessRate: industryRate.excessRate === null ? null : rate(industryRate.excessRate),
     standardRate: rate(industryRate.standardRate),
+    appliedStandardRate: appliedStandardRate === null ? null : rate(appliedStandardRate),
     multiplier,
     simpleThreshold: toKrw(industryRate.simpleThreshold),
     bookkeepingThreshold: toKrw(industryRate.bookkeepingThreshold),

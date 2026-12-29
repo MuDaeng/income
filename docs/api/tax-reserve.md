@@ -83,7 +83,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
      - Otherwise STANDARD (PREV_REVENUE_ABOVE).
      - CURRENT_REVENUE_ABOVE: since the 2018 amendment of 소득세법 시행령 §143④, an ongoing business also loses the simple rate when the current year's revenue is at or above the 복식부기 threshold.
    - SIMPLE: expenses = `revenue × simpleRate`. Industries with an excess rate (`excessRate`, 940***) apply `min(revenue, 40M) × simpleRate + max(0, revenue − 40M) × excessRate`. `incomeAmount = revenue − expenses`.
-   - STANDARD: `incomeAmount = min(revenue × (1 − standardRate), revenue × (1 − simpleRate) × multiplier)`. It assumes 주요경비 of 0. `multiplier` is 2.8, or 3.4 for a 복식부기의무자 (`previousYearRevenue ≥ bookkeepingThreshold`).
+   - STANDARD: `incomeAmount = min(revenue × (1 − appliedStandardRate), revenue × (1 − simpleRate) × multiplier)`. It assumes 주요경비 of 0. `appliedStandardRate` is `standardRate` and `multiplier` 2.8; for a 복식부기의무자 (`previousYearRevenue ≥ bookkeepingThreshold`) they are half of `standardRate` and 3.4, while `simpleRate` in the cap stays whole. `appliedStandardRate` is null for BOOK and SIMPLE.
    - RATE (SIMPLE and STANDARD) ignores `laborInsuranceYear`: the tax is the same with the option on or off.
 4. **Deductions.** `1,500,000 × dependents + pensionYear + min(yellowUmbrella, limit) + otherDeductions`. The 노란우산 limit depends on the business income amount. `taxBase = max(0, incomeAmount − deductions)`.
 5. **Calculated tax.** Progressive rates since 2023:
@@ -257,7 +257,8 @@ These rows come from the rule research of 2026-12-29 (law texts read there); the
 | 940909: simple 64.1%, excess 49.7%, standard 17.4% | Same notice — confirmed. It says that for 인적용역 (940***), revenue up to 40M uses the base rate and the part above uses the excess rate |
 | Simple-rate threshold 36M (722000 정보통신업, 940909 인적용역) | 소득세법 시행령 §143④ — 확인 필요 (blog summaries only; 940909 uses 36M as 인적용역) |
 | 복식부기 threshold 150M (722000) / 75M (940909) | 소득세법 시행령 §208⑤ — 확인 필요 |
-| STANDARD multiplier 2.8 / 3.4 | 소득세법 시행령 §143③ — 확인 필요 (not found in a search) |
+| STANDARD multiplier 2.8 / 3.4 | 소득세법 시행규칙 §67 — confirmed at https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=286379&efYd=20260522&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0. The cap applies through income year 2027 (시행령 §143③1 단서); check for an extension before 2028 |
+| 복식부기의무자 uses half of the 기준경비율 | 소득세법 시행령 §143③1 다목 (대통령령 제36973호) — confirmed at https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=293357&efYd=20261229&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0. Which year it started was not checked; it is applied to every year |
 | 무기장가산세 = calculated tax × 20%, small business threshold 48M | 소득세법 §81의5, 시행령 §147의2 — the 20% is confirmed; the 48M is 확인 필요. `revenue × 0.07%` is the 복식부기의무자 무신고가산세 floor, not the 무기장가산세, so it is not used. When a 복식부기의무자 files on an estimate it counts as not filing, and a larger penalty may apply; that is not computed |
 | 노란우산 limit (2025~): ≤40M 6M / ≤60M 5M / ≤100M 4M / above 2M (2017–2024: ≤40M 5M / ≤100M 3M / above 2M) | 조세특례제한법 §86의3① — confirmed in the amendment texts on law.go.kr: 법률 제20617호 and 제20778호 (the ≤60M tier; 부칙 §11: 공제부금 paid from 2025), earlier limits 법률 제14390호 |
 | 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
