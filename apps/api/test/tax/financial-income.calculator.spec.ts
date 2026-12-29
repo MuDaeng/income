@@ -8,6 +8,7 @@ import {
   FinancialIncomeCalculator,
   FORECAST_TIMEOUT_MS,
 } from '../../src/tax/financial-income.calculator.js';
+import { HighDividendCompanyReader } from '../../src/security/high-dividend-company.reader.js';
 import { SecurityReader } from '../../src/security/security.reader.js';
 import { ACCOUNT, accountProviders } from '../balance/account-providers.js';
 
@@ -36,17 +37,20 @@ const forecastItem = (
   currency: Currency,
   accounts: { taxed: boolean; krwAmount: string | null }[],
   type = SecurityType.ETF,
-) => ({ security: { currency, type }, accounts });
+  id = ETF_ID,
+) => ({ security: { id, currency, type }, accounts });
 
 const sum = (
   krwAmount: string,
   foreignKrwAmount = '0',
   missingExchangeRate = false,
   domesticStockKrwAmount = '0',
+  highDividendKrwAmount = '0',
 ) => ({
   krwAmount,
   foreignKrwAmount,
   domesticStockKrwAmount,
+  highDividendKrwAmount,
   missingExchangeRate,
 });
 
@@ -54,6 +58,7 @@ describe('FinancialIncomeCalculator', () => {
   const historyCalculator = { calculate: vi.fn() };
   const forecastCalculator = { calculate: vi.fn() };
   const securityReader = { findByIds: vi.fn() };
+  const highDividendCompanyReader = { findSecurityIds: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
     const moduleRef = await Test.createTestingModule({
@@ -62,6 +67,7 @@ describe('FinancialIncomeCalculator', () => {
         { provide: DividendHistoryCalculator, useValue: historyCalculator },
         { provide: DividendForecastCalculator, useValue: forecastCalculator },
         { provide: SecurityReader, useValue: securityReader },
+        { provide: HighDividendCompanyReader, useValue: highDividendCompanyReader },
         ...accountProviders(accounts),
       ],
     }).compile();
@@ -78,6 +84,7 @@ describe('FinancialIncomeCalculator', () => {
       ),
     );
     forecastCalculator.calculate.mockResolvedValue({ items: [], excluded: [] });
+    highDividendCompanyReader.findSecurityIds.mockResolvedValue(new Set());
     securityReader.findByIds.mockResolvedValue([
       { id: STOCK_ID, currency: Currency.KRW, type: SecurityType.STOCK },
       { id: ETF_ID, currency: Currency.KRW, type: SecurityType.ETF },
@@ -151,6 +158,30 @@ describe('FinancialIncomeCalculator', () => {
       announced: sum('50000', '0', false, '50000'),
       expected: sum('116000', '40000', false, '70000'),
     });
+  });
+
+  it('그 해 고배당기업으로 지정한 개별주식 배당만 고배당으로 더하고, 비과세 배당은 뺀다', async () => {
+    highDividendCompanyReader.findSecurityIds.mockResolvedValue(new Set([STOCK_ID, ETF_ID]));
+    historyCalculator.calculate.mockResolvedValue(
+      history([
+        paid('1000000', Currency.KRW, false, STOCK_ID),
+        paid('9000000', Currency.KRW, true, STOCK_ID),
+        paid('200000', Currency.KRW, false, ETF_ID),
+      ]),
+    );
+    forecastCalculator.calculate.mockResolvedValue({
+      items: [
+        forecastItem(Currency.KRW, [{ taxed: true, krwAmount: '70000' }], SecurityType.STOCK, STOCK_ID),
+        forecastItem(Currency.KRW, [{ taxed: true, krwAmount: '5000' }], SecurityType.STOCK, 'KR7000660001'),
+      ],
+      excluded: [],
+    });
+
+    expect(await (await build()).calculate(USER, 2026, TODAY)).toMatchObject({
+      received: sum('1200000', '0', false, '1000000', '1000000'),
+      expected: sum('75000', '0', false, '75000', '70000'),
+    });
+    expect(highDividendCompanyReader.findSecurityIds).toHaveBeenCalledWith(2026);
   });
 
   it('ISA 계좌는 배당 내역을 계산하지 않는다', async () => {

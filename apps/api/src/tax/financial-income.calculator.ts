@@ -11,6 +11,7 @@ import { DividendForecastCalculator } from '../balance/dividend-forecast.calcula
 import { DividendHistoryCalculator } from '../balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../balance/restapi/dto/dividend-history.dto.js';
 import { isDomesticStock } from '../security/domestic-stock.js';
+import { HighDividendCompanyReader } from '../security/high-dividend-company.reader.js';
 import { SecurityReader } from '../security/security.reader.js';
 import { AccountReader } from '../user/account.reader.js';
 
@@ -33,6 +34,8 @@ export interface TaxedDividendSum {
   foreignKrwAmount: string;
   /** krwAmount 중 국내 개별주식 배당 (배당가산 대상, isDomesticStock) */
   domesticStockKrwAmount: string;
+  /** domesticStockKrwAmount 중 관리자가 그 해 고배당기업으로 지정한 종목의 배당 */
+  highDividendKrwAmount: string;
   /** 환율이 없어 합계에서 빠진 배당이 있는지 */
   missingExchangeRate: boolean;
 }
@@ -47,7 +50,12 @@ export interface FinancialIncome {
   expectedBasis: ExpectedDividendBasis;
 }
 
-type TaxedDividend = { currency: Currency; krwAmount: string | null; domesticStock: boolean };
+type TaxedDividend = {
+  currency: Currency;
+  krwAmount: string | null;
+  domesticStock: boolean;
+  highDividend: boolean;
+};
 
 /** 예상 배당을 기다리는 최대 시간. 넘으면 실패로 본다 (세금 적립 결과를 붙잡지 않도록) */
 export const FORECAST_TIMEOUT_MS = 5_000;
@@ -62,11 +70,13 @@ export class FinancialIncomeCalculator {
     private readonly dividendForecastCalculator: DividendForecastCalculator,
     private readonly accountReader: AccountReader,
     private readonly securityReader: SecurityReader,
+    private readonly highDividendCompanyReader: HighDividendCompanyReader,
   ) {}
 
   /** today: 오늘(한국 시간). 이날까지의 지급분이 received, 다음 날부터가 expected */
   async calculate(authUser: AuthUser, year: number, today: string): Promise<FinancialIncome> {
-    const { received, announced } = await this.history(authUser, year);
+    const highDividendIds = await this.highDividendCompanyReader.findSecurityIds(year);
+    const { received, announced } = await this.history(authUser, year, highDividendIds);
     const currentYear = Number(today.slice(0, 4));
     if (year !== currentYear) {
       return {
@@ -81,7 +91,10 @@ export class FinancialIncomeCalculator {
       return {
         received,
         announced,
-        expected: await withTimeout(this.forecast(authUser, today), FORECAST_TIMEOUT_MS),
+        expected: await withTimeout(
+          this.forecast(authUser, today, highDividendIds),
+          FORECAST_TIMEOUT_MS,
+        ),
         expectedBasis: ExpectedDividendBasis.FORECAST,
       };
     } catch (error) {
@@ -96,7 +109,7 @@ export class FinancialIncomeCalculator {
   }
 
   /** 계좌를 섞으면 한 배당에 과세·비과세 계좌 몫이 합쳐지므로 일반 계좌마다 따로 계산한다 */
-  private async history(authUser: AuthUser, year: number) {
+  private async history(authUser: AuthUser, year: number, highDividendIds: Set<string>) {
     const taxedAccounts = (await this.accountReader.findByUser(authUser.id)).filter(
       (account) => isTaxedAccount(account.accountType),
     );
@@ -128,11 +141,16 @@ export class FinancialIncomeCalculator {
           currency,
           krwAmount,
           domesticStock: domesticStockIds.has(securityId),
+          highDividend: domesticStockIds.has(securityId) && highDividendIds.has(securityId),
         }));
     return { received: sumOf(taxed(received)), announced: sumOf(taxed(announced)) };
   }
 
-  private async forecast(authUser: AuthUser, today: string): Promise<TaxedDividendSum> {
+  private async forecast(
+    authUser: AuthUser,
+    today: string,
+    highDividendIds: Set<string>,
+  ): Promise<TaxedDividendSum> {
     const { items } = await this.dividendForecastCalculator.calculate(
       authUser,
       { today, to: `${today.slice(0, 4)}-12-31` },
@@ -146,6 +164,7 @@ export class FinancialIncomeCalculator {
             currency: security.currency,
             krwAmount,
             domesticStock: isDomesticStock(security),
+            highDividend: isDomesticStock(security) && highDividendIds.has(security.id),
           })),
       ),
     );
@@ -156,6 +175,7 @@ const sumOf = (dividends: TaxedDividend[]): TaxedDividendSum => ({
   krwAmount: krwSum(dividends),
   foreignKrwAmount: krwSum(dividends.filter(({ currency }) => currency === Currency.USD)),
   domesticStockKrwAmount: krwSum(dividends.filter(({ domesticStock }) => domesticStock)),
+  highDividendKrwAmount: krwSum(dividends.filter(({ highDividend }) => highDividend)),
   missingExchangeRate: dividends.some(({ krwAmount }) => krwAmount === null),
 });
 

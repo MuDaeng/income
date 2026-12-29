@@ -168,6 +168,9 @@ const toForecastDto = (
   const domesticStockAmount = toKrw(
     sumDecimals([received.domesticStockKrwAmount, expected.domesticStockKrwAmount]),
   );
+  const highDividendAmount = toKrw(
+    sumDecimals([received.highDividendKrwAmount, expected.highDividendKrwAmount]),
+  );
   const totalAmount = toKrw(
     sumDecimals([received.krwAmount, expected.krwAmount, otherAmount]),
   );
@@ -179,6 +182,7 @@ const toForecastDto = (
     totalAmount,
     foreignAmount,
     domesticStockAmount,
+    highDividendAmount,
     threshold: FINANCIAL_INCOME_THRESHOLD,
     exceedsThreshold: new Decimal(totalAmount).gt(FINANCIAL_INCOME_THRESHOLD),
     missingExchangeRate: received.missingExchangeRate || expected.missingExchangeRate,
@@ -192,6 +196,7 @@ const toForecastDto = (
               domesticAmount: toKrw(new Decimal(totalAmount).minus(foreignAmount)),
               foreignAmount,
               domesticStockAmount,
+              highDividendAmount,
             },
             remainingMonthsOf(year, today),
           )

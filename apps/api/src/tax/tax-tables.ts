@@ -94,6 +94,17 @@ export const FINANCIAL_INCOME_THRESHOLD = '20000000';
 /** 국내 이자·배당 소득세 원천징수세율 (지방소득세 제외) */
 export const FINANCIAL_INCOME_WITHHOLDING_RATE = '0.14';
 
+/**
+ * 고배당기업 배당 분리과세 세율 (조세특례제한법 제104조의27 제2항). 2026~2029년 지급분이 모두 같다.
+ * 조문의 "280만 원 + 2,000만 원 초과분 20%" 꼴을 누진공제로 바꾼 값
+ */
+export const HIGH_DIVIDEND_BRACKETS: TaxBracket[] = [
+  { upTo: '20000000', rate: '0.14', deduction: '0' },
+  { upTo: '300000000', rate: '0.2', deduction: '1200000' },
+  { upTo: '5000000000', rate: '0.25', deduction: '16200000' },
+  { upTo: null, rate: '0.3', deduction: '266200000' },
+];
+
 /** 귀속연도의 종합소득세 세율·공제·한도 */
 export interface IncomeTaxRule {
   brackets: TaxBracket[];

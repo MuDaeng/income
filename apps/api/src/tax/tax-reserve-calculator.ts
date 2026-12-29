@@ -12,6 +12,7 @@ import {
   DEFAULT_TAX_TABLES,
   type IncomeTaxRule,
   tableYearFor,
+  type TaxBracket,
   type TaxTables,
   valueForYear,
 } from './tax-tables.js';
@@ -254,13 +255,13 @@ export const hometownDonationCreditOf = (
 };
 
 /** 과세표준이 속한 누진세율 구간 */
-const bracketOf = (rule: IncomeTaxRule, taxBase: Decimal) =>
-  rule.brackets.find(({ upTo }) => upTo === null || taxBase.lte(upTo)) ??
-  rule.brackets[rule.brackets.length - 1];
+const bracketOf = (brackets: TaxBracket[], taxBase: Decimal) =>
+  brackets.find(({ upTo }) => upTo === null || taxBase.lte(upTo)) ??
+  brackets[brackets.length - 1];
 
 /** 과세표준의 산출세액 = 과세표준 × 세율 − 누진공제 (원 단위 버림) */
-export const progressiveTaxOf = (rule: IncomeTaxRule, taxBase: Decimal): Decimal => {
-  const { rate: bracketRate, deduction } = bracketOf(rule, taxBase);
+export const progressiveTaxOf = (brackets: TaxBracket[], taxBase: Decimal): Decimal => {
+  const { rate: bracketRate, deduction } = bracketOf(brackets, taxBase);
   return new Decimal(toKrw(max0(taxBase.times(bracketRate).minus(deduction))));
 };
 
@@ -414,8 +415,8 @@ export const calculateTaxReserve = (
   const taxBase = new Decimal(toKrw(max0(incomeAmount.minus(totalDeductions))));
 
   // 5. 산출세액
-  const bracket = bracketOf(rule, taxBase);
-  const calculatedTax = progressiveTaxOf(rule, taxBase);
+  const bracket = bracketOf(rule.brackets, taxBase);
+  const calculatedTax = progressiveTaxOf(rule.brackets, taxBase);
 
   // 6. 청년창업 세액감면
   const reductionStart = setting.startupReductionStartYear;

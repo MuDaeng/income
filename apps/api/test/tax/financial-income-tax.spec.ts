@@ -3,11 +3,13 @@ import {
   calculateFinancialIncomeTax,
   type FinancialIncomeInput,
   FinancialIncomeTaxMethod,
+  HighDividendChoice,
 } from '../../src/tax/financial-income-tax.js';
 import {
   calculateTaxReserve,
   type TaxReserveSettingInput,
 } from '../../src/tax/tax-reserve-calculator.js';
+import { DEFAULT_TAX_TABLES } from '../../src/tax/tax-tables.js';
 
 const REVENUE = 120_000_000;
 
@@ -18,6 +20,7 @@ const taxOf = (
   overrides: Partial<TaxReserveSettingInput> = {},
   remainingMonths = 10,
   year = 2026,
+  tables = DEFAULT_TAX_TABLES,
 ) => {
   const setting: TaxReserveSettingInput = {
     businessType: BusinessType.VAT_INVOICE,
@@ -58,8 +61,9 @@ const taxOf = (
     year,
     setting,
     reserve,
-    { domesticAmount: '0', foreignAmount: '0', domesticStockAmount: '0', ...income },
+    { domesticAmount: '0', foreignAmount: '0', domesticStockAmount: '0', highDividendAmount: '0', ...income },
     remainingMonths,
+    tables,
   );
 };
 
@@ -76,6 +80,7 @@ describe('calculateFinancialIncomeTax', () => {
       remainingMonths: 10,
       monthlyReserve: '0',
       calculation: null,
+      highDividendOption: null,
     });
   });
 
@@ -126,6 +131,7 @@ describe('calculateFinancialIncomeTax', () => {
         baseDeterminedTax: '8560000',
         domesticWithheldTax: '4200000',
       },
+      highDividendOption: null,
     });
   });
 
@@ -322,6 +328,96 @@ describe('calculateFinancialIncomeTax', () => {
       const tax = taxOf(HIGH_INCOME, { domesticAmount: '30000000', domesticStockAmount: '30000000' }, {}, 0, 2024);
 
       expect(tax.calculation).toMatchObject({ grossUpRate: '0', grossUpAmount: '0', dividendTaxCredit: '0' });
+    });
+  });
+
+  describe('고배당기업 배당 분리과세', () => {
+    it('규정 조사 예시: 국내주식 3,000만을 전부 신청하면 1,239만 원으로 종합과세(1,194만)보다 45만 원 많다', () => {
+      const tax = taxOf(
+        50_000_000,
+        { domesticAmount: '45000000', domesticStockAmount: '30000000', highDividendAmount: '30000000' },
+        { otherDeductions: '3500000' },
+      );
+
+      // 신청하지 않았을 때 값은 그대로
+      expect(tax.incomeTax).toBe('150000');
+      expect(tax.highDividendOption).toEqual({
+        // 280만 + 1,000만 × 20%
+        separateTax: '4800000',
+        withheldTax: '4200000',
+        // 이자 1,000만 + ETF 500만 → 2,000만 이하라 원천징수로 끝
+        remainingFinancialIncome: '15000000',
+        incomeTax: '600000',
+        localTax: '60000',
+        totalAmount: '660000',
+        difference: '495000',
+        betterChoice: HighDividendChoice.NOT_APPLY,
+      });
+    });
+
+    describe('국세청 사례1: 과세표준 7,000만, 고배당 3,000만, 일반 배당 3,000만', () => {
+      const income = {
+        domesticAmount: '60000000',
+        domesticStockAmount: '60000000',
+        highDividendAmount: '30000000',
+      };
+      /** 사업소득 과세표준 7,000만의 결정세액 1,104만 − 8만 + 원천징수 840만을 더하면 금융소득까지 합친 전체 세액이 된다 (세액공제 8만은 양쪽에서 상쇄) */
+      const totalTax = (incomeTax: string | undefined) => Number(incomeTax) + 11_040_000 + 8_400_000;
+      const withGrossUpRate = (dividendGrossUpRate: string) =>
+        taxOf(71_500_000, income, {}, 10, 2026, {
+          ...DEFAULT_TAX_TABLES,
+          incomeTaxRules: {
+            2026: { ...DEFAULT_TAX_TABLES.incomeTaxRules[2026], dividendGrossUpRate },
+          },
+        });
+
+      it('보도 수치 2,586만·2,104만은 배당가산을 뺀 계산과 같다', () => {
+        const tax = withGrossUpRate('0');
+
+        expect(totalTax(tax.incomeTax)).toBe(25_860_000);
+        expect(totalTax(tax.highDividendOption?.incomeTax)).toBe(21_040_000);
+      });
+
+      it('가산 10%를 넣으면 2,326만·2,028만이고 신청이 유리하다', () => {
+        const tax = taxOf(71_500_000, income);
+
+        expect(totalTax(tax.incomeTax)).toBe(23_260_000);
+        expect(totalTax(tax.highDividendOption?.incomeTax)).toBe(20_280_000);
+        expect(tax.highDividendOption).toMatchObject({
+          remainingFinancialIncome: '30000000',
+          // −298만 × 1.1
+          difference: '-3278000',
+          betterChoice: HighDividendChoice.APPLY,
+        });
+      });
+    });
+
+    it('금융소득이 2,000만 원 이하면 어느 쪽이든 14%라 같다', () => {
+      const tax = taxOf(HIGH_INCOME, {
+        domesticAmount: '20000000',
+        domesticStockAmount: '20000000',
+        highDividendAmount: '20000000',
+      });
+
+      expect(tax).toMatchObject({ totalAmount: '0', calculation: null });
+      expect(tax.highDividendOption).toMatchObject({
+        separateTax: '2800000',
+        withheldTax: '2800000',
+        remainingFinancialIncome: '0',
+        totalAmount: '0',
+        difference: '0',
+        betterChoice: HighDividendChoice.SAME,
+      });
+    });
+
+    it.each([
+      ['20000000', '2800000'],
+      ['300000000', '58800000'],
+      ['5000000000', '1233800000'],
+      ['6000000000', '1533800000'],
+    ])('구간 누진세율: %s원 → %s원', (amount, separateTax) => {
+      const income = { domesticAmount: amount, domesticStockAmount: amount, highDividendAmount: amount };
+      expect(taxOf(HIGH_INCOME, income).highDividendOption?.separateTax).toBe(separateTax);
     });
   });
 

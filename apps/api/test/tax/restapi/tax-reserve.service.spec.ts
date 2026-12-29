@@ -14,6 +14,7 @@ import {
 import { DividendForecastCalculator } from '../../../src/balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../../../src/balance/restapi/dto/dividend-history.dto.js';
+import { HighDividendCompanyReader } from '../../../src/security/high-dividend-company.reader.js';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { FinancialIncomeCalculator } from '../../../src/tax/financial-income.calculator.js';
 import { TaxReserveService } from '../../../src/tax/restapi/tax-reserve.service.js';
@@ -100,6 +101,7 @@ describe('TaxReserveService', () => {
   const dividendHistoryCalculator = { calculate: vi.fn() };
   const dividendForecastCalculator = { calculate: vi.fn() };
   const securityReader = { findByIds: vi.fn() };
+  const highDividendCompanyReader = { findSecurityIds: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
     const moduleRef = await Test.createTestingModule({
@@ -113,6 +115,7 @@ describe('TaxReserveService', () => {
         { provide: DividendHistoryCalculator, useValue: dividendHistoryCalculator },
         { provide: DividendForecastCalculator, useValue: dividendForecastCalculator },
         { provide: SecurityReader, useValue: securityReader },
+        { provide: HighDividendCompanyReader, useValue: highDividendCompanyReader },
         ...accountProviders(accounts),
       ],
     }).compile();
@@ -125,6 +128,7 @@ describe('TaxReserveService', () => {
     contractRepository.find.mockResolvedValue([]);
     dividendHistoryCalculator.calculate.mockResolvedValue(history([]));
     dividendForecastCalculator.calculate.mockResolvedValue({ items: [], excluded: [] });
+    highDividendCompanyReader.findSecurityIds.mockResolvedValue(new Set());
     securityReader.findByIds.mockResolvedValue([
       { id: 'KR7005930003', currency: Currency.KRW, type: SecurityType.STOCK },
     ]);
@@ -159,6 +163,7 @@ describe('TaxReserveService', () => {
         totalAmount: '0',
         foreignAmount: '0',
         domesticStockAmount: '0',
+        highDividendAmount: '0',
         threshold: '20000000',
         exceedsThreshold: false,
         missingExchangeRate: false,
@@ -630,6 +635,7 @@ describe('TaxReserveService', () => {
         foreignAmount: '2000000',
         // 받은 배당 1,200만은 개별주식, 예상분은 유형 ETF
         domesticStockAmount: '12000000',
+        highDividendAmount: '0',
         threshold: '20000000',
         exceedsThreshold: false,
         missingExchangeRate: false,
@@ -641,6 +647,7 @@ describe('TaxReserveService', () => {
           remainingMonths: 3,
           monthlyReserve: '0',
           calculation: null,
+          highDividendOption: null,
         },
       });
     });
@@ -663,6 +670,26 @@ describe('TaxReserveService', () => {
         },
       });
       expect(Number(above.financialIncomeForecast.additionalTax?.totalAmount)).toBeGreaterThan(0);
+    });
+
+    it('고배당기업 지정 종목이 있으면 신청하지 않은 추가 세금은 그대로 두고 신청했을 때를 따로 준다', async () => {
+      useSetting('15000000.000000');
+      const service = await build();
+      const before = await service.getTaxReserve(USER, { year: 2026 });
+      highDividendCompanyReader.findSecurityIds.mockResolvedValue(new Set(['KR7005930003']));
+      const after = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(after.financialIncomeForecast.highDividendAmount).toBe('12000000');
+      const { highDividendOption: noOption, ...notApplied } =
+        before.financialIncomeForecast.additionalTax!;
+      expect(noOption).toBeNull();
+      expect(after.financialIncomeForecast.additionalTax).toMatchObject(notApplied);
+      expect(after.financialIncomeForecast.additionalTax?.highDividendOption).toMatchObject({
+        separateTax: '1680000',
+        remainingFinancialIncome: '18000000',
+        totalAmount: '0',
+        betterChoice: 'APPLY',
+      });
     });
 
     it('예상 배당 계산이 실패해도 세금 적립 결과와 공시된 배당 기준 합계가 나온다', async () => {

@@ -142,6 +142,7 @@ The year-end total of interest and dividends, and the extra tax when it passes 2
 - `otherAmount`: the setting's `otherFinancialIncome`, 0 without a setting.
 - `foreignAmount`: the USD part of received and expected dividends. All of `otherAmount` counts as domestic income with 14% withheld.
 - `domesticStockAmount`: the part of received and expected dividends that comes from KRW securities with `SecurityType.STOCK` (`isDomesticStock` in `apps/api/src/security/domestic-stock.ts`). `Security.type` is the Toss `securityType`, so ETFs, ETNs, REITs, infrastructure funds, foreign companies listed in Korea and depositary receipts are left out. `otherAmount` is never in it, because the app cannot tell what it is.
+- `highDividendAmount`: the part of `domesticStockAmount` from companies an admin registered in `HighDividendCompany` for `year` (`admin.md`). `TaxFreeDividend` dividends are in neither amount, since they are not taxed.
 - `missingExchangeRate`: a USD dividend without a rate is left out of the total.
 
 ### Extra tax (`additionalTax`)
@@ -162,11 +163,22 @@ Null without a setting or when `result` is null, because the business income is 
 8. `reserveAmount` = how much `max(0, mayPayment + mayLocalPayment)` grows with `totalAmount`. An expected refund pays for the extra tax first.
 9. `monthlyReserve = ceil(reserveAmount ÷ remainingMonths)`. `remainingMonths` counts this month through December: 1 in December, 12 for a later year, 0 for a past year (then `monthlyReserve` is null).
 
+### High-dividend companies (`additionalTax.highDividendOption`)
+
+Dividends of a 고배당기업 can be taxed separately when the user asks for it in the May return (조세특례제한법 §104의27). The app cannot know that choice, so every other `additionalTax` field, including `reserveAmount` and `monthlyReserve`, stays the amount when nothing is requested. `highDividendOption` is the amount when **all** of `highDividendAmount` is requested; it is null when `highDividendAmount` is 0.
+
+- `separateTax`: progressive by bracket (`HIGH_DIVIDEND_BRACKETS`): 14% to 2,000만, 20% to 3억, 25% to 50억, 30% above. `withheldTax` = 14% already withheld.
+- `remainingFinancialIncome` = `F − highDividendAmount`. It goes through the steps above again: the requested dividends count neither toward 2,000만 원 nor for the gross-up and 배당세액공제.
+- `incomeTax = max(0, extra income tax on the rest + separateTax − withheldTax)`; the extra tax on the rest is taken before its own floor of 0. `localTax` is 10% (지방세특례제한법 §167의6).
+- `difference = totalAmount − additionalTax.totalAmount` (negative = requesting is cheaper), and `betterChoice` is `APPLY`, `NOT_APPLY` or `SAME`.
+- Requesting only some companies can be cheaper still (the form lists each dividend). That is not computed.
+- The two published figures of 국세청 case 1 (2,586만 / 2,104만) leave the gross-up out. With it they are 2,326만 / 2,028만; a test covers both.
+
 ### Not included
 
 The app cannot tell whether these apply, so the frontend should say they are missing:
 
-- 고배당기업 배당 분리과세 for dividends paid from 2026 (14/20/25/30%, only when requested in the May return). It can make the real tax lower.
+- 고배당기업 dividends that no admin registered.
 - Health insurance premiums, which can rise with financial income.
 
 Simplified:
@@ -192,7 +204,9 @@ Simplified:
 | Foreign tax is deducted from Korean withholding, excess ignored | 소득세법 §129④, https://casenote.kr/법령/소득세법/제129조 (summary read) |
 | 노란우산공제 only from business income | 조세특례제한법 §86의3①, https://casenote.kr/법령/조세특례제한법/제86조의3 |
 | Local income tax credit = 10% of the foreign tax credit | 지방세특례제한법 §97, seen only in summaries of tax tribunal decisions — 확인 필요 |
-| 고배당기업 분리과세 rates and request in the return | Search summaries of news and a 국세청 notice, not the article itself — 확인 필요 |
+| 고배당기업 분리과세: requirements, not added to 종합소득, request in the May return | 조세특례제한법 §104의27, 시행령 §104의24 — text read at https://www.law.go.kr/법령/조세특례제한법/(22152,20261222) on 2026-12-29 |
+| 고배당기업 rates 14/20/25/30%; dividends paid 2026–2029; requested dividends left out of the 2,000만 원 test | 조세특례제한법 §104의27②, 국세청 press release 2026-03-09, https://www.nts.go.kr/nts/na/ntt/selectNttInfo.do?mi=2201&bbsId=1028&nttSn=1349597 |
+| Local tax on 고배당기업 dividends = 10% of those rates | 지방세특례제한법 §167의6 — text read at law.go.kr on 2026-12-29 |
 | A as the §62 산출세액 in the foreign credit limit | §57 says "산출세액 under §55"; using the §62 amount is an interpretation — 확인 필요 |
 
 ## Constants and sources (`tax-tables.ts`)

@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
 import { ExpectedDividendBasis } from '../../financial-income.calculator.js';
-import { FinancialIncomeTaxMethod } from '../../financial-income-tax.js';
+import { FinancialIncomeTaxMethod, HighDividendChoice } from '../../financial-income-tax.js';
 import { ExpenseMethod, ExpenseMethodReason } from '../../tax-reserve-calculator.js';
 import { OCCUPATION_CODES } from '../../tax-tables.js';
 
@@ -384,6 +384,32 @@ export class FinancialIncomeTaxCalculationDto {
   domesticWithheldTax: string;
 }
 
+export class HighDividendOptionDto {
+  @ApiProperty({ description: '고배당기업 배당 전부(highDividendAmount)의 분리과세 산출세액. 2,000만 원까지 14%, 3억까지 20%, 50억까지 25%, 초과 30% 구간 누진' })
+  separateTax: string;
+
+  @ApiProperty({ description: '고배당기업 배당에서 이미 원천징수된 소득세 = highDividendAmount × 14%' })
+  withheldTax: string;
+
+  @ApiProperty({ description: '신청하고 남은 금융소득 = totalAmount(금융소득 합계) − highDividendAmount. 이 금액으로 2,000만 원 초과를 다시 판정한다' })
+  remainingFinancialIncome: string;
+
+  @ApiProperty({ description: '신청했을 때의 추가 소득세 = max(0, 남은 금융소득의 추가 소득세 + separateTax − withheldTax)' })
+  incomeTax: string;
+
+  @ApiProperty({ description: '신청했을 때의 추가 지방소득세 = incomeTax × 10%' })
+  localTax: string;
+
+  @ApiProperty({ description: '신청했을 때의 추가 세금 = incomeTax + localTax' })
+  totalAmount: string;
+
+  @ApiProperty({ description: 'totalAmount − 신청하지 않았을 때의 추가 세금(additionalTax.totalAmount). 음수면 신청이 유리' })
+  difference: string;
+
+  @ApiProperty({ enum: HighDividendChoice, description: 'APPLY = 전부 신청이 유리, NOT_APPLY = 신청하지 않는 쪽이 유리, SAME = 같음' })
+  betterChoice: HighDividendChoice;
+}
+
 export class FinancialIncomeTaxDto {
   @ApiProperty({ description: '추가 소득세 = max(0, determinedTax − baseDeterminedTax − domesticWithheldTax). 금융소득이 2,000만 원 이하면 0' })
   incomeTax: string;
@@ -405,6 +431,9 @@ export class FinancialIncomeTaxDto {
 
   @ApiProperty({ type: FinancialIncomeTaxCalculationDto, nullable: true, description: '계산 근거. 금융소득이 2,000만 원 이하면 null' })
   calculation: FinancialIncomeTaxCalculationDto | null;
+
+  @ApiProperty({ type: HighDividendOptionDto, nullable: true, description: '고배당기업 배당 전부를 분리과세로 신청했을 때의 추가 세금과 비교. 고배당기업 배당이 없으면 null. 나머지 필드(적립 안내 포함)는 신청하지 않았을 때 값' })
+  highDividendOption: HighDividendOptionDto | null;
 }
 
 export class FinancialIncomeForecastDto {
@@ -428,6 +457,9 @@ export class FinancialIncomeForecastDto {
 
   @ApiProperty({ description: 'totalAmount 중 국내 개별주식 배당 (배당가산·배당세액공제 대상). ETF·리츠·해외 배당과 otherAmount는 들어가지 않는다' })
   domesticStockAmount: string;
+
+  @ApiProperty({ description: 'domesticStockAmount 중 관리자가 조회 연도의 고배당기업으로 지정한 종목의 배당 (분리과세 신청 대상)' })
+  highDividendAmount: string;
 
   @ApiProperty({ description: '금융소득 종합과세 기준 금액 (20000000)' })
   threshold: string;

@@ -11,6 +11,7 @@ import {
   DEFAULT_TAX_TABLES,
   FINANCIAL_INCOME_THRESHOLD,
   FINANCIAL_INCOME_WITHHOLDING_RATE,
+  HIGH_DIVIDEND_BRACKETS,
   type IncomeTaxRule,
   type TaxTables,
   valueForYear,
@@ -24,6 +25,15 @@ export enum FinancialIncomeTaxMethod {
   SEPARATE = 'SEPARATE',
 }
 
+/** 고배당기업 배당의 분리과세 신청이 유리한지 (추가 세금 비교) */
+export enum HighDividendChoice {
+  /** 전부 신청하는 쪽이 적다 */
+  APPLY = 'APPLY',
+  /** 신청하지 않는 쪽이 적다 */
+  NOT_APPLY = 'NOT_APPLY',
+  SAME = 'SAME',
+}
+
 /** 한 해의 금융소득 (세전, 원) */
 export interface FinancialIncomeInput {
   /** 국내에서 14%가 원천징수된 것으로 보는 이자·배당 */
@@ -32,6 +42,8 @@ export interface FinancialIncomeInput {
   foreignAmount: string;
   /** domesticAmount 중 국내 개별주식 배당 (배당가산 대상) */
   domesticStockAmount: string;
+  /** domesticStockAmount 중 고배당기업 배당 (5월 신고 때 분리과세를 신청할 수 있음) */
+  highDividendAmount: string;
 }
 
 /** 추가 세금의 계산 근거. 금액은 원 단위 정수 문자열 */
@@ -58,6 +70,20 @@ export interface FinancialIncomeTaxCalculation {
   domesticWithheldTax: string;
 }
 
+/** 고배당기업 배당 전부를 분리과세로 신청했을 때. 금액은 원 단위 정수 문자열 */
+export interface HighDividendOption {
+  separateTax: string;
+  withheldTax: string;
+  /** 신청하고 남은 금융소득 (2,000만 원 판정 대상) */
+  remainingFinancialIncome: string;
+  incomeTax: string;
+  localTax: string;
+  totalAmount: string;
+  /** totalAmount − 신청하지 않았을 때의 totalAmount (음수 = 신청이 유리) */
+  difference: string;
+  betterChoice: HighDividendChoice;
+}
+
 export interface FinancialIncomeTax {
   incomeTax: string;
   localTax: string;
@@ -68,6 +94,8 @@ export interface FinancialIncomeTax {
   monthlyReserve: string | null;
   /** 금융소득이 2,000만 원 이하면 null */
   calculation: FinancialIncomeTaxCalculation | null;
+  /** 고배당기업 배당이 없으면 null */
+  highDividendOption: HighDividendOption | null;
 }
 
 type PensionSetting = Pick<TaxReserveSettingInput, 'pensionSavings' | 'irpContribution'>;
@@ -75,6 +103,7 @@ type PensionSetting = Pick<TaxReserveSettingInput, 'pensionSavings' | 'irpContri
 /**
  * 금융소득이 2,000만 원을 넘을 때 더 낼 세금 (추정치). 소득세법 제62조 비교과세로 세액을 다시 구해
  * 금융소득이 없을 때의 결정세액(reserve.determinedTax)과 이미 원천징수된 세액을 뺀다. 식과 근거는 docs/api/tax-reserve.md
+ * 고배당기업 배당도 종합과세한(분리과세를 신청하지 않은) 값이고, 신청했을 때는 highDividendOption에 따로 준다
  *
  * remainingMonths: 추가 세금을 나눠 모을 개월 수 (0이면 monthlyReserve null)
  */
@@ -101,7 +130,56 @@ export const calculateFinancialIncomeTax = (
     monthlyReserve:
       remainingMonths === 0 ? null : reserveAmount.div(remainingMonths).ceil().toFixed(0),
     calculation,
+    highDividendOption: new Decimal(income.highDividendAmount).isZero()
+      ? null
+      : highDividendOptionOf(rule, setting, reserve, income, totalAmount),
   };
+};
+
+/**
+ * 고배당기업 배당 전부를 분리과세로 신청했을 때의 추가 세금 (조세특례제한법 제104조의27).
+ * 신청분은 종합소득에 합산하지 않으므로 2,000만 원 판정·배당가산·배당세액공제에서 빠지고, 구간 세율로 따로 과세한다
+ */
+const highDividendOptionOf = (
+  rule: IncomeTaxRule,
+  setting: PensionSetting,
+  reserve: TaxReserveResult,
+  income: FinancialIncomeInput,
+  notAppliedAmount: string,
+): HighDividendOption => {
+  const { highDividendAmount } = income;
+  const without = (amount: string): string =>
+    toKrw(new Decimal(amount).minus(highDividendAmount));
+  const remaining: FinancialIncomeInput = {
+    ...income,
+    domesticAmount: without(income.domesticAmount),
+    domesticStockAmount: without(income.domesticStockAmount),
+    highDividendAmount: '0',
+  };
+  const separateTax = progressiveTaxOf(HIGH_DIVIDEND_BRACKETS, new Decimal(highDividendAmount));
+  const withheldTax = withholdingOf(highDividendAmount);
+  const tax = additionalTaxOf(
+    rule,
+    comprehensiveTaxOf(rule, setting, reserve, remaining).netTax.plus(separateTax).minus(withheldTax),
+  );
+  const difference = new Decimal(tax.totalAmount).minus(notAppliedAmount);
+  return {
+    separateTax: toKrw(separateTax),
+    withheldTax,
+    remainingFinancialIncome: toKrw(
+      new Decimal(remaining.domesticAmount).plus(remaining.foreignAmount),
+    ),
+    ...tax,
+    difference: toKrw(difference),
+    betterChoice: betterChoiceOf(difference),
+  };
+};
+
+const betterChoiceOf = (difference: Decimal): HighDividendChoice => {
+  if (difference.isZero()) {
+    return HighDividendChoice.SAME;
+  }
+  return difference.isNegative() ? HighDividendChoice.APPLY : HighDividendChoice.NOT_APPLY;
 };
 
 /** 원천징수된 세액까지 뺀 추가 소득세(음수면 0)와 그 지방소득세 */
@@ -144,7 +222,7 @@ const comprehensiveTaxOf = (
   const comprehensiveTaxBase = max0(
     businessIncome.plus(excess).plus(grossUp).minus(incomeDeductions),
   );
-  const progressiveTax = progressiveTaxOf(rule, comprehensiveTaxBase);
+  const progressiveTax = progressiveTaxOf(rule.brackets, comprehensiveTaxBase);
   const comprehensiveTax = progressiveTax.plus(withholdingOf(FINANCIAL_INCOME_THRESHOLD));
   // (나)
   const separateTax = new Decimal(reserve.calculatedTax).plus(withholdingOf(total));
