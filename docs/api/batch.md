@@ -33,7 +33,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 - Then `UsDividendFetcher.importFromMassive` (`libs/common/src/security/us-dividend.fetcher.ts`) for ex-dividend dates from the same `from` to `to` + 1 year (`US_DIVIDEND_FUTURE_YEARS`), so announced future dividends show up as `scheduled`.
 - Then `UsStockSplitFetcher.importFromMassive` for every US split from today − 2 years on, announced ones included (one or two Massive calls), so missed days self-heal. When only this step fails, prices and dividends stay saved and the job is `FAILED` with their results in the message.
 - The job result is `{ prices, dividends, splits }`.
-- 14:30 KST is 00:30 ET (01:30 in US summer time). One Massive call per weekday, about 30 s.
+- 14:30 KST is 00:30 ET (01:30 in US summer time). One Massive call per weekday, about 30 s. A stored US holiday is left out (`skipHolidays`) once a later trading day has prices and the holiday has none, so each one is asked at least once while the job runs daily and a wrong holiday does not lose a day's prices.
 - Massive Basic only serves a day's data after midnight US Eastern (13:00/14:00 KST), so the job must not be scheduled earlier. Earlier requests get 403 "before end of day", which `MassiveClient` throws as `MassiveDataNotReadyException`; the import then stops at that date and returns what it saved instead of failing.
 
 ### `domestic-daily-prices` (13:30 KST)
@@ -81,7 +81,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 ### `us-daily-prices-backfill` (no schedule)
 
-`--run=us-daily-prices-backfill` reloads US daily prices from 2 years ago (US Eastern today − 2 years + 1 day) to yesterday, about 520 Massive calls (one per weekday; longer when 429 retries kick in).
+`--run=us-daily-prices-backfill` reloads US daily prices from 2 years ago (US Eastern today − 2 years + 1 day) to yesterday, about 520 Massive calls (one per weekday, stored holidays included, so it also fills a day that was wrongly stored as a holiday; longer when 429 retries kick in).
 
 Run it once after deploying stock splits. Before that change Massive bars were stored split-adjusted (`adjusted=true`), so for securities that split in the last 2 years the stored closes **before** the split date are on the wrong basis and past valuations (`/balance/returns` start value, `/balance/monthly`) are off until the reload. Other securities are the same either way.
 

@@ -231,7 +231,7 @@ describe('BatchJobs', () => {
     importUsSplits.mockResolvedValue({ saved: 12 });
 
     await expect(jobs.importUsDailyPrices()).resolves.toBe(true);
-    expect(importUsFromMassive).toHaveBeenCalledWith({ from, to });
+    expect(importUsFromMassive).toHaveBeenCalledWith({ from, to, skipHolidays: true });
     expect(importUsDividends).toHaveBeenCalledWith({
       from,
       to: `${Number(to.slice(0, 4)) + 1}${to.slice(4)}`,

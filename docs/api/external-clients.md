@@ -38,7 +38,7 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 
 `UsDailyPriceFetcher.importFromMassive` (`@app/common`, same input; the batch's daily `us-daily-prices` job):
 
-- Calls the Daily Market Summary (`/v2/aggs/grouped/locale/us/market/stocks/{date}`) once per weekday. One call returns every US ticker for that day; holidays return no results.
+- Calls the Daily Market Summary (`/v2/aggs/grouped/locale/us/market/stocks/{date}`) once per weekday. One call returns every US ticker for that day; holidays return no results. With `skipHolidays` (the daily job) holidays already checked are not asked again (see `batch.md`).
 - Upserts the bars into `DailySecurity` for `USD` securities, matched by `Security.symbol`. Toss preferred-share symbols `BAC-P` become Massive `BACpP`; unknown tickers are skipped. The conversion is `toMassiveTicker` in `libs/common/src/client/massive/massive-ticker.ts`.
 - Called with `adjusted=false`: bars are the prices actually traded that day, the same basis as KIS and data.go.kr. Splits are applied when valuing (see `stock-splits.md`). The forex bars still use `adjusted=true` (no effect on currencies).
 - Prices use `truncateByCurrency(USD)`.

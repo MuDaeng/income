@@ -178,7 +178,7 @@ export class BatchJobs {
   /**
    * Massive Basic은 미국 동부 시간 자정이 지나야 그날 데이터를 준다(전에 요청하면 403).
    * 14:30 KST는 미국 동부 00:30(서머타임 01:30)이라, 미국 동부 기준 어제(to)가 방금 끝난 거래일.
-   * to부터 7일 전까지 평일마다 하루치 전 종목을 받는다.
+   * to부터 7일 전까지 평일마다 하루치 전 종목을 받는다 (이미 확인한 휴장일은 다시 묻지 않는다).
    * 이어서 배당락일이 같은 from부터 to + 1년인 전 종목 현금배당을 받는다 (조회 API는 USD 배당을 원천에서 받지 않음).
    * 마지막으로 전 종목 분할(최근 2년 + 예정)을 받는다. 분할이 실패해도 시세·배당은 저장돼 있고 잡은 FAILED로 남는다.
    */
@@ -192,7 +192,7 @@ export class BatchJobs {
     const from = addDays(to, -US_DAILY_PRICE_LOOKBACK_DAYS);
     return this.run('us-daily-prices', async () => {
       const saved = {
-        prices: await this.usDailyPriceFetcher.importFromMassive({ from, to }),
+        prices: await this.usDailyPriceFetcher.importFromMassive({ from, to, skipHolidays: true }),
         dividends: await this.usDividendFetcher.importFromMassive({
           from,
           to: addYears(to, US_DIVIDEND_FUTURE_YEARS),
@@ -213,7 +213,8 @@ export class BatchJobs {
   /**
    * 미국 시세 최근 2년을 원주가로 다시 적재 (스케줄 없음, --run=us-daily-prices-backfill).
    * 예전에는 분할 반영 가격으로 받아, 그동안 분할한 종목의 분할 전 시세가 매수 단가와 기준이 달랐다.
-   * 요금제가 주는 가장 오래된 날을 넘지 않도록 미국 동부 오늘 − 2년 다음 날부터 받는다
+   * 요금제가 주는 가장 오래된 날을 넘지 않도록 미국 동부 오늘 − 2년 다음 날부터 받는다.
+   * 저장된 휴장일이 틀려 빠진 날도 채우도록 휴장일을 건너뛰지 않는다
    */
   backfillUsDailyPrices(): Promise<boolean> {
     const today = todayIn(US_EASTERN_TIME_ZONE);

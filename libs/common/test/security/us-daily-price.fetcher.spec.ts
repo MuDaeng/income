@@ -5,6 +5,8 @@ import {
   MassiveDataNotReadyException,
 } from '../../src/client/massive/massive.client.js';
 import type { MassiveGroupedBar } from '../../src/client/massive/massive.types.js';
+import { HolidayMarket } from '../../src/security/holiday-market.enum.js';
+import type { TradingDayReader } from '../../src/security/trading-day.reader.js';
 import { UsDailyPriceFetcher } from '../../src/security/us-daily-price.fetcher.js';
 
 const bar = (T: string, c = 190.1234567): MassiveGroupedBar => ({
@@ -20,6 +22,7 @@ describe('UsDailyPriceFetcher.importFromMassive', () => {
   const upsert = vi.fn();
   const find = vi.fn();
   const getGroupedDailyStocks = vi.fn<(date: string) => Promise<MassiveGroupedBar[]>>();
+  const findCalendar = vi.fn<TradingDayReader['findCalendar']>();
   let service: UsDailyPriceFetcher;
 
   beforeEach(() => {
@@ -34,6 +37,7 @@ describe('UsDailyPriceFetcher.importFromMassive', () => {
       { upsert } as unknown as Repository<DailySecurity>,
       { find } as unknown as Repository<Security>,
       { getGroupedDailyStocks } as unknown as MassiveClient,
+      { findCalendar } as unknown as TradingDayReader,
     );
   });
 
@@ -109,6 +113,38 @@ describe('UsDailyPriceFetcher.importFromMassive', () => {
       '2026-11-12',
     ]);
     expect(result).toMatchObject({ saved: 1, lastDate: '2026-11-11' });
+  });
+
+  describe('휴장일 건너뛰기 (skipHolidays)', () => {
+    // 2026-11-26(목) 추수감사절
+    const HOLIDAYS = new Set(['2026-11-26']);
+    const askedDates = async (tradingDays: string[], skipHolidays?: boolean) => {
+      findCalendar.mockResolvedValue({ tradingDays, holidays: HOLIDAYS });
+      await service.importFromMassive({ from: '2026-11-25', to: '2026-11-30', skipHolidays });
+      return getGroupedDailyStocks.mock.calls.map(([date]) => date);
+    };
+
+    it('그 뒤 거래일의 시세가 이미 있으면 휴장일을 다시 묻지 않는다', async () => {
+      await expect(askedDates(['2026-11-25', '2026-11-27'], true)).resolves.toEqual([
+        '2026-11-25',
+        '2026-11-27',
+        '2026-11-30',
+      ]);
+      expect(findCalendar).toHaveBeenCalledWith(HolidayMarket.US, '2026-11-25', '2026-11-30');
+    });
+
+    it.each([
+      ['뒤 거래일의 시세가 아직 없으면', ['2026-11-25']],
+      ['저장된 시세가 없으면', []],
+      ['휴장일이라던 날에 시세가 있으면 (자료가 틀림)', ['2026-11-25', '2026-11-26', '2026-11-27']],
+    ])('%s 휴장일도 묻는다', async (_, tradingDays) => {
+      await expect(askedDates(tradingDays, true)).resolves.toContain('2026-11-26');
+    });
+
+    it('생략하면(backfill) 휴장일 자료를 읽지 않고 평일을 모두 묻는다', async () => {
+      await expect(askedDates(['2026-11-25', '2026-11-27'])).resolves.toContain('2026-11-26');
+      expect(findCalendar).not.toHaveBeenCalled();
+    });
   });
 
   it('그 밖의 오류는 그대로 던진다', async () => {

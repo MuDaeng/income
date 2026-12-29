@@ -17,6 +17,7 @@ import { Security } from './security.entity.js';
 import { SecurityFetcher } from './security.fetcher.js';
 import { StockSplit } from './stock-split.entity.js';
 import { StockSplitWriter } from './stock-split.writer.js';
+import { TradingDayModule } from './trading-day.module.js';
 import { UsDailyPriceFetcher } from './us-daily-price.fetcher.js';
 import { UsDividendFetcher } from './us-dividend.fetcher.js';
 import { UsStockSplitFetcher } from './us-stock-split.fetcher.js';
@@ -41,6 +42,7 @@ import { UsStockSplitFetcher } from './us-stock-split.fetcher.js';
     MassiveModule,
     DataGoKrModule,
     KisModule,
+    TradingDayModule,
   ],
   providers: [
     SecurityFetcher,
