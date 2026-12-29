@@ -10,7 +10,9 @@ import {
   ExchangeRateReader,
   NotificationType,
   type PurchaseDateBalance,
+  SearchType,
   type Security,
+  type SecuritySearch,
   type StockSplit,
   type TaxFreeDividend,
   TaxFreeDividendReader,
@@ -87,6 +89,7 @@ describe('DividendNotificationCalculator', () => {
   let accounts: Account[];
   let taxFree: TaxFreeDividend[];
   let rates: DailyExchangeRate[];
+  let searches: SecuritySearch[];
   const securities = [
     { id: 'KR1', name: '가나전자', currency: Currency.KRW },
     { id: 'US1', name: '배당 ETF', currency: Currency.USD },
@@ -108,6 +111,7 @@ describe('DividendNotificationCalculator', () => {
     accountRepository,
     taxFreeDividendReader,
     exchangeRateReader,
+    repositoryOf('searches', () => searches),
   );
 
   const hold = (
@@ -166,6 +170,9 @@ describe('DividendNotificationCalculator', () => {
       { date: '2026-12-24', currency: Currency.USD, closingRate: '1400.500000' },
       { date: '2026-12-29', currency: Currency.USD, closingRate: '9999.000000' },
     ] as DailyExchangeRate[];
+    searches = [
+      { id: 'KR1', type: SearchType.INCOME, createdAt: OLD },
+    ] as SecuritySearch[];
     queries = [];
   });
 
@@ -249,6 +256,36 @@ describe('DividendNotificationCalculator', () => {
     ])('알리지 않는다: %s', async (_, row) => {
       pay({ paymentDate: '2027-01-15', amount: '80.000000', createdAt: NEW, ...row });
       await expect(cuts()).resolves.toEqual([]);
+    });
+
+    it('국내 종목을 처음 받아 과거 배당이 한꺼번에 저장됐으면 알리지 않고, 다음 공시부터 알린다', async () => {
+      for (const dividend of dividends) {
+        dividend.createdAt = NEW;
+      }
+      searches = [
+        { id: 'KR1', type: SearchType.INCOME, createdAt: NEW },
+      ] as SecuritySearch[];
+      pay({ paymentDate: '2027-01-15', amount: '80.000000', createdAt: NEW });
+      await expect(cuts()).resolves.toEqual([]);
+
+      // 이틀 뒤 새로 공시된 회차
+      pay({
+        paymentDate: '2027-04-15',
+        amount: '50.000000',
+        createdAt: new Date('2026-12-29T05:30:00Z'),
+      });
+      await expect(
+        targets(NotificationType.DIVIDEND_CUT, '2026-12-30'),
+      ).resolves.toEqual([[1, ['KR1']]]);
+    });
+
+    it('배당 조회 기록이 없는 미국 종목은 새 공시로 알린다', async () => {
+      hold(1, 'US1');
+      for (const paymentDate of quarters) {
+        pay({ id: 'US1', paymentDate, noticeDate: paymentDate });
+      }
+      pay({ id: 'US1', paymentDate: '2027-01-15', amount: '80.000000', createdAt: NEW });
+      await expect(cuts()).resolves.toEqual([[1, ['US1']]]);
     });
 
     it('분할로 주당 금액만 작아진 것은 감소가 아니다', async () => {

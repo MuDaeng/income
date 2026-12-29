@@ -48,6 +48,7 @@ sequenceDiagram
         RF-->>DVS: 진행 중인 Promise를 함께 기다림
     else 새 갱신
         RF->>RF: refreshNow(security)를 inFlight에 등록 (끝나면 삭제)
+        Note over RF: 배당·분할은 DomesticDividendRefresher, 조회 기록 저장은 SecuritySearchWriter가 한다 (batch domestic-dividends 잡과 공용)
         RF->>SSR: findBy({ id: security.id })
         SSR->>DB: SELECT security_search WHERE id = ?
         SSR-->>RF: SecuritySearch[] (INCOME, PRICE)

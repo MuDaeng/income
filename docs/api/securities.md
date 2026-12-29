@@ -38,7 +38,7 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 ## `DividendFetcher` (KRW dividends)
 
-`DividendFetcher.fetchAndSave(security, from, to)` (`security/dividend.fetcher.ts`, `KRW` only; other currencies return 0) reads the KIS KSD dividend schedule (see `external-clients.md`) and upserts `Dividend`:
+`DividendFetcher.fetchAndSave(security, from, to)` (`libs/common/src/security/dividend.fetcher.ts`, `KRW` only; other currencies return 0) reads the KIS KSD dividend schedule (see `external-clients.md`) and upserts `Dividend`:
 
 - Cash → `MONEY`; KIS stock dividends → `STOCK` (rate in %).
 - Rows without a payment date are skipped, since it is part of the PK.
@@ -48,7 +48,7 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 `Dividend.exDividendDate` is nullable.
 
-- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `libs/common/src/security/trading-day.ts`, shared with the Toss import).
+- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`libs/common/src/security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `libs/common/src/security/trading-day.ts`, shared with the Toss import).
 - Korea settles T+2, so the ex-date is the trading day before the last trading day on or before the record date. Example: record date 2024-12-31, a market holiday → last trading day 12-30 → ex-date 12-27.
 - Trading days come from `DailyPriceReader.findKrwTradingDays(from − 14 days, to)`: the dates of the stored Samsung Electronics prices (`KRW_CALENDAR_SECURITY_ID`, read through the PK instead of a DISTINCT over every security), loaded once per fetch and only when KIS returned rows.
 - When the list doesn't cover the record date (latest trading day before it, e.g. a future record date, or the list starts less than 7 days before it), it falls back to weekdays only.
@@ -62,6 +62,8 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 `SecuritySearch` has a composite PK (`id`, `type`: `SearchType.INCOME` = dividends, `SearchType.PRICE` = daily prices, `SearchType.SPLIT` = stock splits), each row with its own `lastSearchDate`.
 
+Dividends and splits are refreshed by `DomesticDividendRefresher` and the record is written by `SecuritySearchWriter` (both in `libs/common/src/security/`, `DomesticDividendModule`), shared with the batch job `domestic-dividends` (see `batch.md`): the first of the two on a day fetches, the other skips. `PRICE` stays in the api.
+
 ### Dividends (`INCOME`), at most once a day
 
 - A row whose `lastSearchDate` is today (Asia/Seoul) is skipped.
@@ -73,7 +75,7 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 ### Splits (`SPLIT`, `KRW` only), at most once a day
 
-Same range rules as dividends (first time from `2000-01-01`, then `lastSearchDate − 1 year` → 1 year ahead), with its own row, so a failure of one does not affect the other. `StockSplitFetcher` (`security/stock-split.fetcher.ts`) reads the KIS face value schedule and saves rows that have a listing date (`list_dt`) and non-zero face values. After this was added, each `KRW` security makes one extra KIS call on its first refresh of the day.
+Same range rules as dividends (first time from `2000-01-01`, then `lastSearchDate − 1 year` → 1 year ahead), with its own row, so a failure of one does not affect the other. `StockSplitFetcher` (`libs/common/src/security/stock-split.fetcher.ts`) reads the KIS face value schedule and saves rows that have a listing date (`list_dt`) and non-zero face values. After this was added, each `KRW` security makes one extra KIS call on its first refresh of the day.
 
 ### Prices (`PRICE`, `KRW` and `USD`), one day
 

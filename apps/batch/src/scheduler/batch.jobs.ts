@@ -26,6 +26,7 @@ import {
 } from '@app/common';
 import { BatchFailureNotifier } from '../notification/batch-failure.notifier.js';
 import { DividendNotifier } from '../notification/dividend.notifier.js';
+import { HeldDividendRefresher } from '../security/held-dividend.refresher.js';
 
 /** 모든 잡의 실행 시각 기준 */
 export const BATCH_TIME_ZONE = SEOUL_TIME_ZONE;
@@ -47,6 +48,7 @@ export const BATCH_JOB_NAMES = [
   'exchange-rates',
   'domestic-securities',
   'overseas-securities',
+  'domestic-dividends',
   'notifications',
   'us-daily-prices',
   'us-dividends-backfill',
@@ -62,6 +64,7 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - 16:00 USD/KRW 일별 환율 (Massive)
  * - 17:00 국내 종목 목록 KOSPI·KOSDAQ (Toss) — 새로 상장된 종목 추가
  * - 08:00 해외 종목 목록 NYSE·NASDAQ·AMEX (Toss)
+ * - 07:45 보유 중이거나 1년 안에 판 국내 종목의 배당·액면분할 (KIS) — 08:30 알림 전에 새 공시를 받는다
  * - 08:30 배당락일·지급 예정·배당 감소 알림 (웹 푸시, 동의한 사용자만)
  * - 14:30 미국 주식 일별 시세 최근 7일 (Massive Daily Market Summary) — 미국 동부 자정이 지나야 전날 데이터가 공개됨.
  *   이어서 미국 현금배당 (Massive Dividends 전 종목, 배당락일 시세 시작일 ~ 1년 후)과 분할 (Massive Splits 전 종목, 최근 2년 + 예정)
@@ -70,7 +73,7 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - 13:30 국내 주식·ETF 일별 시세 오늘−4일 ~ 오늘 (data.go.kr) — 전 영업일 시세가 낮에 공개됨
  * - 00:00 refresh token이 만료된 로그인 세션(Token 행) 삭제 (updatedAt 기준)
  * - 04:00 90일 지난 API 요청 기록(RequestLog 행)과 알림 발송 기록(NotificationLog 행) 삭제
- * 국내 배당은 배치가 아니라 조회 API에서 가져온다 (국내 시세도 조회 때 KIS로 하루치를 보충).
+ * 보유하지 않은 국내 종목의 배당은 조회 API에서 가져온다 (국내 시세도 조회 때 KIS로 하루치를 보충).
  * 각 잡은 실패해도 예외를 로그로 남기고 동의한 관리자에게 알린 뒤 프로세스는 계속 돈다(다음 날 다시 실행).
  */
 @Injectable()
@@ -90,6 +93,7 @@ export class BatchJobs {
     private readonly notificationLogWriter: NotificationLogWriter,
     private readonly dividendNotifier: DividendNotifier,
     private readonly batchFailureNotifier: BatchFailureNotifier,
+    private readonly heldDividendRefresher: HeldDividendRefresher,
   ) {}
 
   @Cron('0 16 * * *', {
@@ -124,6 +128,21 @@ export class BatchJobs {
   importOverseasSecurities(): Promise<boolean> {
     return this.run('overseas-securities', () =>
       this.securityFetcher.importFromToss(OVERSEAS_MARKETS),
+    );
+  }
+
+  /**
+   * 조회 API가 불리지 않아도 배당 공시가 저장되게, 보유 종목의 국내 배당·분할을 08:30 알림 전에 받는다.
+   * 조회 API가 오늘 이미 받은 종목은 건너뛴다
+   */
+  @Cron('45 7 * * *', {
+    name: 'domestic-dividends',
+    timeZone: BATCH_TIME_ZONE,
+    waitForCompletion: true,
+  })
+  importDomesticDividends(): Promise<boolean> {
+    return this.run('domestic-dividends', () =>
+      this.heldDividendRefresher.refreshAll(),
     );
   }
 
@@ -248,6 +267,8 @@ export class BatchJobs {
         return this.importDomesticSecurities();
       case 'overseas-securities':
         return this.importOverseasSecurities();
+      case 'domestic-dividends':
+        return this.importDomesticDividends();
       case 'notifications':
         return this.sendNotifications();
       case 'us-daily-prices':

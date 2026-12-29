@@ -6,7 +6,7 @@ JWT. `DividendHistoryService.getDividendHistory` → `DividendHistoryCalculator.
 
 ### Refresh
 
-First refreshes each security the user has held (`SecurityRefresher.refresh`), except securities fully sold (every row in scope has a `saleDate`) whose last `saleDate` is more than `REFRESH_AFTER_SALE_YEARS` (1 year) before today (`needsRefresh` in the calculator). Those only use stored data. The year covers dividends announced/paid after a sale on or after the ex-date. Then reads stored `Dividend` rows.
+First refreshes each security the user has held (`SecurityRefresher.refresh`), except securities fully sold (every row in scope has a `saleDate`) whose last `saleDate` is more than `REFRESH_AFTER_SALE_YEARS` (1 year) before today (`needsRefresh`, `libs/common/src/balance/needs-refresh.ts`, also used by the batch). Those only use stored data. The year covers dividends announced/paid after a sale on or after the ex-date. Then reads stored `Dividend` rows.
 
 ### Rules
 

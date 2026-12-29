@@ -21,7 +21,9 @@ import {
   NotificationType,
   parseKstDateTime,
   PurchaseDateBalance,
+  SearchType,
   Security,
+  SecuritySearch,
   StockSplit,
   TaxFreeDividendReader,
 } from '@app/common';
@@ -66,6 +68,8 @@ export class DividendNotificationCalculator {
     private readonly accountRepository: Repository<Account>,
     private readonly taxFreeDividendReader: TaxFreeDividendReader,
     private readonly exchangeRateReader: ExchangeRateReader,
+    @InjectRepository(SecuritySearch)
+    private readonly securitySearchRepository: Repository<SecuritySearch>,
   ) {}
 
   async calculate(
@@ -258,7 +262,10 @@ export class DividendNotificationCalculator {
     );
   }
 
-  /** 어제 잡 뒤로 새로 저장된 지급 예정 배당 중 줄어든 것 (특별배당 제외) */
+  /**
+   * 어제 잡 뒤로 새로 저장된 지급 예정 배당 중 줄어든 것 (특별배당 제외).
+   * 국내 종목을 그 사이에 처음 받았으면 예전에 공시된 배당까지 한꺼번에 새로 저장된 것이라 뺀다
+   */
   private async findCuts(
     securityIds: string[],
     today: string,
@@ -266,7 +273,7 @@ export class DividendNotificationCalculator {
     const cash = { type: DividendType.MONEY, special: false };
     const from = parseKstDateTime(`${addDays(today, -1)}${ANNOUNCED_CUTOFF}`);
     const until = parseKstDateTime(`${today}${ANNOUNCED_CUTOFF}`);
-    const announced = (
+    const stored = (
       await this.dividendRepository.find({
         where: {
           id: In(securityIds),
@@ -276,6 +283,11 @@ export class DividendNotificationCalculator {
         },
       })
     ).filter(({ createdAt }) => createdAt < until);
+    const firstCollected = await this.findFirstCollected(
+      [...new Set(stored.map(({ id }) => id))],
+      from,
+    );
+    const announced = stored.filter(({ id }) => !firstCollected.has(id));
     if (announced.length === 0) {
       return [];
     }
@@ -311,5 +323,21 @@ export class DividendNotificationCalculator {
         toRound(dividend),
       ),
     );
+  }
+
+  /** 국내 배당을 since 이후 처음 받은 종목 (배당 조회 기록이 그때 생김) */
+  private async findFirstCollected(
+    securityIds: string[],
+    since: Date,
+  ): Promise<Set<string>> {
+    const searches =
+      securityIds.length > 0
+        ? await this.securitySearchRepository.findBy({
+            id: In(securityIds),
+            type: SearchType.INCOME,
+            createdAt: MoreThanOrEqual(since),
+          })
+        : [];
+    return new Set(searches.map(({ id }) => id));
   }
 }

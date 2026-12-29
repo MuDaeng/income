@@ -16,6 +16,7 @@ import {
 } from '@app/common';
 import type { BatchFailureNotifier } from '../../src/notification/batch-failure.notifier.js';
 import type { DividendNotifier } from '../../src/notification/dividend.notifier.js';
+import type { HeldDividendRefresher } from '../../src/security/held-dividend.refresher.js';
 import { BATCH_TIME_ZONE, BatchJobs } from '../../src/scheduler/batch.jobs.js';
 
 /** @Cron이 남기는 메타데이터 (@nestjs/schedule 내부 키) */
@@ -43,6 +44,7 @@ describe('BatchJobs', () => {
   const deleteNotificationLogsBefore = vi.fn();
   const notifyToday = vi.fn();
   const notifyFailure = vi.fn();
+  const refreshAll = vi.fn();
   const start = vi.fn();
   const finish = vi.fn();
   const HISTORY = { id: 1, name: 'job' };
@@ -74,6 +76,7 @@ describe('BatchJobs', () => {
       } as unknown as NotificationLogWriter,
       { notifyToday } as unknown as DividendNotifier,
       { notify: notifyFailure } as unknown as BatchFailureNotifier,
+      { refreshAll } as unknown as HeldDividendRefresher,
     );
     start.mockResolvedValue(HISTORY);
   });
@@ -168,6 +171,23 @@ describe('BatchJobs', () => {
       '{"skipped":true}',
     );
     expect(notifyFailure).not.toHaveBeenCalled();
+  });
+
+  it('07:45 잡은 08:30 알림보다 먼저 보유 종목의 국내 배당을 받는다 (--run=domestic-dividends로도 실행)', async () => {
+    refreshAll.mockResolvedValue({ securities: 8 });
+
+    await expect(jobs.importDomesticDividends()).resolves.toBe(true);
+    await expect(jobs.runByName('domestic-dividends')).resolves.toBe(true);
+    expect(cronOf('importDomesticDividends')).toMatchObject({
+      cronTime: '45 7 * * *',
+      timeZone: 'Asia/Seoul',
+      name: 'domestic-dividends',
+    });
+    expect(finish).toHaveBeenLastCalledWith(
+      HISTORY,
+      BatchStatus.SUCCESS,
+      '{"securities":8}',
+    );
   });
 
   it('환율은 오늘(UTC)까지 최근 7일을 가져온다', async () => {

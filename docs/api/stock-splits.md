@@ -45,7 +45,7 @@ The entered quantity is in shares as of `saleDate`. When a split lies between a 
 ## Collection
 
 - `USD`: `UsStockSplitFetcher` in the batch's `us-daily-prices` job (all tickers, last 2 years + announced).
-- `KRW`: `StockSplitFetcher` through `SecurityRefresher` (`SearchType.SPLIT`, once a day per security, see `securities.md`).
+- `KRW`: `StockSplitFetcher` through `SecurityRefresher` or the batch job `domestic-dividends` (`SearchType.SPLIT`, once a day per security, see `securities.md`).
 - Both save through `StockSplitWriter.saveCollected`: `MANUAL` rows are never overwritten, and upcoming rows (today or later) of the same source missing from the new list are deleted, because a postponed split would otherwise be applied on both dates. Past rows are never deleted.
 - Admins add, override or neutralise splits with `/admin/stock-splits` (see `admin.md`).
 

@@ -1,13 +1,13 @@
 # Batch app
 
-`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule`, `BatchHistoryModule` and `RequestLogModule`, plus its own `BatchNotificationModule` (`apps/batch/src/notification/`).
+`apps/batch` is the daily jobs app (`NestFactory.createApplicationContext`, no HTTP). `BatchModule` imports `DatabaseModule`, `ScheduleModule.forRoot()` (`@nestjs/schedule`) and the `@app/common` modules `SecurityImportModule`, `TokenModule`, `BatchHistoryModule` and `RequestLogModule`, plus its own `BatchNotificationModule` (`apps/batch/src/notification/`) and `BatchSecurityModule` (`apps/batch/src/security/`).
 
 Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`: `BatchJobs` (`scheduler/batch.jobs.ts`) holds the `@Cron` jobs. The app root keeps only `main.ts` and `batch.module.ts`.
 
 ## Commands
 
 - `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
-- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|notifications|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|domestic-dividends|notifications|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
 - On startup the app logs each job's next run.
 
 ## Schedule
@@ -19,6 +19,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 | 16:00 | `exchange-rates` | USD/KRW rates: `ExchangeRateFetcher.importFromMassive` for the last 7 days, so missed days self-heal. |
 | 17:00 | `domestic-securities` | Domestic listings: `SecurityFetcher.importFromToss(DOMESTIC_MARKETS)` = KOSPI·KOSDAQ. |
 | 08:00 | `overseas-securities` | Overseas listings: `SecurityFetcher.importFromToss(OVERSEAS_MARKETS)` = NYSE·NASDAQ·AMEX. |
+| 07:45 | `domestic-dividends` | Dividends and splits of held domestic securities (below). |
 | 08:30 | `notifications` | Web push for ex-dividend dates, payments and dividend cuts (see `notifications.md`). |
 | 14:30 | `us-daily-prices` | US daily prices + US dividends + US stock splits (below). |
 | 13:30 | `domestic-daily-prices` | Domestic stock + ETF daily prices (below). |
@@ -39,6 +40,15 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 - `DomesticDailyPriceFetcher.importFromDataGoKr` (`libs/common/src/security/domestic-daily-price.fetcher.ts`), today − 4 days → today KST.
 - data.go.kr publishes a business day late, so the latest bar is usually the previous business day. About 3 s.
 - Stock API then ETF API, 10,000-row pages, ranges split by calendar month, only ISINs of `KRW` securities saved.
+
+### `domestic-dividends` (07:45 KST)
+
+`HeldDividendRefresher.refreshAll` (`apps/batch/src/security/held-dividend.refresher.ts`) refreshes the KIS dividends and face-value changes of `KRW` securities, so announcements are stored before the 08:30 notifications even when nobody opened the app.
+
+- Targets: any user holds it, or its last sale is within 1 year (`needsRefresh`, the same rule as `/balance/dividends`). A security sold on or after its ex-date still gets a payment notification, and its payment date is often set or moved after the sale.
+- Each security goes through `DomesticDividendRefresher`, the class the query APIs use, so the range and the once-a-day `SecuritySearch` record are shared: what one side fetched today the other skips. See `securities.md`.
+- One security at a time with a 200 ms pause (`SECURITY_INTERVAL_MS`), about 10 KIS calls a second at most. The token is the one stored in `ClientToken`; after an expiry the first call reissues it for the rest (see `external-clients.md`).
+- Result: `{ securities, dividends: { updated, skipped, failed }, splits: { … } }`. A failed security does not stop the others and is retried by the next query API call. When dividends (or splits) failed for every security tried, the job is `FAILED`.
 
 ### `expired-tokens` (00:00 KST)
 
@@ -93,4 +103,4 @@ Admins can also read it through `GET /admin/batch-histories` (see `admin.md`).
 - The api app has no public import (bulk data collection) endpoints. They were removed because any Google account could trigger unbounded external API calls. To backfill, run a batch job with `--run=`.
 - In api, `KRW` dividends and the one-day price top-up (`KRW` and `USD`, from KIS) arrive only through `SecurityRefresher` (see `securities.md`).
 - `USD` dividends and splits come only from the batch, so the api never calls Massive.
-- `KRW` dividends and splits are not batched; they are fetched online by the query APIs.
+- `KRW` dividends and splits have no all-securities import (KIS is asked per security): the batch refreshes held securities (`domestic-dividends`), the query APIs any security they show.

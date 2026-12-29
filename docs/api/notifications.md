@@ -104,6 +104,7 @@ Sent to current holders when a dividend row first stored between yesterday 08:30
 
 - More than 6 payments a year (monthly, weekly): the lowest of the last 5 payments. Covered-call ETFs change every month, so comparing with the previous payment would notify often. Fewer than 5 earlier payments → no judgement.
 - Otherwise the same payment last year (within 15 days), so a smaller interim dividend after a large year-end one is not a cut. When the last year only stayed level or moved in one direction there is no seasonal pattern, and the previous payment is used. No payment a year earlier → no judgement (this also covers the first month after switching from quarterly to monthly).
+- A domestic security whose dividends were collected for the first time in that window (`SecuritySearch` `INCOME` row created since yesterday 08:30) is left out: its older announcements are all stored at once and are not news.
 - When the previous payment was already a cut and this one is not lower, nothing is sent, so one cut is reported once.
 
 Payment counts come from `countPerYear`, shared with the dividend forecast.
@@ -112,7 +113,8 @@ Payment counts come from `countPerYear`, shared with the dividend forecast.
 
 - Future market holidays are unknown (only weekends are skipped), so when a holiday lies before the ex-date the message comes on the holiday, too late to buy.
 - Domestic ex-dates in the future are estimated the same way (see `securities.md`). For a 12-31 record date the stored ex-date is one day late until the KRX year-end closing shows up in the prices, so the year-end message is also one day late.
-- Domestic dividends are stored only when a query API refreshes the security, so an announcement is noticed after someone opened a page that uses it.
+- Domestic announcements are stored by the 07:45 `domestic-dividends` job (or earlier by a query API). One that KIS adds later that morning is noticed the next day. When a security was not collected for a while (the job was down, or everyone had sold it), older announcements count as new on the day it is collected again.
+- When KIS moves a payment date, the old row stays because the date is part of the `Dividend` key, so `DIVIDEND_PAID` can come on both dates.
 - A day on which the job did not run is not made up for.
 - A changed amount on a dividend already stored is not a new announcement.
 
