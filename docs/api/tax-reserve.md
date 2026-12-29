@@ -8,10 +8,11 @@ Code: `apps/api/src/tax/` (`TaxModule`).
 - `tax-reserve-calculator.ts`: `calculateTaxReserve(year, setting, contracts, expenses, tables?)`, a pure function.
 - `financial-income.calculator.ts`: `FinancialIncomeCalculator`, the year's taxed dividends received and expected.
 - `financial-income-tax.ts`: `calculateFinancialIncomeTax(...)`, a pure function for the extra tax above 2,000만 원.
+- `health-insurance-increase.ts`: `calculateHealthInsuranceIncrease(...)`, a pure function for the yearly health insurance added by financial income.
 - `tax-reserve-contract.writer.ts`: `TaxReserveContractWriter`, replaces one year's contracts.
 - `restapi/`: controller, service and DTOs.
 
-Entities and their enums (`BusinessType`, `ExpenseMode`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` (PK `userId`, `year`, `start`; contracts of one year cannot overlap, so `start` is unique in the year) and `MonthlyExpenseItem` (PK `userId`, `year`, `sequence`; `sequence` is the 1-based position in the year's list).
+Entities and their enums (`BusinessType`, `ExpenseMode`, `HealthInsuranceType`, `MonthlyExpenseKind`) are in `libs/common/src/tax/`: `TaxReserveSetting` (PK `id` = User id + `year`), `TaxReserveContract` (PK `userId`, `year`, `start`; contracts of one year cannot overlap, so `start` is unique in the year) and `MonthlyExpenseItem` (PK `userId`, `year`, `sequence`; `sequence` is the 1-based position in the year's list).
 
 Settings, contracts and monthly expenses are stored per tax year, because values such as last year's revenue, last year's tax, contributions, donations, contracts and expenses change every year. Each year's screen shows and saves only that year's rows. A year with nothing saved does not borrow another year's values.
 
@@ -41,7 +42,8 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 
 - Contracts let one year hold several monthly amounts (e.g. 3.7M for 2026-01~06, then 4.5M from 2026-07). `end` null = no end date yet, i.e. through December of `year`.
 - 특수고용(노무제공자) insurance: the contractor deducts the worker's share of 고용보험 and 산재보험 before paying. The setting `laborInsurance` (boolean, per year) turns it on, and each contract carries the monthly amounts from its 지급명세서: `employmentInsurance` and `industrialAccidentInsurance` (whole won per month, `TaxReserveContract` decimal columns with default 0). The amounts are stored even while `laborInsurance` is false and are then ignored by the calculation. Rows saved before these columns existed got 0 from `synchronize` (column add only, no PK or FK change).
-- `otherFinancialIncome` (setting field, optional): interest and dividends the app does not know, yearly total before tax. When it is left out the stored value stays (0 for a new row), so clients that do not send it yet never erase it. Every other omitted field is reset to its default.
+- `otherFinancialIncome` (setting field, optional): interest and dividends the app does not know, yearly total before tax. When it is left out the stored value stays (0 for a new row), so clients that do not send it yet never erase it.
+- `healthInsuranceType` (setting field, optional): `REGIONAL`, `EMPLOYEE` or null (not chosen, the default of a new row). When it is left out the stored value stays, like `otherFinancialIncome`; null clears it. Every other omitted field is reset to its default.
 - One `@Transactional()` method saves the setting for (`user`, `year`), deletes that year's contracts and expense items (other years' rows stay), and inserts both lists again with `year`; expense items get `sequence` = array index + 1.
 - It returns the same response as GET for the body's `year`.
 - Validation:
@@ -176,10 +178,9 @@ Dividends of a 고배당기업 can be taxed separately when the user asks for it
 
 ### Not included
 
-The app cannot tell whether these apply, so the frontend should say they are missing:
+The app cannot tell whether this applies, so the frontend should say it is missing:
 
 - 고배당기업 dividends that no admin registered.
-- Health insurance premiums, which can rise with financial income.
 
 Simplified:
 
@@ -209,6 +210,40 @@ Simplified:
 | Local tax on 고배당기업 dividends = 10% of those rates | 지방세특례제한법 §167의6 — text read at law.go.kr on 2026-12-29 |
 | A as the §62 산출세액 in the foreign credit limit | §57 says "산출세액 under §55"; using the §62 amount is an interpretation — 확인 필요 |
 
+## Health insurance increase (`financialIncomeForecast.healthInsurance`)
+
+How much a year of health insurance grows because of the year's financial income, an estimate for display. It is not added to any reserve. Null without a setting, when `healthInsuranceType` is null, or when `result` is null, because the business income is unknown.
+
+1. `countedFinancialIncome` = `totalAmount` when it is above 1,000만 원 (`threshold`), all of it, else 0. Then every increase is 0.
+2. Yearly income = `B.incomeAmount + countedFinancialIncome`, and `B.incomeAmount` alone for the comparison.
+   - `REGIONAL`: all of it is charged.
+   - `EMPLOYEE`: only the part above 2,000만 원 (보수 외 소득), and the worker pays all of it.
+3. Monthly health premium = charged income ÷ 12 × `healthRate`, at most `monthlyLimit`. `REGIONAL` is at least `regionalMonthlyMinimum`, so with little business income the minimum already paid is not counted as an increase. Long-term care = that premium × `longTermCareRatio`. Both are truncated to whole won.
+4. `healthInsurance` and `longTermCare` = the monthly difference × 12, `totalAmount` = their sum.
+5. Income of `year` is charged from November of `year + 1` to October of `year + 2` (`appliedFrom`, `appliedTo`), so the rates of `year + 1` are used. `rateYear` is the row used: when it differs from `year + 1`, that year has no confirmed rates yet. The rates of the last ten months (`year + 2`) are not modelled.
+
+Assumptions that are not settled:
+
+- Dividends requested for 고배당기업 separate taxation are counted. The decree has no exception for them, but press reports say the ministry does not plan to charge them; no official document was found.
+- The gross-up is not counted. The rule's wording ("소득세법 §17③에 따라 산정한 배당소득금액") reads as if it should be; how 공단 applies it was not confirmed.
+- Foreign dividends count toward the 1,000만 원 test. Those not withheld in Korea may be charged even at 1,000만 원 or less.
+
+Limits:
+
+- The property premium is unknown, so the real limit and minimum, which apply to income and property together, can be reached earlier. 지역가입자 premiums are per household; other members' income is not included.
+- 피부양자 (losing the status above 2,000만 원) and other non-salary income are not modelled.
+- How 공단 truncates below 10 won was not confirmed.
+
+| Value | Source |
+|---|---|
+| 건강보험료율 7.19% (2026, 2027) | 국민건강보험법 시행령 §44①, https://www.law.go.kr/법령/국민건강보험법시행령. That 2027 is frozen comes from news, https://www.kpanews.co.kr/news/articleView.html?idxno=543145, and matches the decree in force |
+| 장기요양 13.14% (2026) / 13.90% (2027) of the health premium | 노인장기요양보험법 §9①, 시행령 §4 (0.9448% / 0.9994%, 대통령령 제37003호): the ratio is computed from the two rates |
+| Monthly limit 4,591,740 (2026) / 4,715,790 (2027), minimum 20,160 | 보건복지부고시 제2025-222호 / 제2026-280호, https://www.law.go.kr/LSW/admRulInfoR.do?admRulSeq=2100000290764 |
+| 1,000만 원 test, then all of it; business income after expenses; when income is charged | 국민건강보험법 시행규칙 §44, 시행령 §41 |
+| Employee: 2,000만 원 deduction, paid in full by the worker | 국민건강보험법 §71, §76② |
+
+These rows come from the rule research of 2026-12-29 (law texts read there); they were not read again for this code.
+
 ## Constants and sources (`tax-tables.ts`)
 
 | Value | Source / status |
@@ -235,4 +270,4 @@ Simplified:
   - 최저한세.
   - 주요경비 (STANDARD).
   - 성실신고확인 thresholds.
-  - Health insurance outside BOOK.
+  - Health insurance the user pays, outside BOOK (the increase caused by financial income is above).

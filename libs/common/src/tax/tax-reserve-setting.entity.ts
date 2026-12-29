@@ -3,6 +3,7 @@ import {BaseTimeEntity} from "../base/base-time.entity.js";
 import {decimalColumn} from "../base/decimal-column.js";
 import {BusinessType} from "./business-type.enum.js";
 import {ExpenseMode} from "./expense-mode.enum.js";
+import {HealthInsuranceType} from "./health-insurance-type.enum.js";
 import {User} from "../user/user.entity.js";
 
 /**
@@ -99,6 +100,10 @@ export class TaxReserveSetting extends BaseTimeEntity {
     /** 앱에 없는 이자·배당의 연 합계 (세전) */
     @Column({...decimalColumn, default: 0})
     otherFinancialIncome: string;
+
+    /** 건강보험 가입 유형. null = 선택 안 함 (금융소득으로 늘어나는 보험료를 계산하지 않음) */
+    @Column({type: 'enum', enum: HealthInsuranceType, nullable: true})
+    healthInsuranceType: HealthInsuranceType | null;
 
     /** 전년도 종합소득세 결정세액 (중간예납 추정). null = 없음 */
     @Column({...decimalColumn, nullable: true})

@@ -14,6 +14,7 @@ import {
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
 import { type FinancialIncome, FinancialIncomeCalculator } from '../financial-income.calculator.js';
 import { calculateFinancialIncomeTax } from '../financial-income-tax.js';
+import { calculateHealthInsuranceIncrease } from '../health-insurance-increase.js';
 import {
   calculateTaxReserve,
   clipToYear,
@@ -85,7 +86,7 @@ export class TaxReserveService {
 
   /**
    * input.year의 설정 저장과 그 연도 계약·월 지출 목록 통째 교체 (다른 연도는 그대로, 한 트랜잭션).
-   * 생략한 otherFinancialIncome은 저장된 값을 유지한다 (save는 undefined인 컬럼을 건드리지 않는다).
+   * 생략한 otherFinancialIncome·healthInsuranceType은 저장된 값을 유지한다 (save는 undefined인 컬럼을 건드리지 않는다).
    * 응답은 input.year 기준 GET과 같다
    */
   @Transactional()
@@ -153,7 +154,7 @@ const toFinancialIncomeDto = ({ received, announced }: FinancialIncome): Financi
   };
 };
 
-/** 연말까지의 금융소득 예상과 2,000만 원을 넘을 때의 추가 세금 */
+/** 연말까지의 금융소득 예상과 2,000만 원을 넘을 때의 추가 세금, 늘어나는 건강보험료 */
 const toForecastDto = (
   year: number,
   today: string,
@@ -201,6 +202,15 @@ const toForecastDto = (
             remainingMonthsOf(year, today),
           )
         : null,
+    healthInsurance:
+      setting?.healthInsuranceType && result
+        ? calculateHealthInsuranceIncrease(
+            year,
+            setting.healthInsuranceType,
+            result.incomeAmount,
+            totalAmount,
+          )
+        : null,
   };
 };
 
@@ -236,6 +246,7 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   excludeNoBookkeepingPenalty: entity.excludeNoBookkeepingPenalty,
   laborInsurance: entity.laborInsurance,
   otherFinancialIncome: toKrw(entity.otherFinancialIncome),
+  healthInsuranceType: entity.healthInsuranceType,
 });
 
 const toContractDto = (entity: TaxReserveContract): ContractDto => ({

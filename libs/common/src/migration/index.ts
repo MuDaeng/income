@@ -8,6 +8,7 @@ import { AddOtherFinancialIncome1798388631625 } from './1798388631625-add-other-
 import { AddNotification1798389725300 } from './1798389725300-add-notification.js';
 import { AddMarketHoliday1798551395820 } from './1798551395820-add-market-holiday.js';
 import { AddHighDividendCompany1798552287780 } from './1798552287780-add-high-dividend-company.js';
+import { AddHealthInsuranceType1798552690283 } from './1798552690283-add-health-insurance-type.js';
 
 /** 실행 순서대로 적은 migration 목록. 번들로 배포하므로 파일 glob 대신 클래스를 직접 넣는다 */
 export const MIGRATIONS: (new () => MigrationInterface)[] = [
@@ -20,4 +21,5 @@ export const MIGRATIONS: (new () => MigrationInterface)[] = [
   AddNotification1798389725300,
   AddMarketHoliday1798551395820,
   AddHighDividendCompany1798552287780,
+  AddHealthInsuranceType1798552690283,
 ];

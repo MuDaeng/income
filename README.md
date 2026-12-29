@@ -107,8 +107,8 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | GET | `/balance/dividend-forecast` | 이번 달부터 12개월 예상 배당: 이번 달에 지급된 배당, 공시된 배당(확정), 지급 기록으로 추정한 배당을 월별로, 세전·세후, 월평균 세후 배당 (`accountId`를 주면 그 계좌만) |
 | GET | `/dividend-goal` | 월 배당 목표 (세후, 없으면 `null`) |
 | PUT | `/dividend-goal` | 월 배당 목표 저장 (`{ monthlyAmount }`, `null`이면 삭제) |
-| GET | `/tax-reserve` | 세금 적립 추정: 설정·계약·월 지출, 종합소득세 적립액, 금융소득 연말 예상과 2,000만 원 초과 시 추가 세금 (`year` 생략 = 올해) |
-| PUT | `/tax-reserve` | 그 연도의 세금 적립 설정 저장과 계약·월 지출 목록 교체 (`otherFinancialIncome`을 생략하면 저장된 값 유지) |
+| GET | `/tax-reserve` | 세금 적립 추정: 설정·계약·월 지출, 종합소득세 적립액, 금융소득 연말 예상과 2,000만 원 초과 시 추가 세금, 고배당 분리과세 비교, 늘어나는 건강보험료 (`year` 생략 = 올해) |
+| PUT | `/tax-reserve` | 그 연도의 세금 적립 설정 저장과 계약·월 지출 목록 교체 (`otherFinancialIncome`·`healthInsuranceType`을 생략하면 저장된 값 유지) |
 | GET | `/balance/monthly` | 월말별 원금·평가금액·누적 매매손익·누적배당금 (from~to 년월, 이번 달은 오늘 기준, 국내 종목은 15:30 전이면 전날 종가, 미국 종목은 기준일 하루 전(미국 거래일) 종가, `accountId`를 주면 그 계좌만) |
 | GET | `/balance/returns` | 기간 수익률: 시작일 전 매수분은 시작일 전날 종가, 시작일 당일·기간 중 매수분은 원금을 기준금액으로 한 수익금·수익률과 기간 배당·매매손익, 세전·세후 (from·to 생략 가능: from 생략 = 처음부터(기준금액 = 원금), to 생략 = 오늘. 국내 종목은 15:30 전이면 전날 종가, 미국 종목은 시작·종료일 하루 전(미국 거래일) 종가라 어제~오늘이면 어젯밤 미국장 하루치, `accountId`를 주면 그 계좌만) |
 | GET | `/balance/capital-gains` | 해외주식 양도소득세 추정 (`year` 생략 = 올해, 결제일 기준 연도, 일반 계좌 USD 종목, 계좌별 선입선출, 연 250만원 공제 후 22%, 수수료 미반영) |

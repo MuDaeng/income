@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BusinessType, ExpenseMode, MonthlyExpenseKind } from '@app/common';
+import { BusinessType, ExpenseMode, HealthInsuranceType, MonthlyExpenseKind } from '@app/common';
 import { ExpectedDividendBasis } from '../../financial-income.calculator.js';
 import { FinancialIncomeTaxMethod, HighDividendChoice } from '../../financial-income-tax.js';
 import { ExpenseMethod, ExpenseMethodReason } from '../../tax-reserve-calculator.js';
@@ -80,6 +80,9 @@ export class TaxReserveSettingDto {
 
   @ApiProperty({ description: '앱에 없는 이자·배당의 연 합계 (세전, 원). 기본 0' })
   otherFinancialIncome: string;
+
+  @ApiProperty({ enum: HealthInsuranceType, nullable: true, description: '건강보험 가입 유형. REGIONAL = 지역가입자, EMPLOYEE = 직장가입자, null = 선택 안 함 (기본)' })
+  healthInsuranceType: HealthInsuranceType | null;
 }
 
 export class ContractDto {
@@ -436,6 +439,44 @@ export class FinancialIncomeTaxDto {
   highDividendOption: HighDividendOptionDto | null;
 }
 
+export class HealthInsuranceIncreaseDto {
+  @ApiProperty({ enum: HealthInsuranceType, description: '계산한 가입 유형 (setting.healthInsuranceType)' })
+  type: HealthInsuranceType;
+
+  @ApiProperty({ description: '금융소득을 보험료에 반영하는 기준 금액 (10000000)' })
+  threshold: string;
+
+  @ApiProperty({ description: '금융소득 합계(totalAmount) > threshold. false면 늘어나는 보험료는 모두 0' })
+  exceedsThreshold: boolean;
+
+  @ApiProperty({ description: '보험료에 반영한 금융소득. exceedsThreshold면 totalAmount 전액, 아니면 0' })
+  countedFinancialIncome: string;
+
+  @ApiProperty({ description: '늘어나는 1년 건강보험료 (추정)' })
+  healthInsurance: string;
+
+  @ApiProperty({ description: '늘어나는 1년 장기요양보험료 (추정)' })
+  longTermCare: string;
+
+  @ApiProperty({ description: '늘어나는 1년 보험료 합계 = healthInsurance + longTermCare. 적립액에는 들어 있지 않다' })
+  totalAmount: string;
+
+  @ApiProperty({ description: '계산에 쓴 요율의 연도. 조회 연도 + 1과 다르면 그 해 요율이 없어 가장 가까운 연도(보통 최근 연도) 요율을 쓴 것' })
+  rateYear: number;
+
+  @ApiProperty({ description: '건강보험료율 (예: 0.0719)' })
+  healthRate: string;
+
+  @ApiProperty({ description: '건강보험료 대비 장기요양보험료 비율 (예: 0.139)' })
+  longTermCareRatio: string;
+
+  @ApiProperty({ description: '보험료에 반영되는 첫 달 YYYY-MM (다음 해 11월)' })
+  appliedFrom: string;
+
+  @ApiProperty({ description: '보험료에 반영되는 마지막 달 YYYY-MM (그다음 해 10월)' })
+  appliedTo: string;
+}
+
 export class FinancialIncomeForecastDto {
   @ApiProperty({ description: '조회 연도에 오늘까지 지급된 과세 배당 (일반 계좌, 비과세 배당 제외, 세전 원화)' })
   receivedAmount: string;
@@ -472,6 +513,9 @@ export class FinancialIncomeForecastDto {
 
   @ApiProperty({ type: FinancialIncomeTaxDto, nullable: true, description: '2,000만 원을 넘을 때의 추가 세금 (추정치). 설정이 없거나 result가 null이면 null. 배당가산·배당세액공제를 반영하고, 고배당기업 분리과세를 신청하지 않은 값이다' })
   additionalTax: FinancialIncomeTaxDto | null;
+
+  @ApiProperty({ type: HealthInsuranceIncreaseDto, nullable: true, description: '금융소득 때문에 늘어나는 1년 건강보험료 (추정치). 설정이 없거나, 가입 유형을 고르지 않았거나, result가 null이면 null' })
+  healthInsurance: HealthInsuranceIncreaseDto | null;
 }
 
 export class TaxReserveResponse {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   BusinessType,
   ExpenseMode,
+  HealthInsuranceType,
   isYearMonth,
   MonthlyExpenseKind,
   YEAR_MONTH,
@@ -129,6 +130,8 @@ const updateTaxReserveFields = z.object({
   laborInsurance: z.boolean().default(false),
   /** 앱에 없는 이자·배당의 연 합계 (세전). 생략하면 저장된 값을 유지한다 */
   otherFinancialIncome: wonAmount.optional(),
+  /** 건강보험 가입 유형. null = 선택 안 함. 생략하면 저장된 값을 유지한다 */
+  healthInsuranceType: z.enum(HealthInsuranceType).nullable().optional(),
   contracts: contractsSchema,
   expenses: z.array(monthlyExpenseSchema).max(100).default([]),
 });

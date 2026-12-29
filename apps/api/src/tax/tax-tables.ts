@@ -105,6 +105,40 @@ export const HIGH_DIVIDEND_BRACKETS: TaxBracket[] = [
   { upTo: null, rate: '0.3', deduction: '266200000' },
 ];
 
+/** 건강보험료에 넣지 않는 이자·배당의 상한 (이 금액을 넘으면 전액 반영) */
+export const HEALTH_FINANCIAL_INCOME_THRESHOLD = '10000000';
+
+/** 직장가입자의 보수 외 소득에서 빼는 연 금액 */
+export const HEALTH_EMPLOYEE_DEDUCTION = '20000000';
+
+/** 부과연도의 건강보험 요율과 월 보험료 상·하한 */
+export interface HealthInsuranceRule {
+  /** 건강보험료율 */
+  healthRate: string;
+  /** 건강보험료에 곱하는 장기요양보험료 비율 */
+  longTermCareRatio: string;
+  /** 소득에 매기는 월 보험료 상한 (지역가입자, 직장가입자 보수 외 소득) */
+  monthlyLimit: string;
+  /** 지역가입자 월 보험료 하한 */
+  regionalMonthlyMinimum: string;
+}
+
+/** 부과연도 → 건강보험 요율 */
+export const HEALTH_INSURANCE_RULES: Record<number, HealthInsuranceRule> = {
+  2026: {
+    healthRate: '0.0719',
+    longTermCareRatio: '0.1314',
+    monthlyLimit: '4591740',
+    regionalMonthlyMinimum: '20160',
+  },
+  2027: {
+    healthRate: '0.0719',
+    longTermCareRatio: '0.139',
+    monthlyLimit: '4715790',
+    regionalMonthlyMinimum: '20160',
+  },
+};
+
 /** 귀속연도의 종합소득세 세율·공제·한도 */
 export interface IncomeTaxRule {
   brackets: TaxBracket[];

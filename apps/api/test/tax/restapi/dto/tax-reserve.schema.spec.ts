@@ -61,6 +61,16 @@ describe('updateTaxReserveSchema', () => {
     expect(updateTaxReserveSchema.safeParse({ ...minimal, otherFinancialIncome: '-1' }).success).toBe(false);
   });
 
+  it('healthInsuranceType은 생략하면 채우지 않고(저장값 유지), 유형이나 null을 받는다', () => {
+    expect(updateTaxReserveSchema.parse(minimal)).not.toHaveProperty('healthInsuranceType');
+    for (const healthInsuranceType of ['REGIONAL', 'EMPLOYEE', null]) {
+      expect(
+        updateTaxReserveSchema.parse({ ...minimal, healthInsuranceType }).healthInsuranceType,
+      ).toBe(healthInsuranceType);
+    }
+    expect(updateTaxReserveSchema.safeParse({ ...minimal, healthInsuranceType: 'DEPENDENT' }).success).toBe(false);
+  });
+
   it('금액은 DECIMAL(20, 6)에 들어가는 14자리까지 받는다', () => {
     const monthlyAmount = '9'.repeat(14);
     expect(

@@ -5,6 +5,7 @@ import {
   BusinessType,
   Currency,
   ExpenseMode,
+  HealthInsuranceType,
   MonthlyExpenseItem,
   MonthlyExpenseKind,
   SecurityType,
@@ -56,6 +57,7 @@ const SETTING_ROW = {
   excludeNoBookkeepingPenalty: false,
   laborInsurance: false,
   otherFinancialIncome: '0.000000',
+  healthInsuranceType: null,
 };
 
 /** DB에서 읽은 2025년 계약 (start 순으로 조회) */
@@ -168,6 +170,7 @@ describe('TaxReserveService', () => {
         exceedsThreshold: false,
         missingExchangeRate: false,
         additionalTax: null,
+        healthInsurance: null,
       },
     });
     expect(settingRepository.findOneBy).toHaveBeenCalledWith({ id: 1, year: 2025 });
@@ -649,6 +652,7 @@ describe('TaxReserveService', () => {
           calculation: null,
           highDividendOption: null,
         },
+        healthInsurance: null,
       });
     });
 
@@ -758,6 +762,66 @@ describe('TaxReserveService', () => {
         additionalTax: { remainingMonths: 0, monthlyReserve: null },
       });
       expect(dividendForecastCalculator.calculate).not.toHaveBeenCalled();
+    });
+
+    it('건강보험 가입 유형을 고르면 늘어나는 보험료를 주고 적립액에는 더하지 않는다', async () => {
+      useSetting('15000000.000000');
+      const service = await build();
+      const none = await service.getTaxReserve(USER, { year: 2026 });
+      settingRepository.findOneBy.mockImplementation(({ year }: { year: number }) =>
+        Promise.resolve(
+          year === 2026
+            ? {
+                ...YEAR_2026,
+                otherFinancialIncome: '15000000.000000',
+                healthInsuranceType: HealthInsuranceType.REGIONAL,
+              }
+            : null,
+        ),
+      );
+      const regional = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(none.financialIncomeForecast.healthInsurance).toBeNull();
+      expect(regional.setting?.healthInsuranceType).toBe('REGIONAL');
+      expect(regional.financialIncomeForecast.healthInsurance).toMatchObject({
+        type: 'REGIONAL',
+        countedFinancialIncome: '30000000',
+        rateYear: 2027,
+      });
+      expect(regional.result).toEqual(none.result);
+      expect(regional.financialIncomeForecast.additionalTax).toEqual(
+        none.financialIncomeForecast.additionalTax,
+      );
+    });
+
+    it('가입 유형이 있어도 그 해 계약이 없어 result가 null이면 보험료도 null', async () => {
+      settingRepository.findOneBy.mockResolvedValue({
+        ...YEAR_2026,
+        healthInsuranceType: HealthInsuranceType.EMPLOYEE,
+      });
+      contractRepository.find.mockResolvedValue([]);
+      const service = await build();
+
+      const { financialIncomeForecast } = await service.getTaxReserve(USER, { year: 2026 });
+
+      expect(financialIncomeForecast.healthInsurance).toBeNull();
+    });
+
+    it('PUT에서 healthInsuranceType을 생략하면 저장할 값에 넣지 않고, null이면 지운다', async () => {
+      useSetting('0.000000');
+      const service = await build();
+      const { id: _id, healthInsuranceType: _type, ...fields } = YEAR_2026;
+      const input = {
+        ...fields,
+        contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE }],
+        expenses: [],
+      };
+
+      await service.updateTaxReserve(USER, input);
+      await service.updateTaxReserve(USER, { ...input, healthInsuranceType: null });
+
+      expect(settingRepository.save.mock.calls[0][0]).not.toHaveProperty('healthInsuranceType');
+      expect(settingRepository.save.mock.calls[1][0]).toHaveProperty('healthInsuranceType', null);
     });
 
     it('PUT에서 otherFinancialIncome을 생략하면 저장할 값에 넣지 않는다', async () => {
