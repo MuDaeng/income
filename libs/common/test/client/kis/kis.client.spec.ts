@@ -294,4 +294,23 @@ describe('KisClient.getOverseasDailyPrices', () => {
 
     await expect(client.getOverseasDailyPrices('NAS', 'KO', '20261127')).resolves.toEqual([]);
   });
+
+  it('휴장일은 기준일부터 한 번만 부르고, 뒤가 더 있어도(tr_cont M) 이어 받지 않는다', async () => {
+    const day = { bass_dt: '20261231', wday_dvsn_cd: '05', bzdy_yn: 'Y', tr_day_yn: 'Y', opnd_yn: 'N', sttl_day_yn: 'N' };
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ rt_cd: '0', msg_cd: 'KIOK0500', msg1: '조회가 계속됩니다', ctx_area_nk: 'next', output: [day] }),
+        { headers: { tr_cont: 'M' } },
+      ),
+    );
+
+    await expect(client.getMarketDays('20261229')).resolves.toEqual([day]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect((url as URL).href).toBe(
+      'https://openapi.koreainvestment.com:9443/uapi/domestic-stock/v1/quotations/chk-holiday?BASS_DT=20261229&CTX_AREA_NK=&CTX_AREA_FK=',
+    );
+    expect(init?.headers).toMatchObject({ tr_id: 'CTCA0903R' });
+  });
 });

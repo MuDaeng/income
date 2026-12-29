@@ -12,6 +12,8 @@ import type {
   KisDividendResponse,
   KisFaceValueChangeItem,
   KisFaceValueChangeResponse,
+  KisMarketDayItem,
+  KisMarketDayResponse,
   KisOverseasDailyPriceItem,
   KisOverseasDailyPriceResponse,
   KisOverseasExchange,
@@ -32,6 +34,9 @@ const DAILY_PRICE_TR_ID = 'FHKST03010100';
 const OVERSEAS_DAILY_PRICE_PATH = '/uapi/overseas-price/v1/quotations/dailyprice';
 /** 해외주식 기간별시세(일/주/월) 거래 ID */
 const OVERSEAS_DAILY_PRICE_TR_ID = 'HHDFS76240000';
+const MARKET_DAY_PATH = '/uapi/domestic-stock/v1/quotations/chk-holiday';
+/** 국내휴장일조회 거래 ID */
+const MARKET_DAY_TR_ID = 'CTCA0903R';
 /** 연속조회는 이만큼만 따라간다 (한 종목 범위라 보통 한 번에 끝남) */
 const MAX_PAGES = 20;
 /** KIS가 토큰 만료·무효를 HTTP 500 본문으로 알려줄 때의 msg_cd */
@@ -112,6 +117,16 @@ export class KisClient {
   ): Promise<KisOverseasDailyPriceItem[]> {
     return this.withToken('해외 일별 시세', (token) =>
       this.fetchOverseasDailyPrices(token, exchange, symbol, baseYmd),
+    );
+  }
+
+  /**
+   * 기준일('YYYYMMDD')부터 24일치 국내 개장·휴장 여부 (주말 포함). 뒤가 더 있어도 이어 받지 않는다:
+   * KIS가 원장 서비스에 부담을 주므로 하루 한 번만 불러 달라고 안내하는 API라 배치에서만 쓴다
+   */
+  getMarketDays(fromDt: string): Promise<KisMarketDayItem[]> {
+    return this.withToken('휴장일', (token) =>
+      this.fetchMarketDays(token, fromDt),
     );
   }
 
@@ -265,6 +280,25 @@ export class KisClient {
       FACE_VALUE_CHANGE_TR_ID,
     );
     return body.output1 ?? [];
+  }
+
+  private async fetchMarketDays(
+    token: string,
+    fromDt: string,
+  ): Promise<KisMarketDayItem[]> {
+    const url = new URL(MARKET_DAY_PATH, this.kis.baseUrl);
+    url.search = new URLSearchParams({
+      BASS_DT: fromDt,
+      CTX_AREA_NK: '',
+      CTX_AREA_FK: '',
+    }).toString();
+    const { body } = await this.get<KisMarketDayResponse>(
+      '휴장일',
+      token,
+      url,
+      MARKET_DAY_TR_ID,
+    );
+    return body.output ?? [];
   }
 
   private async fetchDailyPrices(

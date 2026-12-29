@@ -60,6 +60,10 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 - The plan serves the last 2 years, plus announced splits. Massive's dividend `cash_amount` is the amount as paid, not split-adjusted.
 - `UsStockSplitFetcher` (batch) keeps only `USD` securities matched by `toMassiveTicker(symbol)`.
 
+### Market holidays
+
+`MassiveClient.getUpcomingHolidays()` reads `/v1/marketstatus/upcoming` ([docs](https://massive.com/docs/rest/stocks/market-operations/market-holidays)): no parameters, every plan, future dates only. One row per exchange (`NYSE`, `NASDAQ`) and date, `status` `closed` or `early-close`. On 2026-12-29 it listed all of 2027 (last row 2027-12-24).
+
 ## data.go.kr
 
 - Env: `DATA_GO_KR_SERVICE_KEY` (the decoding key), sent as the `serviceKey` query param.
@@ -108,6 +112,14 @@ Dividends for `KRW` securities come from the KSD dividend schedule: `GET /uapi/d
 - `GET /uapi/domestic-stock/v1/ksdinfo/rev-split`, `tr_id` `HHKDB669105C0`, `MARKET_GB=0`; the range is on `record_date`. At most 100 rows and no continuation, so it is called per security.
 - One share becomes `inter_bf_face_amt ÷ inter_af_face_amt` shares (500 → 100 = 5, 500 → 2500 = 0.2). `list_dt` is the first trading day at the new price, empty until decided.
 - ETF splits and bonus issues (무상증자) are not in this API, so an admin registers them (see `admin.md`).
+
+### Domestic market holidays
+
+`KisClient.getMarketDays(fromYmd)` uses 국내휴장일조회:
+
+- `GET /uapi/domestic-stock/v1/quotations/chk-holiday`, `tr_id` `CTCA0903R`, `BASS_DT` = first day, empty `CTX_AREA_NK`/`CTX_AREA_FK`. Returns 24 calendar days, weekends included; more pages exist (`tr_cont: M`) but are not followed.
+- KIS asks for **one call a day** because the service is tied to its ledger system ([official sample](https://github.com/koreainvestment/open-trading-api/blob/main/examples_llm/domestic_stock/chk_holiday/chk_holiday.py)), so only the batch job `market-holidays` calls it.
+- `opnd_yn` = the stock market is open (the field to use). `bzdy_yn` = banks are open. `tr_day_yn` is `Y` even on weekends. Checked 2026-12-29: 12-31 is `opnd_yn` N, `bzdy_yn` Y; 01-01 is N for both.
 
 ### Overseas dividend APIs (not used)
 

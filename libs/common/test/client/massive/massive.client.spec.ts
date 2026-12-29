@@ -176,4 +176,14 @@ describe('MassiveClient', () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ status: 'OK', results: [split], next_url })));
     await expect(client.getSplits('2024-12-28')).rejects.toBeInstanceOf(BadGatewayException);
   });
+
+  it('앞으로의 휴장일은 배열 그대로 돌려준다', async () => {
+    const holiday = { date: '2027-01-01', exchange: 'NYSE', name: 'New Years Day', status: 'closed' };
+    fetchMock.mockResolvedValueOnce(json([holiday]));
+
+    await expect(client.getUpcomingHolidays()).resolves.toEqual([holiday]);
+    expect((fetchMock.mock.calls[0][0] as URL).href).toBe(
+      'https://api.massive.com/v1/marketstatus/upcoming',
+    );
+  });
 });

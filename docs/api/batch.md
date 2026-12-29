@@ -7,7 +7,7 @@ Like api's `restapi/`, the cron entry layer lives in `apps/batch/src/scheduler/`
 ## Commands
 
 - `npm run build:batch` / `npm run start:batch` / `npm run start:batch:dev` / `npm run start:batch:prod` (output in `dist/apps/batch`).
-- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|domestic-dividends|notifications|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
+- Run one job now and exit: `node dist/apps/batch/main --run=<exchange-rates|domestic-securities|overseas-securities|market-holidays|domestic-dividends|notifications|us-daily-prices|us-dividends-backfill|us-daily-prices-backfill|domestic-daily-prices|expired-tokens|request-log-cleanup>`. Exit code 1 on failure.
 - On startup the app logs each job's next run.
 
 ## Schedule
@@ -19,6 +19,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 | 16:00 | `exchange-rates` | USD/KRW rates: `ExchangeRateFetcher.importFromMassive` for the last 7 days, so missed days self-heal. |
 | 17:00 | `domestic-securities` | Domestic listings: `SecurityFetcher.importFromToss(DOMESTIC_MARKETS)` = KOSPI·KOSDAQ. |
 | 08:00 | `overseas-securities` | Overseas listings: `SecurityFetcher.importFromToss(OVERSEAS_MARKETS)` = NYSE·NASDAQ·AMEX. |
+| 07:30 | `market-holidays` | Upcoming market holidays, KR and US (below). |
 | 07:45 | `domestic-dividends` | Dividends and splits of held domestic securities (below). |
 | 08:30 | `notifications` | Web push for ex-dividend dates, payments and dividend cuts (see `notifications.md`). |
 | 14:30 | `us-daily-prices` | US daily prices + US dividends + US stock splits (below). |
@@ -40,6 +41,15 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 - `DomesticDailyPriceFetcher.importFromDataGoKr` (`libs/common/src/security/domestic-daily-price.fetcher.ts`), today − 4 days → today KST.
 - data.go.kr publishes a business day late, so the latest bar is usually the previous business day. About 3 s.
 - Stock API then ETF API, 10,000-row pages, ranges split by calendar month, only ISINs of `KRW` securities saved.
+
+### `market-holidays` (07:30 KST)
+
+`MarketHolidayFetcher.importAll` (`libs/common/src/security/market-holiday.fetcher.ts`) stores upcoming weekdays without a regular session in `MarketHoliday` (PK `market` `KR`/`US` + local `date`). Early closes are trading days and are not stored. Uses: see Trading days in `securities.md`.
+
+- `KR`: KIS, the next 24 days in one call. KIS asks for one call a day, so do not run the job repeatedly with `--run=`.
+- `US`: Massive, about a year ahead.
+- Within the period the source covered, stored dates it no longer lists are deleted (a cancelled holiday). Past holidays stay, since no source gives them back.
+- The two markets are independent: when one fails (or returns no dates) the other is saved and the job is `FAILED`. Calculations go on with the stored rows and weekends.
 
 ### `domestic-dividends` (07:45 KST)
 
@@ -98,7 +108,7 @@ Admins can also read it through `GET /admin/batch-histories` (see `admin.md`).
 
 ## Import fetchers are batch only
 
-`libs/common` holds the bulk import fetchers in `security/`: `SecurityFetcher`, `ExchangeRateFetcher`, `UsDailyPriceFetcher`, `UsDividendFetcher`, `UsStockSplitFetcher` and `DomesticDailyPriceFetcher`, all provided by one `SecurityImportModule` (`security/security-import.module.ts`).
+`libs/common` holds the bulk import fetchers in `security/`: `SecurityFetcher`, `ExchangeRateFetcher`, `UsDailyPriceFetcher`, `UsDividendFetcher`, `UsStockSplitFetcher`, `DomesticDailyPriceFetcher` and `MarketHolidayFetcher`, all provided by one `SecurityImportModule` (`security/security-import.module.ts`).
 
 - The api app has no public import (bulk data collection) endpoints. They were removed because any Google account could trigger unbounded external API calls. To backfill, run a batch job with `--run=`.
 - In api, `KRW` dividends and the one-day price top-up (`KRW` and `USD`, from KIS) arrive only through `SecurityRefresher` (see `securities.md`).

@@ -74,3 +74,14 @@ export interface MassiveDividendsResponse {
   /** 다음 페이지 URL (Authorization 헤더는 그대로 보내야 함) */
   next_url?: string;
 }
+
+/** GET /v1/marketstatus/upcoming 한 행. 조기 폐장일에는 open·close 시각도 온다 */
+export interface MassiveMarketHoliday {
+  /** 'YYYY-MM-DD' (미국 날짜) */
+  date: string;
+  /** 'NYSE'·'NASDAQ' 등 */
+  exchange: string;
+  name: string;
+  /** 'closed' 휴장, 'early-close' 조기 폐장 */
+  status: string;
+}

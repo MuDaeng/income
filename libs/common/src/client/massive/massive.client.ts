@@ -9,6 +9,7 @@ import type {
   MassiveDividendsResponse,
   MassiveGroupedBar,
   MassiveGroupedResponse,
+  MassiveMarketHoliday,
   MassiveSplit,
   MassiveSplitsResponse,
 } from './massive.types.js';
@@ -136,6 +137,12 @@ export class MassiveClient {
       url = body.next_url ? new URL(body.next_url) : null;
     }
     return splits;
+  }
+
+  /** 앞으로의 미국 거래소 휴장일·조기 폐장일 (날짜순, 거래소마다 한 행). 지난 날짜는 주지 않는다 */
+  async getUpcomingHolidays(): Promise<MassiveMarketHoliday[]> {
+    const url = new URL('/v1/marketstatus/upcoming', this.massive.baseUrl);
+    return (await this.get(url, '휴장일')) as MassiveMarketHoliday[];
   }
 
   /** 429면 Retry-After(없으면 15초)만큼 기다렸다 다시 시도. 그 밖의 비정상 응답은 502 */

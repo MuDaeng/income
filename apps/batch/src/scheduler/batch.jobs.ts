@@ -9,6 +9,7 @@ import {
   DOMESTIC_MARKETS,
   errorMessage,
   ExchangeRateFetcher,
+  MarketHolidayFetcher,
   NotificationLogWriter,
   OVERSEAS_MARKETS,
   parseKstDateTime,
@@ -48,6 +49,7 @@ export const BATCH_JOB_NAMES = [
   'exchange-rates',
   'domestic-securities',
   'overseas-securities',
+  'market-holidays',
   'domestic-dividends',
   'notifications',
   'us-daily-prices',
@@ -64,6 +66,7 @@ export type BatchJobName = (typeof BATCH_JOB_NAMES)[number];
  * - 16:00 USD/KRW 일별 환율 (Massive)
  * - 17:00 국내 종목 목록 KOSPI·KOSDAQ (Toss) — 새로 상장된 종목 추가
  * - 08:00 해외 종목 목록 NYSE·NASDAQ·AMEX (Toss)
+ * - 07:30 앞으로의 휴장일: 국내 24일치 (KIS), 미국 약 1년치 (Massive) — 배당락일 계산과 08:30 알림이 쓴다
  * - 07:45 보유 중이거나 1년 안에 판 국내 종목의 배당·액면분할 (KIS) — 08:30 알림 전에 새 공시를 받는다
  * - 08:30 배당락일·지급 예정·배당 감소 알림 (웹 푸시, 동의한 사용자만)
  * - 14:30 미국 주식 일별 시세 최근 7일 (Massive Daily Market Summary) — 미국 동부 자정이 지나야 전날 데이터가 공개됨.
@@ -94,6 +97,7 @@ export class BatchJobs {
     private readonly dividendNotifier: DividendNotifier,
     private readonly batchFailureNotifier: BatchFailureNotifier,
     private readonly heldDividendRefresher: HeldDividendRefresher,
+    private readonly marketHolidayFetcher: MarketHolidayFetcher,
   ) {}
 
   @Cron('0 16 * * *', {
@@ -128,6 +132,18 @@ export class BatchJobs {
   importOverseasSecurities(): Promise<boolean> {
     return this.run('overseas-securities', () =>
       this.securityFetcher.importFromToss(OVERSEAS_MARKETS),
+    );
+  }
+
+  /** 배당락일을 새로 계산하는 domestic-dividends 잡보다 먼저 받는다. 실패하면 저장된 휴장일과 주말로 계산한다 */
+  @Cron('30 7 * * *', {
+    name: 'market-holidays',
+    timeZone: BATCH_TIME_ZONE,
+    waitForCompletion: true,
+  })
+  importMarketHolidays(): Promise<boolean> {
+    return this.run('market-holidays', () =>
+      this.marketHolidayFetcher.importAll(),
     );
   }
 
@@ -267,6 +283,8 @@ export class BatchJobs {
         return this.importDomesticSecurities();
       case 'overseas-securities':
         return this.importOverseasSecurities();
+      case 'market-holidays':
+        return this.importMarketHolidays();
       case 'domestic-dividends':
         return this.importDomesticDividends();
       case 'notifications':

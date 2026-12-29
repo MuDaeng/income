@@ -6,6 +6,7 @@ import {
   OVERSEAS_MARKETS,
   type BatchHistoryWriter,
   type ExchangeRateFetcher,
+  type MarketHolidayFetcher,
   type NotificationLogWriter,
   type RequestLogWriter,
   type SecurityFetcher,
@@ -45,6 +46,7 @@ describe('BatchJobs', () => {
   const notifyToday = vi.fn();
   const notifyFailure = vi.fn();
   const refreshAll = vi.fn();
+  const importHolidays = vi.fn();
   const start = vi.fn();
   const finish = vi.fn();
   const HISTORY = { id: 1, name: 'job' };
@@ -77,6 +79,7 @@ describe('BatchJobs', () => {
       { notifyToday } as unknown as DividendNotifier,
       { notify: notifyFailure } as unknown as BatchFailureNotifier,
       { refreshAll } as unknown as HeldDividendRefresher,
+      { importAll: importHolidays } as unknown as MarketHolidayFetcher,
     );
     start.mockResolvedValue(HISTORY);
   });
@@ -171,6 +174,19 @@ describe('BatchJobs', () => {
       '{"skipped":true}',
     );
     expect(notifyFailure).not.toHaveBeenCalled();
+  });
+
+  it('07:30 잡은 배당 수집보다 먼저 휴장일을 받는다 (--run=market-holidays로도 실행)', async () => {
+    importHolidays.mockResolvedValue({ KR: { to: '2027-01-21', saved: 2 } });
+
+    await expect(jobs.importMarketHolidays()).resolves.toBe(true);
+    await expect(jobs.runByName('market-holidays')).resolves.toBe(true);
+    expect(cronOf('importMarketHolidays')).toMatchObject({
+      cronTime: '30 7 * * *',
+      timeZone: 'Asia/Seoul',
+      name: 'market-holidays',
+    });
+    expect(refreshAll).not.toHaveBeenCalled();
   });
 
   it('07:45 잡은 08:30 알림보다 먼저 보유 종목의 국내 배당을 받는다 (--run=domestic-dividends로도 실행)', async () => {

@@ -65,6 +65,28 @@ export interface KisFaceValueChangeItem {
   list_dt: string;
 }
 
+/** 국내휴장일조회 한 행 (주말 포함 달력 하루). 여부는 모두 'Y'·'N' */
+export interface KisMarketDayItem {
+  /** 기준일 'YYYYMMDD' */
+  bass_dt: string;
+  /** 은행 등 금융기관 영업일. 연말 폐장일(12-31)은 Y */
+  bzdy_yn: string;
+  /** 거래일. 주말·휴장일도 Y로 와서 쓰지 않는다 */
+  tr_day_yn: string;
+  /** 주식시장이 열리는 날 */
+  opnd_yn: string;
+  /** 주식 결제일 */
+  sttl_day_yn: string;
+}
+
+/** GET /uapi/domestic-stock/v1/quotations/chk-holiday 응답 */
+export interface KisMarketDayResponse {
+  rt_cd: string;
+  msg_cd: string;
+  msg1: string;
+  output?: KisMarketDayItem[];
+}
+
 /** GET /uapi/domestic-stock/v1/ksdinfo/rev-split 응답 (최대 100건, 연속조회 없음) */
 export interface KisFaceValueChangeResponse {
   rt_cd: string;
