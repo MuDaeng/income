@@ -7,12 +7,14 @@ import {
   ExpenseMode,
   MonthlyExpenseItem,
   MonthlyExpenseKind,
+  SecurityType,
   TaxReserveContract,
   TaxReserveSetting,
 } from '@app/common';
 import { DividendForecastCalculator } from '../../../src/balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../../../src/balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../../../src/balance/restapi/dto/dividend-history.dto.js';
+import { SecurityReader } from '../../../src/security/security.reader.js';
 import { FinancialIncomeCalculator } from '../../../src/tax/financial-income.calculator.js';
 import { TaxReserveService } from '../../../src/tax/restapi/tax-reserve.service.js';
 import { TaxReserveContractWriter } from '../../../src/tax/tax-reserve-contract.writer.js';
@@ -97,6 +99,7 @@ describe('TaxReserveService', () => {
   const contractRepository = { find: vi.fn(), delete: vi.fn(), insert: vi.fn() };
   const dividendHistoryCalculator = { calculate: vi.fn() };
   const dividendForecastCalculator = { calculate: vi.fn() };
+  const securityReader = { findByIds: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
     const moduleRef = await Test.createTestingModule({
@@ -109,6 +112,7 @@ describe('TaxReserveService', () => {
         { provide: getRepositoryToken(TaxReserveContract), useValue: contractRepository },
         { provide: DividendHistoryCalculator, useValue: dividendHistoryCalculator },
         { provide: DividendForecastCalculator, useValue: dividendForecastCalculator },
+        { provide: SecurityReader, useValue: securityReader },
         ...accountProviders(accounts),
       ],
     }).compile();
@@ -121,6 +125,9 @@ describe('TaxReserveService', () => {
     contractRepository.find.mockResolvedValue([]);
     dividendHistoryCalculator.calculate.mockResolvedValue(history([]));
     dividendForecastCalculator.calculate.mockResolvedValue({ items: [], excluded: [] });
+    securityReader.findByIds.mockResolvedValue([
+      { id: 'KR7005930003', currency: Currency.KRW, type: SecurityType.STOCK },
+    ]);
   });
 
   it('설정이 없으면 setting·result null, 직종 목록과 금융소득은 돌려준다', async () => {
@@ -151,6 +158,7 @@ describe('TaxReserveService', () => {
         otherAmount: '0',
         totalAmount: '0',
         foreignAmount: '0',
+        domesticStockAmount: '0',
         threshold: '20000000',
         exceedsThreshold: false,
         missingExchangeRate: false,
@@ -573,7 +581,7 @@ describe('TaxReserveService', () => {
     const CONTRACT_2026 = { ...CONTRACT_ROWS[1], year: 2026, start: '2026-01' };
     /** 예상 배당 한 건 (일반 계좌) */
     const expected = (krwAmount: string, currency = Currency.KRW) => ({
-      security: { currency },
+      security: { currency, type: SecurityType.ETF },
       accounts: [{ accountId: 1, taxed: true, quantity: '1', krwAmount }],
     });
     const useSetting = (otherFinancialIncome: string) => {
@@ -620,6 +628,8 @@ describe('TaxReserveService', () => {
         otherAmount: '5000000',
         totalAmount: '20000000',
         foreignAmount: '2000000',
+        // 받은 배당 1,200만은 개별주식, 예상분은 유형 ETF
+        domesticStockAmount: '12000000',
         threshold: '20000000',
         exceedsThreshold: false,
         missingExchangeRate: false,

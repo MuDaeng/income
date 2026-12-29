@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { AccountType, Currency } from '@app/common';
+import { AccountType, Currency, SecurityType } from '@app/common';
 import { DividendForecastCalculator } from '../../src/balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../../src/balance/dividend-history.calculator.js';
 import {
@@ -8,12 +8,22 @@ import {
   FinancialIncomeCalculator,
   FORECAST_TIMEOUT_MS,
 } from '../../src/tax/financial-income.calculator.js';
+import { SecurityReader } from '../../src/security/security.reader.js';
 import { ACCOUNT, accountProviders } from '../balance/account-providers.js';
 
 const USER = { id: 1, rules: [] };
 const TODAY = '2026-10-15';
 
-const paid = (krwAmount: string | null, currency = Currency.KRW, taxFree = false) => ({
+const STOCK_ID = 'KR7005930003';
+const ETF_ID = 'KR7069500007';
+
+const paid = (
+  krwAmount: string | null,
+  currency = Currency.KRW,
+  taxFree = false,
+  securityId = ETF_ID,
+) => ({
+  securityId,
   krwAmount,
   currency,
   taxFree,
@@ -25,17 +35,25 @@ const history = (items: unknown[], scheduled: unknown[] = []) => ({
 const forecastItem = (
   currency: Currency,
   accounts: { taxed: boolean; krwAmount: string | null }[],
-) => ({ security: { currency }, accounts });
+  type = SecurityType.ETF,
+) => ({ security: { currency, type }, accounts });
 
-const sum = (krwAmount: string, foreignKrwAmount = '0', missingExchangeRate = false) => ({
+const sum = (
+  krwAmount: string,
+  foreignKrwAmount = '0',
+  missingExchangeRate = false,
+  domesticStockKrwAmount = '0',
+) => ({
   krwAmount,
   foreignKrwAmount,
+  domesticStockKrwAmount,
   missingExchangeRate,
 });
 
 describe('FinancialIncomeCalculator', () => {
   const historyCalculator = { calculate: vi.fn() };
   const forecastCalculator = { calculate: vi.fn() };
+  const securityReader = { findByIds: vi.fn() };
 
   const build = async (accounts = [ACCOUNT]) => {
     const moduleRef = await Test.createTestingModule({
@@ -43,6 +61,7 @@ describe('FinancialIncomeCalculator', () => {
         FinancialIncomeCalculator,
         { provide: DividendHistoryCalculator, useValue: historyCalculator },
         { provide: DividendForecastCalculator, useValue: forecastCalculator },
+        { provide: SecurityReader, useValue: securityReader },
         ...accountProviders(accounts),
       ],
     }).compile();
@@ -59,6 +78,11 @@ describe('FinancialIncomeCalculator', () => {
       ),
     );
     forecastCalculator.calculate.mockResolvedValue({ items: [], excluded: [] });
+    securityReader.findByIds.mockResolvedValue([
+      { id: STOCK_ID, currency: Currency.KRW, type: SecurityType.STOCK },
+      { id: ETF_ID, currency: Currency.KRW, type: SecurityType.ETF },
+      { id: 'US0378331005', currency: Currency.USD, type: SecurityType.STOCK },
+    ]);
   });
 
   afterEach(() => {
@@ -92,6 +116,41 @@ describe('FinancialIncomeCalculator', () => {
     expect(forecastCalculator.calculate.mock.calls).toEqual([
       [USER, { today: TODAY, to: '2026-12-31' }, false],
     ]);
+  });
+
+  it('국내 개별주식 배당만 따로 더한다 (ETF·미국 주식·비과세 배당 제외)', async () => {
+    historyCalculator.calculate.mockResolvedValue(
+      history(
+        [
+          paid('1000000', Currency.KRW, false, STOCK_ID),
+          paid('9000000', Currency.KRW, true, STOCK_ID),
+          paid('200000', Currency.KRW, false, ETF_ID),
+          paid('300000', Currency.USD, false, 'US0378331005'),
+        ],
+        [paid('50000', Currency.KRW, false, STOCK_ID)],
+      ),
+    );
+    forecastCalculator.calculate.mockResolvedValue({
+      items: [
+        forecastItem(
+          Currency.KRW,
+          [
+            { taxed: true, krwAmount: '70000' },
+            { taxed: false, krwAmount: '800000' },
+          ],
+          SecurityType.STOCK,
+        ),
+        forecastItem(Currency.USD, [{ taxed: true, krwAmount: '40000' }], SecurityType.STOCK),
+        forecastItem(Currency.KRW, [{ taxed: true, krwAmount: '6000' }], SecurityType.REIT),
+      ],
+      excluded: [],
+    });
+
+    expect(await (await build()).calculate(USER, 2026, TODAY)).toMatchObject({
+      received: sum('1500000', '300000', false, '1000000'),
+      announced: sum('50000', '0', false, '50000'),
+      expected: sum('116000', '40000', false, '70000'),
+    });
   });
 
   it('ISA 계좌는 배당 내역을 계산하지 않는다', async () => {

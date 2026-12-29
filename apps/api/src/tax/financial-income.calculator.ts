@@ -10,6 +10,8 @@ import type { AuthUser } from '../auth/restapi/jwt.strategy.js';
 import { DividendForecastCalculator } from '../balance/dividend-forecast.calculator.js';
 import { DividendHistoryCalculator } from '../balance/dividend-history.calculator.js';
 import type { DividendItemDto } from '../balance/restapi/dto/dividend-history.dto.js';
+import { isDomesticStock } from '../security/domestic-stock.js';
+import { SecurityReader } from '../security/security.reader.js';
 import { AccountReader } from '../user/account.reader.js';
 
 /** 앞으로 받을 배당을 무엇으로 계산했는지 */
@@ -29,6 +31,8 @@ export interface TaxedDividendSum {
   krwAmount: string;
   /** krwAmount 중 해외(USD) 배당 */
   foreignKrwAmount: string;
+  /** krwAmount 중 국내 개별주식 배당 (배당가산 대상, isDomesticStock) */
+  domesticStockKrwAmount: string;
   /** 환율이 없어 합계에서 빠진 배당이 있는지 */
   missingExchangeRate: boolean;
 }
@@ -43,7 +47,7 @@ export interface FinancialIncome {
   expectedBasis: ExpectedDividendBasis;
 }
 
-type TaxedDividend = { currency: Currency; krwAmount: string | null };
+type TaxedDividend = { currency: Currency; krwAmount: string | null; domesticStock: boolean };
 
 /** 예상 배당을 기다리는 최대 시간. 넘으면 실패로 본다 (세금 적립 결과를 붙잡지 않도록) */
 export const FORECAST_TIMEOUT_MS = 5_000;
@@ -57,6 +61,7 @@ export class FinancialIncomeCalculator {
     private readonly dividendHistoryCalculator: DividendHistoryCalculator,
     private readonly dividendForecastCalculator: DividendForecastCalculator,
     private readonly accountReader: AccountReader,
+    private readonly securityReader: SecurityReader,
   ) {}
 
   /** today: 오늘(한국 시간). 이날까지의 지급분이 received, 다음 날부터가 expected */
@@ -107,7 +112,23 @@ export class FinancialIncomeCalculator {
       received.push(...history.months.flatMap((month) => month.items));
       announced.push(...history.scheduled.items);
     }
-    const taxed = (items: DividendItemDto[]) => items.filter((item) => !item.taxFree);
+    const domesticStockIds = new Set(
+      (
+        await this.securityReader.findByIds(
+          [...received, ...announced].map(({ securityId }) => securityId),
+        )
+      )
+        .filter(isDomesticStock)
+        .map(({ id }) => id),
+    );
+    const taxed = (items: DividendItemDto[]): TaxedDividend[] =>
+      items
+        .filter((item) => !item.taxFree)
+        .map(({ securityId, currency, krwAmount }) => ({
+          currency,
+          krwAmount,
+          domesticStock: domesticStockIds.has(securityId),
+        }));
     return { received: sumOf(taxed(received)), announced: sumOf(taxed(announced)) };
   }
 
@@ -121,23 +142,25 @@ export class FinancialIncomeCalculator {
       items.flatMap(({ security, accounts }) =>
         accounts
           .filter(({ taxed }) => taxed)
-          .map(({ krwAmount }) => ({ currency: security.currency, krwAmount })),
+          .map(({ krwAmount }) => ({
+            currency: security.currency,
+            krwAmount,
+            domesticStock: isDomesticStock(security),
+          })),
       ),
     );
   }
 }
 
 const sumOf = (dividends: TaxedDividend[]): TaxedDividendSum => ({
-  krwAmount: toKrw(sumDecimals(dividends.map(({ krwAmount }) => krwAmount))),
-  foreignKrwAmount: toKrw(
-    sumDecimals(
-      dividends
-        .filter(({ currency }) => currency === Currency.USD)
-        .map(({ krwAmount }) => krwAmount),
-    ),
-  ),
+  krwAmount: krwSum(dividends),
+  foreignKrwAmount: krwSum(dividends.filter(({ currency }) => currency === Currency.USD)),
+  domesticStockKrwAmount: krwSum(dividends.filter(({ domesticStock }) => domesticStock)),
   missingExchangeRate: dividends.some(({ krwAmount }) => krwAmount === null),
 });
+
+const krwSum = (dividends: TaxedDividend[]): string =>
+  toKrw(sumDecimals(dividends.map(({ krwAmount }) => krwAmount)));
 
 /** promise가 ms 안에 끝나지 않으면 오류. 늦게 끝난 결과나 오류는 버린다 */
 const withTimeout = async <T>(promise: Promise<T>, ms: number): Promise<T> => {

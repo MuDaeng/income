@@ -11,6 +11,7 @@ import {
   DEFAULT_TAX_TABLES,
   FINANCIAL_INCOME_THRESHOLD,
   FINANCIAL_INCOME_WITHHOLDING_RATE,
+  type IncomeTaxRule,
   type TaxTables,
   valueForYear,
 } from './tax-tables.js';
@@ -29,16 +30,23 @@ export interface FinancialIncomeInput {
   domesticAmount: string;
   /** 현지에서 15%가 원천징수된 해외 배당 */
   foreignAmount: string;
+  /** domesticAmount 중 국내 개별주식 배당 (배당가산 대상) */
+  domesticStockAmount: string;
 }
 
 /** 추가 세금의 계산 근거. 금액은 원 단위 정수 문자열 */
 export interface FinancialIncomeTaxCalculation {
   excessAmount: string;
+  /** 초과분에 든 국내 개별주식 배당 */
+  excessDomesticStockAmount: string;
+  grossUpRate: string;
+  grossUpAmount: string;
   comprehensiveTaxBase: string;
   comprehensiveTax: string;
   separateTax: string;
   method: FinancialIncomeTaxMethod;
   calculatedTax: string;
+  dividendTaxCredit: string;
   startupReduction: string;
   appliedTaxCredits: string;
   foreignTaxPaid: string;
@@ -62,6 +70,8 @@ export interface FinancialIncomeTax {
   calculation: FinancialIncomeTaxCalculation | null;
 }
 
+type PensionSetting = Pick<TaxReserveSettingInput, 'pensionSavings' | 'irpContribution'>;
+
 /**
  * 금융소득이 2,000만 원을 넘을 때 더 낼 세금 (추정치). 소득세법 제62조 비교과세로 세액을 다시 구해
  * 금융소득이 없을 때의 결정세액(reserve.determinedTax)과 이미 원천징수된 세액을 뺀다. 식과 근거는 docs/api/tax-reserve.md
@@ -70,46 +80,85 @@ export interface FinancialIncomeTax {
  */
 export const calculateFinancialIncomeTax = (
   year: number,
-  setting: Pick<TaxReserveSettingInput, 'pensionSavings' | 'irpContribution'>,
+  setting: PensionSetting,
   reserve: TaxReserveResult,
-  { domesticAmount, foreignAmount }: FinancialIncomeInput,
+  income: FinancialIncomeInput,
   remainingMonths: number,
   tables: TaxTables = DEFAULT_TAX_TABLES,
 ): FinancialIncomeTax => {
+  const rule = valueForYear(tables.incomeTaxRules, year);
+  const { netTax, calculation } = comprehensiveTaxOf(rule, setting, reserve, income);
+  const { incomeTax, localTax, totalAmount } = additionalTaxOf(rule, netTax);
+  const mayTotal = new Decimal(reserve.mayPayment).plus(reserve.mayLocalPayment);
+  const reserveAmount = max0(mayTotal.plus(totalAmount)).minus(max0(mayTotal));
+
+  return {
+    incomeTax,
+    localTax,
+    totalAmount,
+    reserveAmount: toKrw(reserveAmount),
+    remainingMonths,
+    monthlyReserve:
+      remainingMonths === 0 ? null : reserveAmount.div(remainingMonths).ceil().toFixed(0),
+    calculation,
+  };
+};
+
+/** 원천징수된 세액까지 뺀 추가 소득세(음수면 0)와 그 지방소득세 */
+const additionalTaxOf = (
+  rule: IncomeTaxRule,
+  netTax: Decimal,
+): { incomeTax: string; localTax: string; totalAmount: string } => {
+  const incomeTax = toKrw(max0(netTax));
+  const localTax = toKrw(new Decimal(incomeTax).times(rule.localTaxRate));
+  return { incomeTax, localTax, totalAmount: toKrw(new Decimal(incomeTax).plus(localTax)) };
+};
+
+/**
+ * 금융소득을 종합과세했을 때 사업소득만 있을 때보다 늘어나는 소득세(원천징수분을 뺀 값, 음수 가능)와 계산 근거.
+ * 2,000만 원 이하면 원천징수로 끝나므로 0과 null
+ */
+const comprehensiveTaxOf = (
+  rule: IncomeTaxRule,
+  setting: PensionSetting,
+  reserve: TaxReserveResult,
+  { domesticAmount, foreignAmount, domesticStockAmount }: FinancialIncomeInput,
+): { netTax: Decimal; calculation: FinancialIncomeTaxCalculation | null } => {
   const total = new Decimal(domesticAmount).plus(foreignAmount);
   if (total.lte(FINANCIAL_INCOME_THRESHOLD)) {
-    return {
-      incomeTax: '0',
-      localTax: '0',
-      totalAmount: '0',
-      reserveAmount: '0',
-      remainingMonths,
-      monthlyReserve: remainingMonths === 0 ? null : '0',
-      calculation: null,
-    };
+    return { netTax: new Decimal(0), calculation: null };
   }
-  const rule = valueForYear(tables.incomeTaxRules, year);
+
+  // 배당가산 (제17조 제3항). 2,000만 원은 가산하지 않는 소득부터 채우므로(시행령 제116조의2) 초과분에는 국내 개별주식 배당이 먼저 남는다
+  const excess = total.minus(FINANCIAL_INCOME_THRESHOLD);
+  const excessDomesticStock = Decimal.min(domesticStockAmount, excess);
+  const grossUp = new Decimal(toKrw(excessDomesticStock.times(rule.dividendGrossUpRate)));
 
   // (가) 다른 소득에서 못 쓴 소득공제는 초과분에서 뺀다. 노란우산공제는 사업소득금액에서만 뺄 수 있다
-  const excess = total.minus(FINANCIAL_INCOME_THRESHOLD);
   const businessIncome = max0(
     new Decimal(reserve.incomeAmount).minus(reserve.yellowUmbrellaDeduction),
   );
   const incomeDeductions = new Decimal(reserve.totalDeductions).minus(
     reserve.yellowUmbrellaDeduction,
   );
-  const comprehensiveTaxBase = max0(businessIncome.plus(excess).minus(incomeDeductions));
+  const comprehensiveTaxBase = max0(
+    businessIncome.plus(excess).plus(grossUp).minus(incomeDeductions),
+  );
   const progressiveTax = progressiveTaxOf(rule, comprehensiveTaxBase);
   const comprehensiveTax = progressiveTax.plus(withholdingOf(FINANCIAL_INCOME_THRESHOLD));
   // (나)
   const separateTax = new Decimal(reserve.calculatedTax).plus(withholdingOf(total));
 
-  const isComprehensive = comprehensiveTax.gt(separateTax);
-  const calculatedTax = isComprehensive ? comprehensiveTax : separateTax;
+  const calculatedTax = Decimal.max(comprehensiveTax, separateTax);
+  // 배당세액공제(제56조)는 가산액만큼이지만, 공제한 세액이 (나)보다 작아질 수 없다 (제15조 제2호)
+  const dividendTaxCredit = Decimal.min(grossUp, calculatedTax.minus(separateTax));
+  const taxAfterDividendCredit = calculatedTax.minus(dividendTaxCredit);
 
   // 세액공제는 14%로 계산한 부분을 뺀 산출세액 안에서만 쓴다 (제61조)
-  const creditableTax = isComprehensive ? progressiveTax : new Decimal(reserve.calculatedTax);
-  const totalIncome = new Decimal(reserve.incomeAmount).plus(total);
+  const creditableTax = taxAfterDividendCredit.gt(separateTax)
+    ? progressiveTax.minus(dividendTaxCredit)
+    : new Decimal(reserve.calculatedTax);
+  const totalIncome = new Decimal(reserve.incomeAmount).plus(total).plus(grossUp);
   const taxCredits = new Decimal(reserve.totalTaxCredits)
     .minus(reserve.pensionCredit)
     .plus(pensionCreditOf(rule, setting, totalIncome).credit);
@@ -117,11 +166,11 @@ export const calculateFinancialIncomeTax = (
     taxCredits,
     creditableTax.minus(reserve.startupReduction),
   );
-  const taxAfterCredits = calculatedTax
+  const taxAfterCredits = taxAfterDividendCredit
     .minus(reserve.startupReduction)
     .minus(appliedTaxCredits);
 
-  // 외국납부세액공제 (제57조). 한도 = 산출세액 × 국외원천소득 ÷ 종합소득금액
+  // 외국납부세액공제 (제57조). 이월공제가 되는 공제라 마지막에 뺀다 (제60조). 한도 = 산출세액 × 국외원천소득 ÷ 종합소득금액
   const foreignTaxPaid = toKrw(
     new Decimal(foreignAmount).times(DIVIDEND_TAX_RATES[Currency.USD]),
   );
@@ -132,32 +181,22 @@ export const calculateFinancialIncomeTax = (
     .minus(foreignTaxCredit)
     .plus(reserve.noBookkeepingPenalty);
   const domesticWithheldTax = withholdingOf(domesticAmount);
-  const incomeTax = max0(
-    determinedTax.minus(reserve.determinedTax).minus(domesticWithheldTax),
-  );
-
-  const localTax = toKrw(incomeTax.times(rule.localTaxRate));
-  const totalAmount = incomeTax.plus(localTax);
-  const mayTotal = new Decimal(reserve.mayPayment).plus(reserve.mayLocalPayment);
-  const reserveAmount = max0(mayTotal.plus(totalAmount)).minus(max0(mayTotal));
 
   return {
-    incomeTax: toKrw(incomeTax),
-    localTax,
-    totalAmount: toKrw(totalAmount),
-    reserveAmount: toKrw(reserveAmount),
-    remainingMonths,
-    monthlyReserve:
-      remainingMonths === 0 ? null : reserveAmount.div(remainingMonths).ceil().toFixed(0),
+    netTax: determinedTax.minus(reserve.determinedTax).minus(domesticWithheldTax),
     calculation: {
       excessAmount: toKrw(excess),
+      excessDomesticStockAmount: toKrw(excessDomesticStock),
+      grossUpRate: rule.dividendGrossUpRate,
+      grossUpAmount: toKrw(grossUp),
       comprehensiveTaxBase: toKrw(comprehensiveTaxBase),
       comprehensiveTax: toKrw(comprehensiveTax),
       separateTax: toKrw(separateTax),
-      method: isComprehensive
+      method: comprehensiveTax.gt(separateTax)
         ? FinancialIncomeTaxMethod.COMPREHENSIVE
         : FinancialIncomeTaxMethod.SEPARATE,
       calculatedTax: toKrw(calculatedTax),
+      dividendTaxCredit: toKrw(dividendTaxCredit),
       startupReduction: reserve.startupReduction,
       appliedTaxCredits: toKrw(appliedTaxCredits),
       foreignTaxPaid,

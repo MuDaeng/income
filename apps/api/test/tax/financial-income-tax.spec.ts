@@ -11,12 +11,13 @@ import {
 
 const REVENUE = 120_000_000;
 
-/** 수입 1억 2,000만, 장부 경비로 사업소득금액을 맞춘 2026년 설정. 소득공제 150만, 세액공제 8만(표준 7만 + 전자신고 1만) */
+/** 수입 1억 2,000만, 장부 경비로 사업소득금액을 맞춘 설정. 소득공제 150만, 세액공제 8만(표준 7만 + 전자신고 1만) */
 const taxOf = (
   incomeAmount: number,
-  { domesticAmount = '0', foreignAmount = '0' }: Partial<FinancialIncomeInput>,
+  income: Partial<FinancialIncomeInput>,
   overrides: Partial<TaxReserveSettingInput> = {},
   remainingMonths = 10,
+  year = 2026,
 ) => {
   const setting: TaxReserveSettingInput = {
     businessType: BusinessType.VAT_INVOICE,
@@ -42,22 +43,22 @@ const taxOf = (
     ...overrides,
   };
   const contract = {
-    start: '2026-01',
+    start: `${year}-01`,
     end: null,
     monthlyAmount: String(REVENUE / 12),
     employmentInsurance: '0',
     industrialAccidentInsurance: '0',
   };
-  const reserve = calculateTaxReserve(2026, setting, [contract], []);
+  const reserve = calculateTaxReserve(year, setting, [contract], []);
   if (!reserve) {
     throw new Error('result is null');
   }
   expect(reserve.incomeAmount).toBe(String(incomeAmount));
   return calculateFinancialIncomeTax(
-    2026,
+    year,
     setting,
     reserve,
-    { domesticAmount, foreignAmount },
+    { domesticAmount: '0', foreignAmount: '0', domesticStockAmount: '0', ...income },
     remainingMonths,
   );
 };
@@ -104,6 +105,9 @@ describe('calculateFinancialIncomeTax', () => {
       monthlyReserve: '110000',
       calculation: {
         excessAmount: '10000000',
+        excessDomesticStockAmount: '0',
+        grossUpRate: '0.1',
+        grossUpAmount: '0',
         comprehensiveTaxBase: '70000000',
         // 7,000만 × 24% − 576만 + 2,000만 × 14%
         comprehensiveTax: '13840000',
@@ -111,6 +115,7 @@ describe('calculateFinancialIncomeTax', () => {
         separateTax: '12840000',
         method: FinancialIncomeTaxMethod.COMPREHENSIVE,
         calculatedTax: '13840000',
+        dividendTaxCredit: '0',
         startupReduction: '0',
         appliedTaxCredits: '80000',
         foreignTaxPaid: '0',
@@ -212,6 +217,111 @@ describe('calculateFinancialIncomeTax', () => {
       // 471만 − 8만 − 353만 2,500 − (51만 − 8만)
       expect(tax.incomeTax).toBe('667500');
       expect(tax.localTax).toBe('66750');
+    });
+  });
+
+  describe('배당가산과 배당세액공제', () => {
+    /** 이자 1,000만 + ETF 500만 + 국내주식 3,000만, 사업소득금액 5,000만, 소득공제 500만 (규정 조사 예시) */
+    const example = (year: number) =>
+      taxOf(
+        50_000_000,
+        { domesticAmount: '45000000', domesticStockAmount: '30000000' },
+        { otherDeductions: '3500000' },
+        10,
+        year,
+      );
+
+    it('2026년 10%: 초과분 2,500만에 가산하고 가산액만큼 모두 공제해 1,194만 원', () => {
+      const tax = example(2026);
+
+      expect(tax.calculation).toMatchObject({
+        excessAmount: '25000000',
+        excessDomesticStockAmount: '25000000',
+        grossUpRate: '0.1',
+        grossUpAmount: '2500000',
+        comprehensiveTaxBase: '72500000',
+        comprehensiveTax: '14440000',
+        separateTax: '11790000',
+        method: FinancialIncomeTaxMethod.COMPREHENSIVE,
+        calculatedTax: '14440000',
+        dividendTaxCredit: '2500000',
+        // 1,194만 − 세액공제 8만
+        determinedTax: '11860000',
+      });
+      // 1,186만 − (549만 − 8만) − 4,500만 × 14%
+      expect(tax.incomeTax).toBe('150000');
+    });
+
+    it('2027년 11%: 공제한 세액이 (나)보다 작을 수 없어 가산액 275만 중 271만만 공제해 1,179만 원', () => {
+      const tax = example(2027);
+
+      expect(tax.calculation).toMatchObject({
+        grossUpRate: '0.11',
+        grossUpAmount: '2750000',
+        comprehensiveTaxBase: '72750000',
+        comprehensiveTax: '14500000',
+        separateTax: '11790000',
+        method: FinancialIncomeTaxMethod.COMPREHENSIVE,
+        calculatedTax: '14500000',
+        dividendTaxCredit: '2710000',
+        determinedTax: '11710000',
+      });
+      expect(tax.incomeTax).toBe('0');
+    });
+
+    it('초과분보다 국내 개별주식 배당이 적으면 그 배당만 가산한다', () => {
+      const tax = taxOf(HIGH_INCOME, { domesticAmount: '50000000', domesticStockAmount: '10000000' });
+
+      expect(tax.calculation).toMatchObject({
+        excessAmount: '30000000',
+        excessDomesticStockAmount: '10000000',
+        grossUpAmount: '1000000',
+        // 6,000만 + 3,000만 + 100만
+        comprehensiveTaxBase: '91000000',
+        dividendTaxCredit: '1000000',
+      });
+    });
+
+    it('2,000만 원 판정에는 가산액을 넣지 않는다', () => {
+      const tax = taxOf(HIGH_INCOME, { domesticAmount: '20000000', domesticStockAmount: '20000000' });
+
+      expect(tax).toMatchObject({ totalAmount: '0', calculation: null });
+    });
+
+    it('(나)가 산출세액이면 배당세액공제가 없다', () => {
+      const tax = taxOf(0, { domesticAmount: '30000000', domesticStockAmount: '30000000' });
+
+      expect(tax.totalAmount).toBe('0');
+      expect(tax.calculation).toMatchObject({
+        method: FinancialIncomeTaxMethod.SEPARATE,
+        dividendTaxCredit: '0',
+        appliedTaxCredits: '0',
+      });
+    });
+
+    it('외국납부세액공제는 배당세액공제 뒤에 빼고, 한도의 종합소득금액에 가산액을 넣는다', () => {
+      const tax = taxOf(HIGH_INCOME, {
+        domesticAmount: '20000000',
+        foreignAmount: '10000000',
+        domesticStockAmount: '20000000',
+      });
+
+      expect(tax.calculation).toMatchObject({
+        // 7,100만 × 24% − 576만 + 280만
+        calculatedTax: '14080000',
+        dividendTaxCredit: '1000000',
+        // 1,408만 × 1,000만 ÷ (6,150만 + 3,000만 + 100만)
+        foreignTaxCreditLimit: '1522162',
+        foreignTaxCredit: '1500000',
+        // 1,408만 − 100만 − 8만 − 150만
+        determinedTax: '11500000',
+      });
+    });
+
+    it('가산율을 확인하지 못한 연도(2024)는 가산하지 않는다', () => {
+      const tax = taxOf(HIGH_INCOME, { domesticAmount: '30000000', domesticStockAmount: '30000000' }, {}, 0, 2024);
+
+      expect(tax.calculation).toMatchObject({ grossUpRate: '0', grossUpAmount: '0', dividendTaxCredit: '0' });
     });
   });
 

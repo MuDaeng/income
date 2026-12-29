@@ -165,6 +165,9 @@ const toForecastDto = (
   const foreignAmount = toKrw(
     sumDecimals([received.foreignKrwAmount, expected.foreignKrwAmount]),
   );
+  const domesticStockAmount = toKrw(
+    sumDecimals([received.domesticStockKrwAmount, expected.domesticStockKrwAmount]),
+  );
   const totalAmount = toKrw(
     sumDecimals([received.krwAmount, expected.krwAmount, otherAmount]),
   );
@@ -175,6 +178,7 @@ const toForecastDto = (
     otherAmount,
     totalAmount,
     foreignAmount,
+    domesticStockAmount,
     threshold: FINANCIAL_INCOME_THRESHOLD,
     exceedsThreshold: new Decimal(totalAmount).gt(FINANCIAL_INCOME_THRESHOLD),
     missingExchangeRate: received.missingExchangeRate || expected.missingExchangeRate,
@@ -187,6 +191,7 @@ const toForecastDto = (
             {
               domesticAmount: toKrw(new Decimal(totalAmount).minus(foreignAmount)),
               foreignAmount,
+              domesticStockAmount,
             },
             remainingMonthsOf(year, today),
           )

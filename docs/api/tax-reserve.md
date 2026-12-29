@@ -141,21 +141,24 @@ The year-end total of interest and dividends, and the extra tax when it passes 2
   - A past year: `NONE`, 0.
 - `otherAmount`: the setting's `otherFinancialIncome`, 0 without a setting.
 - `foreignAmount`: the USD part of received and expected dividends. All of `otherAmount` counts as domestic income with 14% withheld.
+- `domesticStockAmount`: the part of received and expected dividends that comes from KRW securities with `SecurityType.STOCK` (`isDomesticStock` in `apps/api/src/security/domestic-stock.ts`). `Security.type` is the Toss `securityType`, so ETFs, ETNs, REITs, infrastructure funds, foreign companies listed in Korea and depositary receipts are left out. `otherAmount` is never in it, because the app cannot tell what it is.
 - `missingExchangeRate`: a USD dividend without a rate is left out of the total.
 
 ### Extra tax (`additionalTax`)
 
-Null without a setting or when `result` is null, because the business income is unknown. At 2,000만 원 or less every amount is 0 and `calculation` is null. Above it (`B` = `result`, `F` = `totalAmount`, each step truncated to whole won):
+Null without a setting or when `result` is null, because the business income is unknown. At 2,000만 원 or less every amount is 0 and `calculation` is null; the gross-up below never counts toward that test (§14④). Above it (`B` = `result`, `F` = `totalAmount`, each step truncated to whole won):
 
+0. 배당가산 (§17③): the first 2,000만 원 is filled with interest, then dividends without gross-up, then domestic stock dividends (시행령 §116의2), so `excessDomesticStockAmount = min(domesticStockAmount, F − 2,000만)`. `grossUpAmount = excessDomesticStockAmount × grossUpRate`, 10% for dividends paid through 2026 and 11% from 2027.
 1. 산출세액 = the larger of (소득세법 §62)
    - (가) `comprehensiveTax` = progressive tax on `comprehensiveTaxBase` + 2,000만 × 14%
    - (나) `separateTax` = `B.calculatedTax` + `F` × 14%
-2. `comprehensiveTaxBase = max(0, max(0, B.incomeAmount − 노란우산공제) + (F − 2,000만) − other deductions)`. §62 adds the excess to the other income *amount*, not to its tax base, so deductions the business income cannot use reduce the excess. 노란우산공제 can only be taken from business income (조세특례제한법 §86의3). When the deductions fit in the business income this equals `B.taxBase + excess`.
-3. `appliedTaxCredits = min(credits, tax not computed at 14% − startupReduction)`. §61 keeps the part taxed at the withholding rate out of the credit limit. The 연금계좌 rate (15% / 12%) is chosen again from business income + `F`.
-4. `foreignTaxCredit = min(foreignAmount × 15%, 산출세액 × foreignAmount ÷ (B.incomeAmount + F), remaining tax)` (§57). When the average tax rate is below 15%, part of the US tax is not credited, so extra tax can appear just above 2,000만 원 even in case (나).
-5. `determinedTax = 산출세액 − startupReduction − appliedTaxCredits − foreignTaxCredit + noBookkeepingPenalty`.
+2. `comprehensiveTaxBase = max(0, max(0, B.incomeAmount − 노란우산공제) + (F − 2,000만) + grossUpAmount − other deductions)`. §62 adds the excess to the other income *amount*, not to its tax base, so deductions the business income cannot use reduce the excess. 노란우산공제 can only be taken from business income (조세특례제한법 §86의3). When the deductions fit in the business income this equals `B.taxBase + excess + grossUpAmount`.
+   - 배당세액공제 (§56): `dividendTaxCredit = min(grossUpAmount, 산출세액 − (나))`, because the tax after this credit cannot go below (나) (§15 2호). It is 0 when (나) is the 산출세액.
+3. `appliedTaxCredits = min(credits, tax not computed at 14% − startupReduction)`. The tax not computed at 14% is (가)'s progressive tax − `dividendTaxCredit`, or `B.calculatedTax` when the tax ends up at (나). §61 keeps the part taxed at the withholding rate out of the credit limit. The 연금계좌 rate (15% / 12%) is chosen again from business income + `F` + `grossUpAmount`.
+4. `foreignTaxCredit = min(foreignAmount × 15%, 산출세액 × foreignAmount ÷ (B.incomeAmount + F + grossUpAmount), remaining tax)` (§57). It comes last, because it can be carried over (§60①). When the average tax rate is below 15%, part of the US tax is not credited, so extra tax can appear just above 2,000만 원 even in case (나).
+5. `determinedTax = 산출세액 − dividendTaxCredit − startupReduction − appliedTaxCredits − foreignTaxCredit + noBookkeepingPenalty`.
 6. `incomeTax = max(0, determinedTax − B.determinedTax − domesticWithheldTax)`, where `domesticWithheldTax` = domestic income × 14%. For US dividends nothing is withheld in Korea, because the 15% US tax exceeds 14% (§129④).
-7. `localTax = incomeTax × 10%`, `totalAmount = incomeTax + localTax`. Domestic withholding of 1.4% and the 10% local credit for foreign tax keep the same 10% ratio.
+7. `localTax = incomeTax × 10%`, `totalAmount = incomeTax + localTax`. Domestic withholding of 1.4% and the 10% local credits for dividends (지방세특례제한법 §95) and foreign tax keep the same 10% ratio.
 8. `reserveAmount` = how much `max(0, mayPayment + mayLocalPayment)` grows with `totalAmount`. An expected refund pays for the extra tax first.
 9. `monthlyReserve = ceil(reserveAmount ÷ remainingMonths)`. `remainingMonths` counts this month through December: 1 in December, 12 for a later year, 0 for a past year (then `monthlyReserve` is null).
 
@@ -163,7 +166,6 @@ Null without a setting or when `result` is null, because the business income is 
 
 The app cannot tell whether these apply, so the frontend should say they are missing:
 
-- 배당가산 (gross-up) and 배당세액공제.
 - 고배당기업 배당 분리과세 for dividends paid from 2026 (14/20/25/30%, only when requested in the May return). It can make the real tax lower.
 - Health insurance premiums, which can rise with financial income.
 
@@ -171,15 +173,20 @@ Simplified:
 
 - `startupReduction`, `noBookkeepingPenalty` and 기장세액공제 stay at the business-only amounts. By law they follow business income's share of the combined tax (§56의2 for 기장세액공제), which differs a little.
 - Every USD dividend is taken as taxed 15% abroad; other withholding rates (e.g. some ADRs) and 이월공제 of uncredited foreign tax are not modelled.
+- Gross-up on a dividend that the law excludes cannot be told apart: a company taxed with 법인세 reductions for foreign investment or 제주 zones (시행령 §27의3①2), and a taxable capital-reserve dividend that no admin registered in `TaxFreeDividend`. For these the tax comes out too low.
+- Income years through 2024 have `grossUpRate` `'0'`: the rate for 2023 was not checked, and 2024 shares its row. The tax is then too high rather than too low.
 - All credits share the §61 limit in step 3. Interest taxed at other rates (e.g. 비영업대금 25%) is treated as 14%.
 - `incomeTax` never goes below 0.
 
-### Sources (checked 2026-12-28)
+### Sources (checked 2026-12-28 unless noted)
 
 | Rule | Source |
 |---|---|
 | Comparison of (가) and (나), 14% on 2,000만 원 | 소득세법 §62, text read at https://casenote.kr/법령/소득세법/제62조 (last amended 2018-12-31) |
 | Foreign tax credit limit A × B ÷ C, 10-year carry-over | 소득세법 §57, https://casenote.kr/법령/소득세법/제57조 (last amended 2022-12-31); 시행령 §117 (only tax up to the treaty rate counts), https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lspttninfSeq=126638 |
+| 배당가산 10% for dividends paid through 2026-12-31, 11% from 2027-01-01, and what is excluded | 소득세법 §17③, 법률 제21221호 부칙 §14 (and 제19933호 부칙 §14: the rate was cut from 2024), 시행령 §27의3; read at https://www.law.go.kr/법령/소득세법/(22151,20261222) on 2026-12-29 |
+| Only dividends above 2,000만 원 get the credit, order of filling, credit cannot go below (나) | 소득세법 §56①④, §15 2호, §14④; 시행령 §116의2 — text read at law.go.kr on 2026-12-29 |
+| Local income tax credit = 10% of the gross-up | 지방세특례제한법 §95 — text read at https://www.law.go.kr/법령/지방세특례제한법 on 2026-12-29 |
 | Order: reduction, credits without carry-over, credits with carry-over | 소득세법 §60, https://casenote.kr/법령/소득세법/제60조 |
 | Credit limit excludes tax at the withholding rate | 소득세법 §61②③, https://casenote.kr/법령/소득세법/제61조 (last amended 2024-12-31). The 시행령 that defines the excluded amount was not read — 확인 필요 |
 | Foreign tax is deducted from Korean withholding, excess ignored | 소득세법 §129④, https://casenote.kr/법령/소득세법/제129조 (summary read) |

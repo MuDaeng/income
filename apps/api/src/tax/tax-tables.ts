@@ -113,6 +113,8 @@ export interface IncomeTaxRule {
   bookkeepingCreditLimit: string;
   /** 표준세액공제 */
   standardCredit: string;
+  /** 배당가산율 (배당 지급연도 기준). 확인하지 못한 연도는 '0' = 가산·배당세액공제 없음 */
+  dividendGrossUpRate: string;
   /** 전자신고세액공제 */
   electronicFilingCredit: string;
   /** 고향사랑기부금: 이 금액까지는 100/110 공제 (지방소득세 10%와 합쳐 전액) */
@@ -171,6 +173,7 @@ const RULE_2023: IncomeTaxRule = {
   bookkeepingCreditRate: '0.2',
   bookkeepingCreditLimit: '1000000',
   standardCredit: '70000',
+  dividendGrossUpRate: '0',
   electronicFilingCredit: '20000',
   hometownDonationFullCreditUpTo: '100000',
   hometownDonationLimit: '5000000',
@@ -199,6 +202,7 @@ const RULE_2025: IncomeTaxRule = {
   ],
   hometownDonationLimit: '20000000',
   electronicFilingCredit: '10000',
+  dividendGrossUpRate: '0.1',
 };
 
 /** 2026년 기부분부터 고향사랑기부금 10만 원 초과 20만 원 이하 40% (지방소득세 포함 44%) */
@@ -215,8 +219,13 @@ export const INCOME_TAX_RULES: Record<number, IncomeTaxRule> = {
   2023: RULE_2023,
   2025: RULE_2025,
   2026: RULE_2026,
-  // 2027년 지급분부터 인적용역 사업소득 원천징수 3% → 2%
-  2027: { ...RULE_2026, withholdingRate: '0.02', withholdingLocalRate: '0.002' },
+  // 2027년 지급분부터 인적용역 사업소득 원천징수 3% → 2%, 배당가산율 10% → 11%
+  2027: {
+    ...RULE_2026,
+    withholdingRate: '0.02',
+    withholdingLocalRate: '0.002',
+    dividendGrossUpRate: '0.11',
+  },
 };
 
 /** 계산기가 읽는 표 묶음 (테스트는 가짜 직종을 넣은 표를 주입한다) */
