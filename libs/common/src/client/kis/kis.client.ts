@@ -229,7 +229,13 @@ export class KisClient {
   ): Promise<KisDividendItem[]> {
     const items: KisDividendItem[] = [];
     let cts = '';
-    for (let page = 0; page < MAX_PAGES; page++) {
+    for (let page = 0; ; page++) {
+      // 일부만 받으면 빠진 배당을 지급일이 바뀐 것으로 잘못 볼 수 있다
+      if (page >= MAX_PAGES) {
+        throw new BadGatewayException(
+          `KIS 배당 조회 실패: ${MAX_PAGES}페이지를 넘음 (${symbol})`,
+        );
+      }
       const url = new URL(DIVIDEND_PATH, this.kis.baseUrl);
       url.search = new URLSearchParams({
         CTS: cts,
@@ -252,11 +258,10 @@ export class KisClient {
       const trCont = response.headers.get('tr_cont');
       const next = body.CTS?.trim();
       if ((trCont !== 'M' && trCont !== 'F') || !next) {
-        break;
+        return items;
       }
       cts = next;
     }
-    return items;
   }
 
   private async fetchFaceValueChanges(

@@ -47,9 +47,9 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 
 `MassiveClient.getDividends(ticker, fromExDate, toExDate)` reads `/stocks/v1/dividends`:
 
-- Cash dividends, filtered by ex-dividend date, `limit=5000`, follows `next_url`; at most 10 pages per ticker, 200 when `ticker` is null.
+- Cash dividends, filtered by ex-dividend date, `limit=5000`, follows `next_url`; at most 10 pages per ticker, 200 when `ticker` is null (more → 502, because missing dividends could be taken for moved payment dates).
 - `UsDividendFetcher` (batch) calls it with `ticker = null` (one paginated call returns every US ticker's dividends) and keeps only `USD` securities matched by `toMassiveTicker(symbol)` (`usdIdByMassiveTicker`, `security/usd-ticker-map.ts`, shared with `UsDailyPriceFetcher`; unknown tickers are skipped).
-- Upserts by `['id', 'paymentDate']` with `upsertInChunks`.
+- Stored through `DividendWriter` (see `securities.md`), which also moves rows whose payment date changed.
 - `fromMassiveDividend`: amount `truncateByCurrency(USD)`; `noticeDate` = record date, or the ex-dividend date if missing; `exDividendDate` = Massive's ex-dividend date, or the record date if missing (the US settles T+1, so they are the same day).
 
 ### US stock splits
@@ -103,7 +103,7 @@ Base URL `https://openapi.koreainvestment.com:9443`. Env: `KIS_CLIENT_ID` / `KIS
 
 ### Domestic dividends
 
-Dividends for `KRW` securities come from the KSD dividend schedule: `GET /uapi/domestic-stock/v1/ksdinfo/dividend`, `tr_id` `HHKDB669102C0`, per 6-digit `Security.symbol`. KIS gives only the record date (see the ex-dividend date in `securities.md`). How `DividendFetcher` stores them is in `securities.md`.
+Dividends for `KRW` securities come from the KSD dividend schedule: `GET /uapi/domestic-stock/v1/ksdinfo/dividend`, `tr_id` `HHKDB669102C0`, per 6-digit `Security.symbol`. KIS gives only the record date (see the ex-dividend date in `securities.md`). More than 20 pages → 502, for the same reason as the US dividends. How `DividendFetcher` stores them is in `securities.md`.
 
 ### Domestic splits
 

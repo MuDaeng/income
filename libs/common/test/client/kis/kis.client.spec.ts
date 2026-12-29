@@ -168,6 +168,18 @@ describe('KisClient', () => {
 
     expect((fetchMock.mock.calls[1][0] as URL).searchParams.get('CTS')).toBe('NEXT');
     expect(headersOf(1).tr_cont).toBe('N');
+
+    // 끝나지 않으면 일부만 돌려주지 않고 502
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        json({ rt_cd: '0', msg_cd: '', msg1: '', output1: [item('20241231')], CTS: 'NEXT' }, 200, {
+          tr_cont: 'M',
+        }),
+      ),
+    );
+    await expect(client.getDividends('005930', '20241109', '20271109')).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
   });
 });
 

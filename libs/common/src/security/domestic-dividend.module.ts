@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { KisModule } from '../client/kis/kis.module.js';
 import { DividendFetcher } from './dividend.fetcher.js';
+import { DividendWriter } from './dividend.writer.js';
 import { Dividend } from './dividend.entity.js';
 import { DomesticDividendRefresher } from './domestic-dividend.refresher.js';
 import { SecuritySearch } from './security-seacrh.entity.js';
@@ -27,6 +28,7 @@ import { TradingDayModule } from './trading-day.module.js';
   providers: [
     DomesticDividendRefresher,
     DividendFetcher,
+    DividendWriter,
     StockSplitFetcher,
     StockSplitWriter,
     SecuritySearchWriter,

@@ -29,6 +29,7 @@ export * from './usd-ticker-map.js';
 export * from './domestic-daily-price.fetcher.js';
 export * from './daily-price.reader.js';
 export * from './ex-dividend-date.js';
+export * from './dividend.writer.js';
 export * from './dividend.fetcher.js';
 export * from './stock-split.fetcher.js';
 export * from './security-search.writer.js';

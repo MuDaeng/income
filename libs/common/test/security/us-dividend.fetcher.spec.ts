@@ -1,7 +1,8 @@
-import { Currency, Dividend, DividendType, Security } from '@app/common';
+import { Currency, DividendType, Security } from '@app/common';
 import type { Repository } from 'typeorm';
 import type { MassiveClient } from '../../src/client/massive/massive.client.js';
 import type { MassiveDividend } from '../../src/client/massive/massive.types.js';
+import type { DividendWriter } from '../../src/security/dividend.writer.js';
 import { UsDividendFetcher } from '../../src/security/us-dividend.fetcher.js';
 
 const dividend = (overrides: Partial<MassiveDividend>): MassiveDividend => ({
@@ -16,7 +17,7 @@ const dividend = (overrides: Partial<MassiveDividend>): MassiveDividend => ({
 });
 
 describe('UsDividendFetcher.importFromMassive', () => {
-  const upsert = vi.fn();
+  const saveCollected = vi.fn<DividendWriter['saveCollected']>();
   const find = vi.fn();
   const getDividends = vi.fn<MassiveClient['getDividends']>();
   let service: UsDividendFetcher;
@@ -28,10 +29,11 @@ describe('UsDividendFetcher.importFromMassive', () => {
       { id: 'US0605056821', symbol: 'BAC-P' },
     ]);
     getDividends.mockResolvedValue([]);
+    saveCollected.mockResolvedValue(0);
     service = new UsDividendFetcher(
-      { upsert } as unknown as Repository<Dividend>,
       { find } as unknown as Repository<Security>,
       { getDividends } as unknown as MassiveClient,
+      { saveCollected } as unknown as DividendWriter,
     );
   });
 
@@ -39,14 +41,14 @@ describe('UsDividendFetcher.importFromMassive', () => {
     vi.useRealTimers();
   });
 
-  it('티커 없이 전 종목을 한 번에 받아, USD 종목과 티커로 맞춘 현금배당만 6자리 버림으로 upsert한다', async () => {
+  it('티커 없이 전 종목을 한 번에 받아, USD 종목과 티커로 맞춘 현금배당만 6자리 버림으로 저장한다', async () => {
     getDividends.mockResolvedValue([
       dividend({}),
       // 기준일이 없으면 배당락일을 noticeDate로
       dividend({ record_date: undefined, ex_dividend_date: '2026-07-15', pay_date: '2026-08-01' }),
       // 배당락일이 없으면 기준일을 배당락일로
       dividend({ ex_dividend_date: undefined, record_date: '2026-04-15', pay_date: '2026-05-01' }),
-      // 지급일 미정 → 건너뜀
+      // 지급일 미정 → null로 넘긴다 (저장은 DividendWriter가 거른다)
       dividend({ pay_date: undefined }),
       // 금액 0 → 건너뜀
       dividend({ cash_amount: 0, pay_date: '2026-12-01' }),
@@ -55,6 +57,8 @@ describe('UsDividendFetcher.importFromMassive', () => {
       dividend({ ticker: 'AAPL', cash_amount: 0.26, record_date: '2026-11-10', ex_dividend_date: '2026-11-10', pay_date: '2026-11-13' }),
     ]);
 
+    saveCollected.mockResolvedValue(4);
+
     const result = await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
 
     expect(find).toHaveBeenCalledWith({
@@ -62,7 +66,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
       where: { currency: Currency.USD },
     });
     expect(getDividends).toHaveBeenCalledWith(null, '2026-11-05', '2027-11-12');
-    expect(upsert).toHaveBeenCalledWith(
+    expect(saveCollected).toHaveBeenCalledWith(
       [
         {
           id: 'US0605056821',
@@ -72,13 +76,13 @@ describe('UsDividendFetcher.importFromMassive', () => {
           amount: '0.257812',
           type: DividendType.MONEY,
           special: false,
-          updatedIp: null,
         },
         expect.objectContaining({ paymentDate: '2026-08-01', noticeDate: '2026-07-15', exDividendDate: '2026-07-15' }),
         expect.objectContaining({ paymentDate: '2026-05-01', noticeDate: '2026-04-15', exDividendDate: '2026-04-15' }),
+        expect.objectContaining({ paymentDate: null, noticeDate: '2026-10-15' }),
         expect.objectContaining({ id: 'US0378331005', paymentDate: '2026-11-13', amount: '0.260000' }),
       ],
-      ['id', 'paymentDate'],
+      { column: 'exDividendDate', from: '2026-11-05', to: '2027-11-12' },
     );
     expect(result).toEqual({ from: '2026-11-05', to: '2027-11-12', fetched: 7, saved: 4, skipped: 3 });
   });
@@ -94,10 +98,10 @@ describe('UsDividendFetcher.importFromMassive', () => {
 
     await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
 
-    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ special })], ['id', 'paymentDate']);
+    expect(saveCollected).toHaveBeenCalledWith([expect.objectContaining({ special })], expect.anything());
   });
 
-  it('기간을 생략하면 오늘(UTC) − 2년 ~ 오늘 + 1년, 받은 게 없으면 저장하지 않는다', async () => {
+  it('기간을 생략하면 오늘(UTC) − 2년 ~ 오늘 + 1년, 받은 게 없으면 0건', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-29T03:00:00Z'));
 
@@ -109,6 +113,5 @@ describe('UsDividendFetcher.importFromMassive', () => {
       skipped: 0,
     });
     expect(getDividends).toHaveBeenCalledWith(null, '2024-11-29', '2027-11-29');
-    expect(upsert).not.toHaveBeenCalled();
   });
 });

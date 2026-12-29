@@ -150,6 +150,15 @@ describe('MassiveClient', () => {
     );
   });
 
+  it('배당 페이지가 끝나지 않으면 일부만 돌려주지 않고 502', async () => {
+    const next_url = 'https://api.massive.com/stocks/v1/dividends?cursor=abc';
+    fetchMock.mockImplementation(() => Promise.resolve(json({ status: 'OK', results: [], next_url })));
+
+    await expect(client.getDividends('AAPL', '2024-11-09', '2027-11-09')).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+  });
+
   it('티커가 null이면 ticker 없이 전 종목 배당을 조회한다', async () => {
     fetchMock.mockResolvedValueOnce(json({ status: 'OK', results: [] }));
 

@@ -113,7 +113,7 @@ Payment counts come from `countPerYear`, shared with the dividend forecast.
 
 - A holiday that is not stored yet (declared at short notice, or the `market-holidays` job was down) is not skipped, so the message can come on that holiday, too late to buy. Only weekends are skipped while nothing is stored.
 - Domestic announcements are stored by the 07:45 `domestic-dividends` job (or earlier by a query API). One that KIS adds later that morning is noticed the next day. When a security was not collected for a while (the job was down, or everyone had sold it), older announcements count as new on the day it is collected again.
-- When KIS moves a payment date, the old row stays because the date is part of the `Dividend` key, so `DIVIDEND_PAID` can come on both dates.
+- When KIS or Massive moves a payment date, the row moves with it at the next collection (`DividendWriter`, see `securities.md`), so `DIVIDEND_PAID` comes on the new date only. A date moved after the notification was sent still gives a second one on the new date.
 - A day on which the job did not run is not made up for.
 - A changed amount on a dividend already stored is not a new announcement.
 

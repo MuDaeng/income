@@ -85,6 +85,7 @@ export class MassiveClient {
 
   /**
    * 현금배당 내역 (배당락일 오래된 순). next_url이 있으면 이어서 받는다.
+   * 일부만 받으면 빠진 배당을 지급일이 바뀐 것으로 잘못 볼 수 있어, 최대 페이지를 넘으면 502
    * @param ticker Massive 티커 (예: 'AAPL', 우선주는 'BACpP'). null이면 전 종목 (batch us-daily-prices)
    * @param fromExDate 배당락일 'YYYY-MM-DD' 이상
    * @param toExDate 배당락일 'YYYY-MM-DD' 이하
@@ -106,7 +107,12 @@ export class MassiveClient {
     const maxPages = ticker === null ? MAX_ALL_DIVIDEND_PAGES : MAX_DIVIDEND_PAGES;
     const what = `배당(${ticker ?? '전 종목'})`;
     const dividends: MassiveDividend[] = [];
-    for (let page = 0; url && page < maxPages; page++) {
+    for (let page = 0; url; page++) {
+      if (page >= maxPages) {
+        throw new BadGatewayException(
+          `Massive ${what} 조회 실패: ${maxPages}페이지를 넘음`,
+        );
+      }
       const body = (await this.get(url, what)) as MassiveDividendsResponse;
       dividends.push(...(body.results ?? []));
       url = body.next_url ? new URL(body.next_url) : null;

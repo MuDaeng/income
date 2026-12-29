@@ -7,6 +7,7 @@ import { TossModule } from '../client/toss/toss.module.js';
 import { DailyExchangeRate } from './daily-exchange-rate.entity.js';
 import { DailySecurity } from './daily-security.entity.js';
 import { Dividend } from './dividend.entity.js';
+import { DividendWriter } from './dividend.writer.js';
 import { DomesticDailyPriceFetcher } from './domestic-daily-price.fetcher.js';
 import { ExchangeRateFetcher } from './exchange-rate.fetcher.js';
 import { MarketHoliday } from './market-holiday.entity.js';
@@ -46,6 +47,7 @@ import { UsStockSplitFetcher } from './us-stock-split.fetcher.js';
     ExchangeRateFetcher,
     UsDailyPriceFetcher,
     UsDividendFetcher,
+    DividendWriter,
     UsStockSplitFetcher,
     StockSplitWriter,
     DomesticDailyPriceFetcher,

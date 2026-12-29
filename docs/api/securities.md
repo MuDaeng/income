@@ -38,10 +38,10 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 ## `DividendFetcher` (KRW dividends)
 
-`DividendFetcher.fetchAndSave(security, from, to)` (`libs/common/src/security/dividend.fetcher.ts`, `KRW` only; other currencies return 0) reads the KIS KSD dividend schedule (see `external-clients.md`) and upserts `Dividend`:
+`DividendFetcher.fetchAndSave(security, from, to)` (`libs/common/src/security/dividend.fetcher.ts`, `KRW` only; other currencies return 0) reads the KIS KSD dividend schedule (see `external-clients.md`) and hands the rows to `DividendWriter`, which stores them in `Dividend` (below):
 
 - Cash → `MONEY`; KIS stock dividends → `STOCK` (rate in %).
-- Rows without a payment date are skipped, since it is part of the PK.
+- Rows without a payment date are not stored, since it is part of the PK.
 - `USD` securities use Massive dividends from the batch (`UsDividendFetcher`, see `external-clients.md`).
 
 ## Ex-dividend date
@@ -54,6 +54,16 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 - The refresh re-fetches the last year and all future dividends every day and upserts, so an ex-date stored before a holiday was known is corrected by the next refresh after it is. For held securities that is the next `domestic-dividends` run (the same morning unless a query API already refreshed the security that day).
 - Rows saved before the column existed stay null until re-fetched. To backfill, run `UPDATE security_search SET fromDate = NULL WHERE type = 'INCOME';` once: each security then re-fetches its full range on its next refresh. USD only goes back 2 years, so older USD rows stay null.
 - For USD (Massive) see `external-clients.md`.
+
+### `DividendWriter` (changed payment dates)
+
+`DividendWriter.saveCollected(dividends, period)` (`libs/common/src/security/dividend.writer.ts`) stores the KIS and the Massive dividends. The payment date is part of the PK, so a source moving it would leave the old row next to the new one and count the dividend twice in every sum and notification. In one transaction (`@Transactional()` is on this Writer because its callers are refreshers and batch fetchers, not a service), before the upsert:
+
+- The same dividend = same security, `type` and record date (`noticeDate`). The ex-date is not compared, because it changes when a holiday becomes known.
+- A stored row is old when its payment date is not in the response while the response has the same dividend on another date. It is moved to that date with `update`, so `createdAt` stays and it does not count as a new announcement (`DIVIDEND_CUT`). When the new date is already stored (duplicates made before this rule), the old row is deleted.
+- Several payments for one record date (Petrobras, Vale) stay, as they are all in the response.
+- Nothing is removed when the response is empty or failed, for rows outside the asked period (KIS: record date, Massive: ex-date), or when the response has the same dividend without a payment date. Both clients answer 502 instead of a partial list when their page limit is passed.
+- Limits: KIS is asked for the last year of record dates, Massive for ex-dates from 8 days ago, so a duplicate older than that stays. `--run=us-dividends-backfill` covers 2 years for the US; for `KRW` clear `SecuritySearch.fromDate` of the security (type `income`) so everything from 2000 is fetched again. A record date that changes together with the payment date is a different dividend here.
 
 ## Trading days
 
