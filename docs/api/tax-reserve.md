@@ -72,7 +72,9 @@ Each step truncates to whole won, and later steps use the truncated values, so t
 2. **Expenses.** `expensesByKind` holds the monthly sum for each of the six kinds, in enum order, 0 included. `pensionYear` = NATIONAL_PENSION × 12 and `healthYear` = HEALTH_INSURANCE × 12.
    - 고용·산재보험 (`laborInsurance`): each period's `monthlyLaborInsurance` = its contract's `employmentInsurance + industrialAccidentInsurance`, and `laborInsuranceYear = Σ(monthlyLaborInsurance × period months)`. Both are 0 when `laborInsurance` is false, and then the whole result is the same as without these fields. `contractRevenueOf` carries the amount on each clipped period, so a contract clipped to the year counts only its months in the year; revenue does not change.
 3. **Income amount** (`incomeAmount`, at least 0). `industryCode = OCCUPATIONS[occupation].industryCode[businessType]`.
-   - BOOK: `revenue − bookExpenses − healthYear − laborInsuranceYear`.
+   - BOOK: `revenue − bookExpenses − healthYear − laborInsuranceYear − hometownDonationExpense`.
+     - `hometownDonationExpense` = the donation above 100,000, up to the yearly cap and never more than the income left before it (조세특례제한법 §58①②). What does not fit is lost (§58③). `necessaryExpenses` includes it, so `bookExpenses` must not. 이월결손금, which lowers that limit, is not modelled.
+     - It is `'0'` for RATE: 소득세법 시행령 §143③ lists what an estimated return may deduct, and donations are not in it. The part above 100,000 is then neither a credit nor an expense.
    - RATE: the expense method comes from `expenseMethodReason`:
      - New business (`businessStartYear == year`): SIMPLE when `revenue < bookkeepingThreshold` (NEW_BUSINESS), else STANDARD (CURRENT_REVENUE_ABOVE).
      - `previousYearRevenue` null: STANDARD (PREV_REVENUE_MISSING). `previousYearContractRevenue` is not substituted.
@@ -98,7 +100,7 @@ Each step truncates to whole won, and later steps use the truncated values, so t
    - 기장세액공제: only when BOOK and `doubleEntryBookkeeping`: `min(calculatedTax × 20%, 1M)`.
    - 표준세액공제 70,000.
    - 전자신고 10,000 when `electronicFiling` is on (20,000 through income year 2024).
-   - 고향사랑기부금 (`hometownDonationCredit`): `min(donation, 100,000) × 100/110`, truncated, plus each tier rate × the donated amount above 100,000 that falls in that tier, up to the yearly donation cap. For 2023–2025 that is 15% on everything above 100,000; 2026 onwards is 40% for 100,000–200,000 and 15% above. The cap is 5M through 2024 and 20M from 2025. Because local income tax is 10% of `determinedTax`, a 100,000 donation lowers the two together by about 100,000 (90,909 + 9,091).
+   - 고향사랑기부금 (`hometownDonationCredit`): `min(donation, 100,000) × 100/110`, truncated. Anyone with business income is a 사업자 (소득세법 §1의2①5), freelancers included, so the 15–40% credits above 100,000 are not for this app's users; that part is an expense (step 3). Because local income tax is 10% of `determinedTax`, a 100,000 donation lowers the two together by about 100,000 (90,909 + 9,091).
    - General donations (기부금) are not included: a filer with only business income who files on an estimate (경비율) gets no donation credit.
    - `otherTaxCredits`.
 8. **무기장가산세** (`noBookkeepingPenalty`): RATE and not a small business gives `calculatedTax × 20%`. A small business started this year, or had `previousYearRevenue < 48M`. `excludeNoBookkeepingPenalty: true` forces it to 0. This is a switch for a user who judges that no penalty applies, for example because they are a small business in a way the estimate cannot see.
@@ -256,7 +258,8 @@ These rows come from the rule research of 2026-12-29 (law texts read there); the
 | 무기장가산세 = calculated tax × 20%, small business threshold 48M | 소득세법 §81의5, 시행령 §147의2 — the 20% is confirmed; the 48M is 확인 필요. `revenue × 0.07%` is the 복식부기의무자 무신고가산세 floor, not the 무기장가산세, so it is not used. When a 복식부기의무자 files on an estimate it counts as not filing, and a larger penalty may apply; that is not computed |
 | 노란우산 limit (2025~): ≤40M 6M / ≤60M 5M / ≤100M 4M / above 2M (2017–2024: ≤40M 5M / ≤100M 3M / above 2M) | 조세특례제한법 §86의3① — confirmed in the amendment texts on law.go.kr: 법률 제20617호 and 제20778호 (the ≤60M tier; 부칙 §11: 공제부금 paid from 2025), earlier limits 법률 제14390호 |
 | 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
-| 고향사랑기부금: cap 5M → 20M from 2025; up to 100,000 credited 100/110; above it 15%; 2026~ 100,000–200,000 at 40% | 조세특례제한법 §58. The MOIS page (https://mois.go.kr/frt/sub/a06/b06/hometownLovedonation/screen.do) confirms the 20M cap from 2025-01-01, "full credit up to 100,000", 44% for 100,000–200,000 and 16.5% above 200,000. Those rates include local income tax, so national tax is 40% / 15%. That the 40% tier starts with 2026 donations comes from news on the 2025 tax reform — 확인 필요. Disaster-area local governments (33%) are not modelled |
+| 고향사랑기부금: cap 5M → 20M from 2025; for a 사업자 only up to 100,000 is credited (100/110), the rest is an expense within income, no carry-over | 조세특례제한법 §58①–③ (법률 제22152호) and 소득세법 §1의2①5, read at https://www.law.go.kr/법령/조세특례제한법/(22152,20261222) on 2026-12-29. The MOIS page (https://mois.go.kr/frt/sub/a06/b06/hometownLovedonation/screen.do) confirms the 20M cap from 2025-01-01 |
+| No donation expense in an estimated (경비율) return | 소득세법 시행령 §143③ lists only purchases, rent, wages and the expense rate. No 국세청 answer on 고향사랑기부금 was found, so the higher tax is shown — 확인 필요 |
 | 노무제공자 본인 부담 고용·산재보험료의 사업소득 필요경비 산입 (BOOK에서 `laborInsuranceYear`를 경비로) | 근거 조문 미확인 (소득세법 §27 필요경비 계산 일반 원칙으로 추정) — 확인 필요. RATE does not add it, because the expense rate already stands for all expenses |
 | 프리랜서 withholding 2% from 2027 (3% before) | 소득세법 §129①3 as amended by 법률 제22151호 (2026-12-22, in force 2027-01-01) and its 부칙 §16 (income paid from the enforcement date), read at https://www.law.go.kr/법령/소득세법/(22151,20261222) on 2026-12-29. The 3% (medical services, insurance and door-to-door sales, drink delivery) and 20% (foreign athletes) exceptions do not cover 940909 (computer programmer). 722000 issues tax invoices and has nothing withheld. Local income tax is 10% of it: 지방세법 §103의13① |
 | 전자신고 10,000 for returns filed from 2026-02-27, i.e. from income year 2025 | 조세특례제한법 §104의8①, 시행령 §104의5②1 (amended 2026-02-27), read at https://www.law.go.kr/법령/조세특례제한법시행령 |
@@ -265,7 +268,6 @@ These rows come from the rule research of 2026-12-29 (law texts read there); the
 
 - Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year (`tableYearFor`). `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well: the 2026 rates are announced by the end of March 2027. A year whose rules were checked gets its own row even when nothing changed, because `taxRuleYear` reports the row.
 - Not modelled:
-  - 고향사랑기부금 from 2027 by region (100,000–200,000 at 50% in 3·4권역, above 200,000 at 25% in 4권역; 조세특례제한법 §58): the app does not ask which region, and the decree that defines the regions was not found. The lower general rates are used.
   - 청년 IRP contributions at 15% from 2027 (소득세법 §59의3): the app does not know the user's age, and the decree that defines 청년 was not found.
   - 최저한세.
   - 주요경비 (STANDARD).

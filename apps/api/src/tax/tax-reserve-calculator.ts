@@ -144,6 +144,7 @@ export interface TaxReserveResult {
   standardCredit: string;
   electronicFilingCredit: string;
   hometownDonationCredit: string;
+  hometownDonationExpense: string;
   otherTaxCredits: string;
   totalTaxCredits: string;
   appliedTaxCredits: string;
@@ -233,26 +234,24 @@ const yellowUmbrellaLimitOf = (rule: IncomeTaxRule, incomeAmount: Decimal): stri
   ).limit;
 
 /**
- * 고향사랑기부금 세액공제. fullUpTo(10만 원)까지는 100/110(원 단위 버림), 그 위로 연 상한까지는
- * 구간별 공제율 (구간 upTo는 기부액 기준, null = 상한까지)
+ * 사업자의 고향사랑기부금 세액공제 (조세특례제한법 §58①): 10만 원까지만 100/110.
+ * 10만 원 초과분은 세액공제가 아니라 필요경비 (hometownDonationExpenseOf)
  */
-export const hometownDonationCreditOf = (
+const hometownDonationCreditOf = (rule: IncomeTaxRule, donation: Decimal.Value): string =>
+  toKrw(min(donation, rule.hometownDonationCreditUpTo).times(100).div(110));
+
+/** 필요경비로 빼는 고향사랑기부금: 연 상한까지의 10만 원 초과분, 기부금을 빼기 전 소득금액 안에서 */
+const hometownDonationExpenseOf = (
   rule: IncomeTaxRule,
   donation: Decimal.Value,
-): string => {
-  const capped = min(donation, rule.hometownDonationLimit);
-  const full = toKrw(min(capped, rule.hometownDonationFullCreditUpTo).times(100).div(110));
-  let from = new Decimal(rule.hometownDonationFullCreditUpTo);
-  let credit = new Decimal(full);
-  for (const tier of rule.hometownDonationTiers) {
-    const to = tier.upTo === null ? capped : min(capped, tier.upTo);
-    if (to.gt(from)) {
-      credit = credit.plus(new Decimal(toKrw(to.minus(from).times(tier.rate))));
-      from = to;
-    }
-  }
-  return credit.toFixed(0);
-};
+  incomeBefore: Decimal,
+): string =>
+  toKrw(
+    min(
+      max0(min(donation, rule.hometownDonationLimit).minus(rule.hometownDonationCreditUpTo)),
+      max0(incomeBefore),
+    ),
+  );
 
 /** 과세표준이 속한 누진세율 구간 */
 const bracketOf = (brackets: TaxBracket[], taxBase: Decimal) =>
@@ -343,13 +342,21 @@ export const calculateTaxReserve = (
   let reason: ExpenseMethodReason;
   let multiplier: string | null = null;
   let incomeAmount: Decimal;
+  // 경비율(추계) 신고는 정해진 경비율 외에 기부금을 필요경비로 뺄 수 없다
+  let hometownDonationExpense = '0';
   if (setting.expenseMode === ExpenseMode.BOOK) {
     expenseMethod = ExpenseMethod.BOOK;
     reason = ExpenseMethodReason.BOOK;
-    incomeAmount = revenue
+    const incomeBeforeDonation = revenue
       .minus(setting.bookExpenses)
       .minus(healthYear)
       .minus(laborInsuranceYear);
+    hometownDonationExpense = hometownDonationExpenseOf(
+      rule,
+      setting.hometownDonation,
+      incomeBeforeDonation,
+    );
+    incomeAmount = incomeBeforeDonation.minus(hometownDonationExpense);
   } else {
     const belowBookkeeping = revenue.lt(industryRate.bookkeepingThreshold);
     if (isNewBusiness) {
@@ -569,6 +576,7 @@ export const calculateTaxReserve = (
     standardCredit: toKrw(standardCredit),
     electronicFilingCredit: toKrw(electronicFilingCredit),
     hometownDonationCredit,
+    hometownDonationExpense,
     otherTaxCredits,
     totalTaxCredits: toKrw(totalTaxCredits),
     appliedTaxCredits: toKrw(appliedTaxCredits),

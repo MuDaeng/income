@@ -450,38 +450,51 @@ describe('calculateTaxReserve', () => {
       expect(result.localTax).toBe('928401');
     });
 
-    it('고향사랑기부 15만 원 (2025): 90,909 + 5만 × 15%', () => {
-      expect(calc({ hometownDonation: '150000' }).hometownDonationCredit).toBe('98409');
+    it.each([2025, 2026, 2027])('사업자의 고향사랑기부 10만 초과분은 세액공제가 아니다: 경비율(추계)이면 필요경비도 아니다 (%i년)', (year) => {
+      const contracts = [{ ...CONTRACT, start: `${year}-01` }];
+      const only100k = calc({ contracts, hometownDonation: '100000' }, [], year);
+
+      expect(calc({ contracts, hometownDonation: '1100000' }, [], year)).toEqual(only100k);
+      expect(only100k).toMatchObject({ hometownDonationCredit: '90909', hometownDonationExpense: '0' });
     });
 
-    it('고향사랑기부 연 상한(2025~ 2,000만) 초과분은 공제 없음', () => {
-      // 90,909 + (20,000,000 − 100,000) × 15%
-      expect(calc({ hometownDonation: '30000000' }).hometownDonationCredit).toBe('3075909');
-      expect(calc({ hometownDonation: '20000000' }).hometownDonationCredit).toBe('3075909');
-    });
+    it('장부(BOOK)면 고향사랑기부 10만 초과분을 필요경비로 뺀다', () => {
+      const without = calc({ ...book, hometownDonation: '100000' });
+      const result = calc({ ...book, hometownDonation: '1100000' });
 
-    it('2026년부터는 10만 초과 20만 이하 구간 40%, 그 위 15%', () => {
-      const in2026 = (donation: string) =>
-        calc(
-          { hometownDonation: donation, contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE }] },
-          [],
-          2026,
-        ).hometownDonationCredit;
-
-      expect(in2026('150000')).toBe('110909');
-      // 90,909 + 10만 × 40% + 10만 × 15%
-      expect(in2026('300000')).toBe('145909');
-    });
-
-    it('고향사랑기부금 공제도 감면 후 세액을 넘지 못한다', () => {
-      const result = calc({
-        expenseMode: ExpenseMode.BOOK,
-        monthlyAmount: '1000000',
-        hometownDonation: '20000000',
+      expect(without).toMatchObject({ hometownDonationExpense: '0', incomeAmount: '84000000' });
+      expect(result).toMatchObject({
+        hometownDonationCredit: '90909',
+        hometownDonationExpense: '1000000',
+        necessaryExpenses: '1000000',
+        incomeAmount: '83000000',
+        totalTaxCredits: without.totalTaxCredits,
       });
+    });
 
-      expect(result.appliedTaxCredits).toBe(result.calculatedTax);
-      expect(result.determinedTax).toBe('0');
+    it.each([
+      [2024, '4900000'],
+      [2025, '19900000'],
+    ])('%i년 고향사랑기부 연 상한 초과분은 필요경비도 아니다', (year, expense) => {
+      const contracts = [{ ...CONTRACT, start: `${year}-01` }];
+      const result = calc({ ...book, contracts, hometownDonation: '30000000' }, [], year);
+
+      expect(result.hometownDonationExpense).toBe(expense);
+    });
+
+    it('고향사랑기부 필요경비는 기부금을 빼기 전 소득금액까지만, 소득이 없으면 0', () => {
+      const donation = { hometownDonation: '20000000', monthlyAmount: '1000000' };
+
+      expect(calc({ ...book, ...donation, bookExpenses: '2000000' })).toMatchObject({
+        hometownDonationExpense: '10000000',
+        incomeAmount: '0',
+        necessaryExpenses: '12000000',
+        determinedTax: '0',
+      });
+      expect(calc({ ...book, ...donation, bookExpenses: '15000000' })).toMatchObject({
+        hometownDonationExpense: '0',
+        incomeAmount: '0',
+      });
     });
 
     it('전자신고를 끄면 전자신고세액공제 0', () => {

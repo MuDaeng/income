@@ -69,7 +69,7 @@ export class TaxReserveSettingDto {
   @ApiProperty({ type: String, nullable: true, description: '전년도 종합소득세 결정세액 (원, 중간예납 추정). null = 없음' })
   previousYearTax: string | null;
 
-  @ApiProperty({ description: '고향사랑기부금 연 기부액 (원)' })
+  @ApiProperty({ description: '고향사랑기부금 연 기부액 (원). 10만 원까지 세액공제, 초과분은 BOOK일 때만 필요경비' })
   hometownDonation: string;
 
   @ApiProperty({ description: 'true면 무기장가산세를 0으로 (소규모사업자 등으로 가산세가 없다고 판단할 때)' })
@@ -261,9 +261,15 @@ export class TaxReserveResultDto {
 
   @ApiProperty({
     description:
-      '고향사랑기부금 세액공제 = min(기부액, 10만) × 100/110 + 10만 초과분(연 상한까지) × 15% (2026년부터 10만~20만 구간 40%)',
+      '고향사랑기부금 세액공제 = min(기부액, 10만) × 100/110. 사업자는 10만 초과분을 세액공제 대신 필요경비로 뺀다 (hometownDonationExpense)',
   })
   hometownDonationCredit: string;
+
+  @ApiProperty({
+    description:
+      '필요경비로 뺀 고향사랑기부금 (necessaryExpenses에 포함) = min(연 상한까지의 기부액 − 10만, 기부금을 빼기 전 소득금액). BOOK일 때만, RATE(추계)거나 기부액이 10만 이하면 0',
+  })
+  hometownDonationExpense: string;
 
   @ApiProperty({ description: '기타 세액공제' })
   otherTaxCredits: string;

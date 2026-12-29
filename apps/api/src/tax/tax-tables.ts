@@ -82,12 +82,6 @@ export interface YellowUmbrellaLimit {
   limit: string;
 }
 
-/** 고향사랑기부금 10만 원 초과분의 공제율 구간: 기부액 upTo 이하(null = 연 한도까지)인 부분에 rate */
-export interface DonationCreditTier {
-  upTo: string | null;
-  rate: string;
-}
-
 /** 금융소득 종합과세기준금액: 이자·배당 합계가 연 2,000만 원을 넘으면 종합과세 */
 export const FINANCIAL_INCOME_THRESHOLD = '20000000';
 
@@ -162,12 +156,10 @@ export interface IncomeTaxRule {
   dividendGrossUpRate: string;
   /** 전자신고세액공제 */
   electronicFilingCredit: string;
-  /** 고향사랑기부금: 이 금액까지는 100/110 공제 (지방소득세 10%와 합쳐 전액) */
-  hometownDonationFullCreditUpTo: string;
-  /** 고향사랑기부금 연 기부 상한 (넘는 기부액은 공제 없음) */
+  /** 사업자의 고향사랑기부금: 이 금액까지만 100/110 공제 (지방소득세 10%와 합쳐 전액), 초과분은 필요경비 */
+  hometownDonationCreditUpTo: string;
+  /** 고향사랑기부금 연 기부 상한 (넘는 기부액은 공제도 필요경비도 아님) */
   hometownDonationLimit: string;
-  /** 고향사랑기부금 hometownDonationFullCreditUpTo 초과분 공제율 구간 */
-  hometownDonationTiers: DonationCreditTier[];
   /** 단순경비율 기본율이 적용되는 수입금액 상한 (초과분은 초과율) */
   simpleRateExcessBase: string;
   /** 기준경비율 소득금액 상한 배율 (간편장부대상자, 복식부기의무자) */
@@ -220,9 +212,8 @@ const RULE_2023: IncomeTaxRule = {
   standardCredit: '70000',
   dividendGrossUpRate: '0',
   electronicFilingCredit: '20000',
-  hometownDonationFullCreditUpTo: '100000',
+  hometownDonationCreditUpTo: '100000',
   hometownDonationLimit: '5000000',
-  hometownDonationTiers: [{ upTo: null, rate: '0.15' }],
   simpleRateExcessBase: '40000000',
   standardMultiplier: '2.8',
   doubleEntryStandardMultiplier: '3.4',
@@ -250,23 +241,14 @@ const RULE_2025: IncomeTaxRule = {
   dividendGrossUpRate: '0.1',
 };
 
-/** 2026년 기부분부터 고향사랑기부금 10만 원 초과 20만 원 이하 40% (지방소득세 포함 44%) */
-const RULE_2026: IncomeTaxRule = {
-  ...RULE_2025,
-  hometownDonationTiers: [
-    { upTo: '200000', rate: '0.4' },
-    { upTo: null, rate: '0.15' },
-  ],
-};
-
 /** 귀속연도 → 종합소득세 규칙. 그 해 규칙을 확인했으면 앞 연도와 같은 값이어도 행을 둔다 (응답 taxRuleYear) */
 export const INCOME_TAX_RULES: Record<number, IncomeTaxRule> = {
   2023: RULE_2023,
   2025: RULE_2025,
-  2026: RULE_2026,
+  2026: RULE_2025,
   // 2027년 지급분부터 인적용역 사업소득 원천징수 3% → 2%, 배당가산율 10% → 11%
   2027: {
-    ...RULE_2026,
+    ...RULE_2025,
     withholdingRate: '0.02',
     withholdingLocalRate: '0.002',
     dividendGrossUpRate: '0.11',
