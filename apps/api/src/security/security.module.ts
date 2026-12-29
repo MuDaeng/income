@@ -12,6 +12,7 @@ import {
   StockSplit,
   TaxFreeDividend,
   TaxFreeDividendReader,
+  TradingDayModule,
 } from '@app/common';
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
 import { DailySecurityController } from './restapi/daily-security.controller.js';
@@ -44,6 +45,7 @@ import { StockSplitReader } from './stock-split.reader.js';
     ]),
     KisModule,
     DomesticDividendModule,
+    TradingDayModule,
   ],
   controllers: [
     SecurityController,
@@ -63,7 +65,7 @@ import { StockSplitReader } from './stock-split.reader.js';
     SecurityReader,
   ],
   exports: [
-    DomesticDividendModule,
+    TradingDayModule,
     SecurityRefresher,
     DividendReader,
     ExchangeRateReader,

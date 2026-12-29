@@ -7,9 +7,12 @@ import {
   DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
+  HolidayMarket,
+  MarketHoliday,
   PurchaseDateBalance,
   SaleKind,
   Security,
+  TradingDayReader,
 } from '@app/common';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { CapitalGainsService } from '../../../src/balance/restapi/capital-gains.service.js';
@@ -47,7 +50,8 @@ const row = (
 describe('CapitalGainsService.getCapitalGains', () => {
   const purchaseDateBalanceRepository = { find: vi.fn() };
   const securityRepository = { findBy: vi.fn() };
-  const dailySecurityRepository = { findOne: vi.fn() };
+  const dailySecurityRepository = { findOne: vi.fn(), find: vi.fn() };
+  const marketHolidayRepository = { findBy: vi.fn() };
   const dailyExchangeRateRepository = { findOne: vi.fn() };
   let service: CapitalGainsService;
   const calculate = (rows: object[], year = 2026) => {
@@ -68,6 +72,7 @@ describe('CapitalGainsService.getCapitalGains', () => {
         SecurityReader,
         DailyPriceReader,
         ExchangeRateReader,
+        TradingDayReader,
         stockSplitProvider(),
         ...accountProviders([
           ACCOUNT,
@@ -77,6 +82,7 @@ describe('CapitalGainsService.getCapitalGains', () => {
         { provide: getRepositoryToken(PurchaseDateBalance), useValue: purchaseDateBalanceRepository },
         { provide: getRepositoryToken(Security), useValue: securityRepository },
         { provide: getRepositoryToken(DailySecurity), useValue: dailySecurityRepository },
+        { provide: getRepositoryToken(MarketHoliday), useValue: marketHolidayRepository },
         { provide: getRepositoryToken(DailyExchangeRate), useValue: dailyExchangeRateRepository },
       ],
     }).compile();
@@ -84,6 +90,8 @@ describe('CapitalGainsService.getCapitalGains', () => {
 
     securityRepository.findBy.mockResolvedValue([APPLE, REALTY, SAMSUNG]);
     dailySecurityRepository.findOne.mockResolvedValue(null);
+    dailySecurityRepository.find.mockResolvedValue([]);
+    marketHolidayRepository.findBy.mockResolvedValue([]);
     dailyExchangeRateRepository.findOne.mockImplementation(
       ({ where }: { where: { date: { value: string } } }) => {
         const date = Object.keys(rates).filter((d) => d <= where.date.value).sort().at(-1);
@@ -117,6 +125,25 @@ describe('CapitalGainsService.getCapitalGains', () => {
 
     expect((await calculate(rows, 2026)).items).toEqual([]);
     expect((await calculate(rows, 2027)).total).toMatchObject({ gain: '100000', saleCount: 1 });
+  });
+
+  it('결제일은 미국 거래일로 세고, 연말 폐장일 결제는 그해로 귀속한다', async () => {
+    const sold = { salePrice: '200.000000' };
+    marketHolidayRepository.findBy.mockImplementation(({ market }: { market: HolidayMarket }) =>
+      Promise.resolve(market === HolidayMarket.KR ? [{ date: '2026-12-31' }, { date: '2027-01-01' }] : []),
+    );
+    // 12-29 체결 → 미국 12-30 → 국내 12-31(주식시장만 폐장)
+    const rows = [row('2026-01-02', '1.000000', '100.000000', '2026-12-29', sold)];
+    expect((await calculate(rows, 2026)).total.saleCount).toBe(1);
+
+    // 미국이 12-30에 쉬면 12-31 → 01-04
+    dailySecurityRepository.find.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(
+        where.id === APPLE.id ? [{ date: '2026-12-28' }, { date: '2026-12-29' }, { date: '2026-12-31' }] : [],
+      ),
+    );
+    expect((await calculate(rows, 2026)).total.saleCount).toBe(0);
+    expect((await calculate(rows, 2027)).total.saleCount).toBe(1);
   });
 
   it('종목끼리 손익을 합치고, 일반 계좌가 아닌 매도·출고·국내 종목은 뺀다', async () => {

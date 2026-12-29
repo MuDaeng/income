@@ -13,6 +13,7 @@ import {
   StockSplit,
   TaxFreeDividend,
   TaxFreeDividendReader,
+  TradingDayModule,
   UserBalance,
 } from '@app/common';
 import { BatchFailureNotifier } from './batch-failure.notifier.js';
@@ -23,6 +24,7 @@ import { DividendNotifier } from './dividend.notifier.js';
 @Module({
   imports: [
     NotificationDeliveryModule,
+    TradingDayModule,
     TypeOrmModule.forFeature([
       Account,
       DailyExchangeRate,

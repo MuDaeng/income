@@ -18,6 +18,7 @@ import {
   decimalPlacesOf,
   ExchangeRateReader,
   fromKisOverseasSymbol,
+  HolidayMarket,
   multiplyShares,
   PurchaseDateBalance,
   quantityOn,
@@ -379,7 +380,8 @@ export class BalanceService {
     const settlementDates = trades.map((t) => t.settlementDate).sort();
     const tradingDays =
       settlementDates.length > 0
-        ? await this.dailyPriceReader.findKrwTradingDays(
+        ? await this.dailyPriceReader.findTradingDays(
+            HolidayMarket.KR,
             addDays(settlementDates[0], -14),
             settlementDates[settlementDates.length - 1],
           )

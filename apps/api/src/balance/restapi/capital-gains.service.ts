@@ -2,15 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { Decimal } from 'decimal.js';
 import {
   AccountType,
+  addDays,
   Currency,
   type DailyExchangeRate,
   type DailySecurity,
   ExchangeRateReader,
   groupBy,
+  HolidayMarket,
+  type PurchaseDateBalance,
   type SplitRatio,
   sumDecimals,
   todayInSeoul,
   toKrw,
+  TradingDayReader,
   usdSettlementDate,
 } from '@app/common';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
@@ -26,6 +30,11 @@ import type {
   CapitalGainsResponse,
 } from './dto/capital-gains.dto.js';
 import type { CapitalGainsRequest } from './dto/capital-gains.schema.js';
+
+/** 체결일에서 결제일까지 거래일을 읽는 여유. 추석처럼 긴 연휴가 껴도 넘지 않는다 */
+const SETTLEMENT_LOOKAHEAD_DAYS = 14;
+
+type SettlementDateOf = (tradeDate: string) => string;
 
 /** 한 요청 안에서 같은 환율·종가를 한 번만 조회하기 위한 캐시 */
 interface Caches {
@@ -48,6 +57,7 @@ export class CapitalGainsService {
     private readonly stockSplitReader: StockSplitReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly saleReader: SaleReader,
+    private readonly tradingDayReader: TradingDayReader,
   ) {}
 
   /**
@@ -85,6 +95,9 @@ export class CapitalGainsService {
       securities.map((security) => security.id),
     );
 
+    const settlementDateOf = await this.settlementDates(
+      securities.flatMap(({ id }) => purchasesBySecurity.get(id) ?? []),
+    );
     const caches: Caches = { rates: new Map(), closes: new Map() };
     const items: CapitalGainsItemDto[] = [];
     for (const security of securities) {
@@ -96,7 +109,13 @@ export class CapitalGainsService {
       const gains: SaleGain[] = [];
       for (const purchases of byAccount.values()) {
         for (const match of matchFifo(purchases, securitySplits)) {
-          const gain = await this.gainOf(match, year, securitySplits, caches);
+          const gain = await this.gainOf(
+            match,
+            year,
+            securitySplits,
+            settlementDateOf,
+            caches,
+          );
           if (gain) {
             gains.push(gain);
           }
@@ -134,17 +153,37 @@ export class CapitalGainsService {
     };
   }
 
+  /** 매수분들의 체결일을 결제일로 바꾸는 함수. 필요한 기간의 미국·한국 거래일을 한 번에 읽는다 */
+  private async settlementDates(
+    purchases: PurchaseDateBalance[],
+  ): Promise<SettlementDateOf> {
+    const tradeDates = purchases
+      .flatMap(({ purchaseDate, saleDate }) =>
+        saleDate ? [purchaseDate, saleDate] : [purchaseDate],
+      )
+      .toSorted();
+    if (tradeDates.length === 0) {
+      return (tradeDate) => tradeDate;
+    }
+    const from = tradeDates[0];
+    const to = addDays(tradeDates.at(-1)!, SETTLEMENT_LOOKAHEAD_DAYS);
+    const us = await this.tradingDayReader.findCalendar(HolidayMarket.US, from, to);
+    const korea = await this.tradingDayReader.findCalendar(HolidayMarket.KR, from, to);
+    return (tradeDate) => usdSettlementDate(tradeDate, us, korea);
+  }
+
   /** 매도 행 하나의 양도가액·취득가액(원). 출고이거나 결제일이 year가 아니면 null */
   private async gainOf(
     { sale, acquisitions }: FifoSale,
     year: number,
     splits: readonly SplitRatio[],
+    settlementDateOf: SettlementDateOf,
     caches: Caches,
   ): Promise<SaleGain | null> {
     if (!isTradeSale(sale)) {
       return null;
     }
-    const settlementDate = usdSettlementDate(sale.saleDate);
+    const settlementDate = settlementDateOf(sale.saleDate);
     if (Number(settlementDate.slice(0, 4)) !== year) {
       return null;
     }
@@ -167,7 +206,7 @@ export class CapitalGainsService {
     let acquisition = new Decimal(0);
     for (const { purchase, cost } of acquisitions) {
       const rate = await this.settledRate(
-        usdSettlementDate(purchase.purchaseDate),
+        settlementDateOf(purchase.purchaseDate),
         purchase.exchangeRate,
         caches,
       );

@@ -31,9 +31,9 @@ Each import rebuilds one account from the broker's trade list in one `@Transacti
 
 ### Trade date
 
-`balance/toss-trade-date.ts`: Toss's `settlementDate` is 2 trading days after the real fill, so every trade (KR and US) is dated `settlementDate` − 2 KRX trading days (`krwTradingDayBefore`, `libs/common/src/security/trading-day.ts`). `transactionTime`/`marketCountry` are not used for the date.
+`balance/toss-trade-date.ts`: Toss's `settlementDate` is 2 trading days after the real fill, so every trade (KR and US) is dated `settlementDate` − 2 KRX trading days (`tradingDayBefore`, `libs/common/src/security/trading-day.ts`). `transactionTime`/`marketCountry` are not used for the date.
 
-Trading days come from one `DailyPriceReader.findKrwTradingDays(min settlementDate − 14 days, max settlementDate)` call. When they don't cover a date, weekdays are counted instead.
+Trading days come from one `DailyPriceReader.findTradingDays(KR, min settlementDate − 14 days, max settlementDate)` call. When they don't cover a date, weekdays are counted instead.
 
 ### Stock lending (주식 빌려주기)
 

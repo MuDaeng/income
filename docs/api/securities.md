@@ -2,7 +2,7 @@
 
 Feature folder `apps/api/src/security/` (`SecurityModule`). `DailySecurity` and `DailyExchangeRate` live in `libs/common/src/security/`, so their controllers/services (`daily-security.*`, `exchange-rate.*`) sit flat in `security/`.
 
-`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader`, `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order), `StockSplitReader` and `TaxFreeDividendReader`.
+`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader` and `TradingDayReader` (through `TradingDayModule`), `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order), `StockSplitReader` and `TaxFreeDividendReader`.
 
 ## Security lookup
 
@@ -48,13 +48,21 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 `Dividend.exDividendDate` is nullable.
 
-- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, tradingDays)` (`libs/common/src/security/ex-dividend-date.ts`, = `krwTradingDayBefore(recordDate, 1, …)` from `libs/common/src/security/trading-day.ts`, shared with the Toss import).
+- KIS gives only the record date, so `DividendFetcher` computes the KRW ex-dividend date with `krwExDividendDate(recordDate, calendar)` (`libs/common/src/security/ex-dividend-date.ts`, = `tradingDayBefore(recordDate, 1, …)`).
 - Korea settles T+2, so the ex-date is the trading day before the last trading day on or before the record date. Example: record date 2024-12-31, a market holiday → last trading day 12-30 → ex-date 12-27.
-- Trading days come from `DailyPriceReader.findKrwTradingDays(from − 14 days, to)`: the dates of the stored Samsung Electronics prices (`KRW_CALENDAR_SECURITY_ID`, read through the PK instead of a DISTINCT over every security), loaded once per fetch and only when KIS returned rows.
-- When the list doesn't cover the record date (latest trading day before it, e.g. a future record date, or the list starts less than 7 days before it), it falls back to weekdays only.
-- The refresh re-fetches the last year every day and upserts, so a weekday fallback is corrected once the prices exist.
+- The calendar (see Trading days) covers `from` − 14 days to `to`, loaded once per fetch and only when KIS returned rows.
+- The refresh re-fetches the last year and all future dividends every day and upserts, so an ex-date stored before a holiday was known is corrected by the next refresh after it is. For held securities that is the next `domestic-dividends` run (the same morning unless a query API already refreshed the security that day).
 - Rows saved before the column existed stay null until re-fetched. To backfill, run `UPDATE security_search SET fromDate = NULL WHERE type = 'INCOME';` once: each security then re-fetches its full range on its next refresh. USD only goes back 2 years, so older USD rows stay null.
 - For USD (Massive) see `external-clients.md`.
+
+## Trading days
+
+One reader and one helper file decide which days are trading days, for the KRW ex-dividend date, the last day to buy (`notifications.md`) and the overseas settlement date (`capital-gains.md`):
+
+- `TradingDayReader.findCalendar(market, from, to)` (`TradingDayModule`) returns `{ tradingDays, holidays }`. `tradingDays` are the dates of the stored prices of one security that is never halted (Samsung Electronics for `KR`, Apple for `US`; read through the PK). `holidays` are the `MarketHoliday` rows, filled daily by the batch job `market-holidays` (`batch.md`).
+- `libs/common/src/security/trading-day.ts` counts with them (`tradingDayBefore`, `usdSettlementDate`). Past dates follow the prices. Dates the prices do not cover (future ones, or before price collection began) skip weekends and stored holidays; without stored holidays only weekends.
+- KR holidays are known 24 days ahead, so an ex-date further away may still ignore one until then.
+- `tossTradeDate` (Toss import) uses the prices only, not the holidays (see `broker-import.md`).
 
 ## Online refresh: `SecurityRefresher`
 

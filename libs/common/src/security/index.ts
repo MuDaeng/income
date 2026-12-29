@@ -37,3 +37,5 @@ export * from './holiday-market.enum.js';
 export * from './market-holiday.entity.js';
 export * from './market-holiday.writer.js';
 export * from './market-holiday.fetcher.js';
+export * from './trading-day.reader.js';
+export * from './trading-day.module.js';

@@ -90,7 +90,7 @@ The body of `EX_DIVIDEND` and `DIVIDEND_PAID` starts with the after-tax total th
 
 ### `EX_DIVIDEND`
 
-Sent on the last day to buy, i.e. the trading day before `exDividendDate` (Friday for a Monday ex-date), to users with an entitled purchase row (`isEntitled`). The title says 내일 or the date.
+Sent on the last day to buy, i.e. the trading day before `exDividendDate` in the security's own market (Friday for a Monday ex-date, earlier when a stored holiday lies between; see Trading days in `securities.md`), to users with an entitled purchase row (`isEntitled`). The title says 내일 or the date.
 
 US securities follow the same rule with US dates. The US session of date D opens at 22:30/23:30 KST on D, after the 08:30 message of D, so the message of the day before the ex-date arrives before the last session that counts.
 
@@ -111,8 +111,7 @@ Payment counts come from `countPerYear`, shared with the dividend forecast.
 
 ### Limits
 
-- Future market holidays are unknown (only weekends are skipped), so when a holiday lies before the ex-date the message comes on the holiday, too late to buy.
-- Domestic ex-dates in the future are estimated the same way (see `securities.md`). For a 12-31 record date the stored ex-date is one day late until the KRX year-end closing shows up in the prices, so the year-end message is also one day late.
+- A holiday that is not stored yet (declared at short notice, or the `market-holidays` job was down) is not skipped, so the message can come on that holiday, too late to buy. Only weekends are skipped while nothing is stored.
 - Domestic announcements are stored by the 07:45 `domestic-dividends` job (or earlier by a query API). One that KIS adds later that morning is noticed the next day. When a security was not collected for a while (the job was down, or everyone had sold it), older announcements count as new on the day it is collected again.
 - When KIS moves a payment date, the old row stays because the date is part of the `Dividend` key, so `DIVIDEND_PAID` can come on both dates.
 - A day on which the job did not run is not made up for.

@@ -5,9 +5,13 @@ import {
   AccountType,
   Currency,
   type DailyExchangeRate,
+  DailyPriceReader,
+  type DailySecurity,
   Dividend,
   DividendType,
   ExchangeRateReader,
+  HolidayMarket,
+  type MarketHoliday,
   NotificationType,
   type PurchaseDateBalance,
   SearchType,
@@ -16,6 +20,7 @@ import {
   type StockSplit,
   type TaxFreeDividend,
   TaxFreeDividendReader,
+  TradingDayReader,
 } from '@app/common';
 import { DividendHistoryCalculator } from '../../../api/src/balance/dividend-history.calculator.js';
 import { PurchaseReader } from '../../../api/src/balance/purchase.reader.js';
@@ -90,6 +95,7 @@ describe('DividendNotificationCalculator', () => {
   let taxFree: TaxFreeDividend[];
   let rates: DailyExchangeRate[];
   let searches: SecuritySearch[];
+  let holidays: MarketHoliday[];
   const securities = [
     { id: 'KR1', name: '가나전자', currency: Currency.KRW },
     { id: 'US1', name: '배당 ETF', currency: Currency.USD },
@@ -112,6 +118,10 @@ describe('DividendNotificationCalculator', () => {
     taxFreeDividendReader,
     exchangeRateReader,
     repositoryOf('searches', () => searches),
+    new TradingDayReader(
+      new DailyPriceReader(repositoryOf<DailySecurity>('prices', () => [])),
+      repositoryOf('holidays', () => holidays),
+    ),
   );
 
   const hold = (
@@ -173,6 +183,7 @@ describe('DividendNotificationCalculator', () => {
     searches = [
       { id: 'KR1', type: SearchType.INCOME, createdAt: OLD },
     ] as SecuritySearch[];
+    holidays = [];
     queries = [];
   });
 
@@ -205,6 +216,35 @@ describe('DividendNotificationCalculator', () => {
       expect((await calculate('2027-01-01'))[0].exDividendDate).toBe('2027-01-04');
       await expect(calculate('2027-01-02')).resolves.toEqual([]);
       await expect(calculate('2027-01-03')).resolves.toEqual([]);
+    });
+
+    it.each([
+      // 12-31(목)·01-01(금) 휴장: 01-04(월) 배당락의 마지막 매수일은 12-30(수)
+      ['연말연시', ['2026-12-31', '2027-01-01'], '2027-01-04', '2026-12-30'],
+      ['12-31 기준일 배당', ['2026-12-31', '2027-01-01'], '2026-12-29', '2026-12-28'],
+      // 월~금 휴장이면 주말까지 열흘 앞
+      ['긴 연휴', ['2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12'], '2027-02-15', '2027-02-05'],
+    ])('배당락일 앞이 휴장이면 그 앞 거래일에만 알린다: %s', async (_, dates, exDividendDate, lastBuyDate) => {
+      holidays = dates.map((date) => ({ market: HolidayMarket.KR, date })) as MarketHoliday[];
+      hold(1, 'KR1');
+      pay({ exDividendDate });
+
+      await expect(ex(lastBuyDate)).resolves.toEqual([[1, ['KR1']]]);
+      for (const date of dates) {
+        await expect(ex(date)).resolves.toEqual([]);
+      }
+    });
+
+    it('종목이 거래되는 시장의 휴장일만 건너뛴다', async () => {
+      // 01-18(월)은 미국만 휴장
+      holidays = [{ market: HolidayMarket.US, date: '2027-01-18' }] as MarketHoliday[];
+      hold(1, 'KR1');
+      hold(1, 'US1');
+      pay({ exDividendDate: '2027-01-19' });
+      pay({ id: 'US1', exDividendDate: '2027-01-19' });
+
+      await expect(ex('2027-01-15')).resolves.toEqual([[1, ['US1']]]);
+      await expect(ex('2027-01-18')).resolves.toEqual([[1, ['KR1']]]);
     });
 
     it('이미 판 종목과 주식배당은 알리지 않는다', async () => {

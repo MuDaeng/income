@@ -60,7 +60,8 @@ sequenceDiagram
             KIS-->>KC: output1
             KC-->>DF: KisDividendItem[]
             opt 받은 항목 있음
-                DF->>DPR: findKrwTradingDays(from − 14일, to)
+                Note over DF,DPR: TradingDayReader.findCalendar(KR, from − 14일, to)가 거래일과 함께 market_holiday의 휴장일도 읽는다
+                DF->>DPR: findTradingDays(KR, from − 14일, to)
                 DPR->>DSR: find(select date, where id = KR7005930003, date BETWEEN)
                 DSR->>DB: SELECT date FROM daily_security WHERE id = 삼성전자 AND date BETWEEN ? AND ?
                 DPR-->>DF: KRX 거래일 목록

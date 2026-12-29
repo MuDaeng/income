@@ -14,10 +14,10 @@ import {
   entitledShares,
   ExchangeRateReader,
   groupBy,
+  HolidayMarket,
   isEntitled,
   isTaxedAccount,
   isTaxFree,
-  krwTradingDayBefore,
   NotificationType,
   parseKstDateTime,
   PurchaseDateBalance,
@@ -26,6 +26,8 @@ import {
   SecuritySearch,
   StockSplit,
   TaxFreeDividendReader,
+  tradingDayBefore,
+  TradingDayReader,
 } from '@app/common';
 import { type DividendAmount, sumPayouts } from './dividend-amount.js';
 import { type DividendRound, isDividendCut } from './dividend-cut.js';
@@ -45,8 +47,8 @@ export type DividendNotificationTarget = {
   amount: DividendAmount | null;
 };
 
-/** 직전 거래일이 오늘일 수 있는 배당락일의 범위 (금요일 → 다음 월요일) */
-const EX_DATE_LOOKAHEAD_DAYS = 4;
+/** 직전 거래일이 오늘일 수 있는 배당락일의 범위. 주말과 이어진 추석 연휴가 껴도 들어간다 */
+const EX_DATE_LOOKAHEAD_DAYS = 14;
 /** 배당 감소를 판단할 때 읽는 지난 배당 */
 const HISTORY_YEARS = 3;
 /** DIVIDEND_CUT은 어제 이 시각부터 오늘 이 시각 전까지 저장된 배당을 새 공시로 본다 (잡 시각과 같게) */
@@ -70,6 +72,7 @@ export class DividendNotificationCalculator {
     private readonly exchangeRateReader: ExchangeRateReader,
     @InjectRepository(SecuritySearch)
     private readonly securitySearchRepository: Repository<SecuritySearch>,
+    private readonly tradingDayReader: TradingDayReader,
   ) {}
 
   async calculate(
@@ -240,25 +243,48 @@ export class DividendNotificationCalculator {
   /**
    * 오늘이 배당락일 직전 거래일(배당을 받으려면 사야 하는 마지막 날)인 배당.
    * 미국 종목도 같은 규칙이다: 미국 날짜로 오늘 열리는 장은 한국 시각 오늘 밤이라 아침 알림이 그 장보다 먼저 간다.
-   * 배당락일이 미래라 저장된 거래일이 없어 주말만 건너뛴다. 그 사이가 휴장일이면 휴장일 아침에 간다
+   * 종목이 거래되는 시장의 휴장일을 건너뛴다. 저장된 휴장일이 없으면 주말만 건너뛴다
    */
   private async findGoingExNext(
     securityIds: string[],
     today: string,
   ): Promise<Dividend[]> {
+    const lastExDate = addDays(today, EX_DATE_LOOKAHEAD_DAYS);
     const dividends = await this.dividendRepository.find({
       where: {
         id: In(securityIds),
         type: DividendType.MONEY,
-        exDividendDate: Between(
-          addDays(today, 1),
-          addDays(today, EX_DATE_LOOKAHEAD_DAYS),
-        ),
+        exDividendDate: Between(addDays(today, 1), lastExDate),
       },
     });
+    if (dividends.length === 0) {
+      return [];
+    }
+    const usIds = new Set(
+      (
+        await this.securityRepository.find({
+          select: { id: true },
+          where: {
+            id: In([...new Set(dividends.map(({ id }) => id))]),
+            currency: Currency.USD,
+          },
+        })
+      ).map(({ id }) => id),
+    );
+    const korea = await this.tradingDayReader.findCalendar(
+      HolidayMarket.KR,
+      today,
+      lastExDate,
+    );
+    const us = await this.tradingDayReader.findCalendar(
+      HolidayMarket.US,
+      today,
+      lastExDate,
+    );
     return dividends.filter(
-      ({ exDividendDate }) =>
-        krwTradingDayBefore(exDividendDate!, 1, []) === today,
+      ({ id, exDividendDate }) =>
+        tradingDayBefore(exDividendDate!, 1, usIds.has(id) ? us : korea) ===
+        today,
     );
   }
 

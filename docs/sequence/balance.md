@@ -378,7 +378,7 @@ sequenceDiagram
     SR->>DB: SELECT security WHERE id IN (...)
     SRd-->>BS: Security[] → Map(id)
     opt trades 있음
-        BS->>DPR: findKrwTradingDays(가장 이른 결제일 − 14일, 가장 늦은 결제일)
+        BS->>DPR: findTradingDays(KR, 가장 이른 결제일 − 14일, 가장 늦은 결제일)
         DPR->>DSR: find(select date, where id = 삼성전자, date BETWEEN)
         DSR->>DB: SELECT date FROM daily_security WHERE id = KR7005930003 AND date BETWEEN ? AND ?
         DPR-->>BS: KRX 거래일 목록
@@ -1518,6 +1518,7 @@ sequenceDiagram
     SRd->>DB: SELECT security WHERE id IN (...)
     CGS->>SSR: findBySecurityIds(USD 종목 ids)
     SSR->>DB: SELECT stock_split WHERE id IN (...)
+    Note over CGS,DB: 결제일 계산용 거래일을 TradingDayReader.findCalendar(US, KR)로 한 번씩 읽는다 (daily_security, market_holiday)
     loop 종목·계좌마다
         CGS->>CGS: matchFifo(매수분, splits)
         loop 매매로 매도한 행 중 결제일(usdSettlementDate)이 year인 것

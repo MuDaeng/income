@@ -11,11 +11,13 @@ import {
   truncateRate,
 } from './currency-decimal.js';
 import { Currency } from './currency.enum.js';
-import { DailyPriceReader } from './daily-price.reader.js';
 import { DividendType } from './dividend-type.enum.js';
 import { Dividend } from './dividend.entity.js';
 import { krwExDividendDate } from './ex-dividend-date.js';
+import { HolidayMarket } from './holiday-market.enum.js';
 import type { Security } from './security.entity.js';
+import type { TradingCalendar } from './trading-day.js';
+import { TradingDayReader } from './trading-day.reader.js';
 
 type DividendRow = Pick<
   Dividend,
@@ -24,7 +26,7 @@ type DividendRow = Pick<
 
 /**
  * 국내(KRW) 종목 하나의 배당을 KIS 예탁원 배당일정(6자리 symbol, 기간은 기준일)에서 받아 dividend에 upsert한다.
- * 배당락일은 KIS가 주지 않아 저장된 거래일로 계산. 언제 부를지(하루 한 번)는 DomesticDividendRefresher가 정한다.
+ * 배당락일은 KIS가 주지 않아 저장된 거래일·휴장일로 계산. 언제 부를지(하루 한 번)는 DomesticDividendRefresher가 정한다.
  * USD 배당은 batch us-daily-prices 잡(UsDividendFetcher, Massive 전 종목)이 받는다
  */
 @Injectable()
@@ -33,7 +35,7 @@ export class DividendFetcher {
     @InjectRepository(Dividend)
     private readonly dividendRepository: Repository<Dividend>,
     private readonly kisClient: KisClient,
-    private readonly dailyPriceReader: DailyPriceReader,
+    private readonly tradingDayReader: TradingDayReader,
   ) {}
 
   /** [from, to] 배당을 저장하고 { 받은 건수, 저장한 행 수 }를 돌려준다. KRW 외 통화는 0 */
@@ -59,12 +61,17 @@ export class DividendFetcher {
       toYmd(from),
       toYmd(to),
     );
-    const tradingDays = items.length
-      ? await this.dailyPriceReader.findKrwTradingDays(addDays(from, -14), to)
-      : [];
+    if (items.length === 0) {
+      return { fetched: 0, rows: [] };
+    }
+    const calendar = await this.tradingDayReader.findCalendar(
+      HolidayMarket.KR,
+      addDays(from, -14),
+      to,
+    );
     return {
       fetched: items.length,
-      rows: items.flatMap((item) => fromKisItem(security.id, item, tradingDays)),
+      rows: items.flatMap((item) => fromKisItem(security.id, item, calendar)),
     };
   }
 }
@@ -76,14 +83,14 @@ export class DividendFetcher {
 const fromKisItem = (
   id: string,
   item: KisDividendItem,
-  tradingDays: string[],
+  calendar: TradingCalendar,
 ): DividendRow[] => {
   const rows: DividendRow[] = [];
   const noticeDate = normalizeIsoDate(item.record_date);
   if (!noticeDate) {
     return rows;
   }
-  const exDividendDate = krwExDividendDate(noticeDate, tradingDays);
+  const exDividendDate = krwExDividendDate(noticeDate, calendar);
   const cash = parseDecimalOrZero(item.per_sto_divi_amt);
   const cashPayDate = normalizeIsoDate(item.divi_pay_dt);
   if (cashPayDate && cash.gt(0)) {
