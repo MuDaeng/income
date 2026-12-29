@@ -161,13 +161,7 @@ export class AdminService {
     input: RegisterTaxFreeDividendRequest,
   ): Promise<TaxFreeDividendItemDto> {
     const { securityId, from, to, memo } = input;
-    const security = await this.securityRepository.findOne({
-      select: { id: true, name: true, currency: true },
-      where: { id: securityId },
-    });
-    if (!security) {
-      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
-    }
+    const security = await this.securityOf(securityId);
     if (security.currency !== Currency.KRW) {
       throw new BadRequestException(
         '비과세 배당은 원화(KRW) 종목만 지정할 수 있습니다.',
@@ -226,13 +220,7 @@ export class AdminService {
     input: RegisterHighDividendCompanyRequest,
   ): Promise<HighDividendCompanyItemDto> {
     const { securityId, year, memo } = input;
-    const security = await this.securityRepository.findOne({
-      select: { id: true, name: true, symbol: true, currency: true, type: true },
-      where: { id: securityId },
-    });
-    if (!security) {
-      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
-    }
+    const security = await this.securityOf(securityId);
     if (!isDomesticStock(security)) {
       throw new BadRequestException(
         '고배당기업은 원화(KRW) 개별주식만 지정할 수 있습니다. (ETF·리츠 등 제외)',
@@ -283,13 +271,7 @@ export class AdminService {
     input: RegisterStockSplitRequest,
   ): Promise<StockSplitItemDto> {
     const { securityId, effectiveDate, ratioFrom, ratioTo } = input;
-    const security = await this.securityRepository.findOne({
-      select: { id: true, name: true, symbol: true },
-      where: { id: securityId },
-    });
-    if (!security) {
-      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
-    }
+    const security = await this.securityOf(securityId);
     await upsertInChunks(
       this.stockSplitRepository,
       [
@@ -324,6 +306,18 @@ export class AdminService {
     await this.stockSplitRepository.delete(key);
   }
 
+  /** 등록할 종목. 없으면 404 */
+  private async securityOf(id: string): Promise<RegisteringSecurity> {
+    const security = await this.securityRepository.findOne({
+      select: { id: true, name: true, symbol: true, currency: true, type: true },
+      where: { id },
+    });
+    if (!security) {
+      throw new NotFoundException(`종목을 찾을 수 없습니다: ${id}`);
+    }
+    return security;
+  }
+
   /** 종목 id → 이름·심볼 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·HighDividendCompany·StockSplit은 표시용 값만 필요해 따로 읽는다). 없는 종목은 빠진다 */
   private async securitiesOf(
     ids: string[],
@@ -338,6 +332,9 @@ export class AdminService {
 
 /** 목록에 보여 줄 종목 정보 */
 type SecurityLabel = Pick<Security, 'name' | 'symbol'>;
+
+/** 등록할 때 표시하고 검사하는 종목 정보 */
+type RegisteringSecurity = SecurityLabel & Pick<Security, 'id' | 'currency' | 'type'>;
 
 const toStockSplitItem = (
   split: StockSplit,
