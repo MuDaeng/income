@@ -1,17 +1,19 @@
 import { Logger } from '@nestjs/common';
 import {
   Currency,
+  type DailyPriceReader,
   type DailySecurity,
+  type DividendFetcher,
+  DomesticDividendRefresher,
   SearchType,
   type Security,
   type SecuritySearch,
+  SecuritySearchWriter,
+  type StockSplitFetcher,
 } from '@app/common';
 import type { Repository } from 'typeorm';
 import { krwPriceDate } from '../../src/security/price-date.js';
 import type { DailyPriceFetcher } from '../../src/security/daily-price.fetcher.js';
-import type { DailyPriceReader } from '../../src/security/daily-price.reader.js';
-import type { DividendFetcher } from '../../src/security/dividend.fetcher.js';
-import type { StockSplitFetcher } from '../../src/security/stock-split.fetcher.js';
 import { SecurityRefresher } from '../../src/security/security.refresher.js';
 
 const SAMSUNG = {
@@ -89,12 +91,22 @@ describe('SecurityRefresher.refresh', () => {
     fetchDividends.mockResolvedValue({ fetched: 2, saved: 2 });
     fetchSplits.mockResolvedValue({ fetched: 1, saved: 1 });
     fetchPrices.mockResolvedValue(1);
+    const repository = {
+      findBy,
+      upsert: searchUpsert,
+    } as unknown as Repository<SecuritySearch>;
+    const securitySearchWriter = new SecuritySearchWriter(repository);
     service = new SecurityRefresher(
-      { findBy, upsert: searchUpsert } as unknown as Repository<SecuritySearch>,
-      { fetchAndSave: fetchDividends } as unknown as DividendFetcher,
+      repository,
+      new DomesticDividendRefresher(
+        repository,
+        { fetchAndSave: fetchDividends } as unknown as DividendFetcher,
+        { fetchAndSave: fetchSplits } as unknown as StockSplitFetcher,
+        securitySearchWriter,
+      ),
       { fetchAndSave: fetchPrices } as unknown as DailyPriceFetcher,
       { findOn } as unknown as DailyPriceReader,
-      { fetchAndSave: fetchSplits } as unknown as StockSplitFetcher,
+      securitySearchWriter,
     );
   });
 

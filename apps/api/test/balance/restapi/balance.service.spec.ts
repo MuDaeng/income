@@ -3,13 +3,14 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { IsNull } from 'typeorm';
 import {
+  AccountType,
   Currency,
   DailyExchangeRate,
+  DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
   PurchaseDateBalance,
   Security,
-  AccountType,
   SecurityCompany,
   User,
   UserBalance,
@@ -29,7 +30,6 @@ import { BalanceService } from '../../../src/balance/restapi/balance.service.js'
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 
 const KRW_SECURITY = { id: '005930', symbol: '005930', name: '삼성전자', currency: Currency.KRW };
 const USD_SECURITY = { id: 'AAPL', symbol: 'AAPL', name: 'Apple', currency: Currency.USD };

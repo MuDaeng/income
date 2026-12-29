@@ -2,9 +2,13 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { Repository } from 'typeorm';
-import { Security, todayInSeoul, truncateByCurrency } from '@app/common';
+import {
+  DailyPriceReader,
+  Security,
+  todayInSeoul,
+  truncateByCurrency,
+} from '@app/common';
 import type { DailyPriceResponse } from './dto/daily-price.dto.js';
-import { DailyPriceReader } from '../daily-price.reader.js';
 import type { DailyPriceRequest } from './dto/daily-price.schema.js';
 import { SecurityRefresher } from '../security.refresher.js';
 import { StockSplitReader } from '../stock-split.reader.js';

@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Like, Repository } from 'typeorm';
-import { escapeLike, Security, truncateByCurrency } from '@app/common';
-import { DailyPriceReader } from '../daily-price.reader.js';
+import {
+  DailyPriceReader,
+  escapeLike,
+  Security,
+  truncateByCurrency,
+} from '@app/common';
 import type { SearchSecuritiesRequest } from './dto/search-securities.schema.js';
 import type { SecuritySearchItemDto } from './dto/security-search.dto.js';
 

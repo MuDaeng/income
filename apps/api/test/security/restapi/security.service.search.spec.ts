@@ -1,7 +1,11 @@
 import { Like } from 'typeorm';
 import type { Repository } from 'typeorm';
-import { Currency, DailySecurity, Security } from '@app/common';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
+import {
+  Currency,
+  DailyPriceReader,
+  DailySecurity,
+  Security,
+} from '@app/common';
 import { searchSecuritiesSchema } from '../../../src/security/restapi/dto/search-securities.schema.js';
 import { SEARCH_LIMIT, SecurityService } from '../../../src/security/restapi/security.service.js';
 

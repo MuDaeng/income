@@ -8,6 +8,7 @@ import {
   convertPerShare,
   Currency,
   type DailyExchangeRate,
+  DailyPriceReader,
   Dividend,
   dividendBasisDate,
   DividendType,
@@ -24,7 +25,6 @@ import {
 } from '@app/common';
 import { SecurityReader } from '../../security/security.reader.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
-import { DailyPriceReader } from '../../security/daily-price.reader.js';
 import { DividendReader } from '../../security/dividend.reader.js';
 import { priceLookupDate } from '../../security/price-date.js';
 import { SecurityRefresher } from '../../security/security.refresher.js';

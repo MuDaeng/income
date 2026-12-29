@@ -1,22 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Currency,
-  KisClient,
-  type KisFaceValueChangeItem,
-  normalizeIsoDate,
-  parseDecimalOrZero,
-  type Security,
-  StockSplitSource,
-  StockSplitWriter,
-  type StockSplitRow,
-  todayInSeoul,
-  toYmd,
-  truncateRate,
-} from '@app/common';
+import { normalizeIsoDate, todayInSeoul, toYmd } from '../base/iso-date.js';
+import { KisClient } from '../client/kis/kis.client.js';
+import type { KisFaceValueChangeItem } from '../client/kis/kis.types.js';
+import { parseDecimalOrZero, truncateRate } from './currency-decimal.js';
+import { Currency } from './currency.enum.js';
+import type { Security } from './security.entity.js';
+import { StockSplitSource } from './stock-split-source.enum.js';
+import { type StockSplitRow, StockSplitWriter } from './stock-split.writer.js';
 
 /**
  * 국내(KRW) 종목 하나의 액면분할·병합을 KIS 예탁원 일정에서 받아 stock_split에 저장한다.
- * 언제 부를지(하루 한 번)는 SecurityRefresher가 정한다. 원천에 없는 ETF 분할·무상증자는 관리자가 직접 등록한다.
+ * 언제 부를지(하루 한 번)는 DomesticDividendRefresher가 정한다. 원천에 없는 ETF 분할·무상증자는 관리자가 직접 등록한다.
  * USD 분할은 batch us-daily-prices 잡(UsStockSplitFetcher, Massive 전 종목)이 받는다
  */
 @Injectable()

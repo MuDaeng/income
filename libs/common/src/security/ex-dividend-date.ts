@@ -1,4 +1,4 @@
-import { krwTradingDayBefore } from '@app/common';
+import { krwTradingDayBefore } from './trading-day.js';
 
 /**
  * 국내 배당락일. 국내는 T+2 결제라 기준일(record date)에 주주명부에 오르려면 결제일 기준 2영업일 전까지 사야 하고,

@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import {
   type Currency,
   type DailyExchangeRate,
+  DailyPriceReader,
   type DailySecurity,
   ExchangeRateReader,
   type PurchaseDateBalance,
   type SplitRatio,
 } from '@app/common';
-import { DailyPriceReader } from '../security/daily-price.reader.js';
 import { tradePriceLookupDate } from '../security/price-date.js';
 import { type Sale, saleOf } from './sale.js';
 

@@ -1,23 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { addDays, normalizeIsoDate, toYmd } from '../base/iso-date.js';
+import { upsertInChunks } from '../base/upsert-in-chunks.js';
+import { KisClient } from '../client/kis/kis.client.js';
+import type { KisDividendItem } from '../client/kis/kis.types.js';
 import {
-  addDays,
-  Currency,
-  Dividend,
-  DividendType,
-  normalizeIsoDate,
   parseDecimalOrZero,
-  Security,
-  KisClient,
-  toYmd,
   truncateByCurrency,
   truncateRate,
-  upsertInChunks,
-  type KisDividendItem,
-} from '@app/common';
+} from './currency-decimal.js';
+import { Currency } from './currency.enum.js';
 import { DailyPriceReader } from './daily-price.reader.js';
+import { DividendType } from './dividend-type.enum.js';
+import { Dividend } from './dividend.entity.js';
 import { krwExDividendDate } from './ex-dividend-date.js';
+import type { Security } from './security.entity.js';
 
 type DividendRow = Pick<
   Dividend,
@@ -26,7 +24,7 @@ type DividendRow = Pick<
 
 /**
  * 국내(KRW) 종목 하나의 배당을 KIS 예탁원 배당일정(6자리 symbol, 기간은 기준일)에서 받아 dividend에 upsert한다.
- * 배당락일은 KIS가 주지 않아 저장된 거래일로 계산. 언제 부를지(하루 한 번)는 SecurityRefresher가 정한다.
+ * 배당락일은 KIS가 주지 않아 저장된 거래일로 계산. 언제 부를지(하루 한 번)는 DomesticDividendRefresher가 정한다.
  * USD 배당은 batch us-daily-prices 잡(UsDividendFetcher, Massive 전 종목)이 받는다
  */
 @Injectable()

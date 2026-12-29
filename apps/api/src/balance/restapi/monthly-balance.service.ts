@@ -3,6 +3,7 @@ import { Decimal } from 'decimal.js';
 import {
   Currency,
   type DailyExchangeRate,
+  DailyPriceReader,
   type DailySecurity,
   ExchangeRateReader,
   groupBy,
@@ -20,7 +21,6 @@ import {
 import { SecurityReader } from '../../security/security.reader.js';
 import { isHeldOn } from '../holding.js';
 import type { AuthUser } from '../../auth/restapi/jwt.strategy.js';
-import { DailyPriceReader } from '../../security/daily-price.reader.js';
 import {
   priceLookupDate,
   tradePriceLookupDate,

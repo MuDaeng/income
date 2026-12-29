@@ -10,7 +10,7 @@ export type StockSplitRow = Pick<
   'id' | 'effectiveDate' | 'ratioFrom' | 'ratioTo'
 >;
 
-/** 외부 API에서 받은 분할 저장 (batch의 UsStockSplitFetcher, api의 StockSplitFetcher) */
+/** 외부 API에서 받은 분할 저장 (UsStockSplitFetcher, StockSplitFetcher) */
 @Injectable()
 export class StockSplitWriter {
   private readonly logger = new Logger(StockSplitWriter.name);

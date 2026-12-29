@@ -14,6 +14,7 @@ import {
   isTaxedAccount,
   isTaxFree,
   multiplyShares,
+  needsRefresh,
   quantityByAccount,
   type Security,
   TaxFreeDividendReader,
@@ -27,7 +28,6 @@ import { SecurityRefresher } from '../security/security.refresher.js';
 import { formatShares } from '../security/stock-split.js';
 import { StockSplitReader } from '../security/stock-split.reader.js';
 import { AccountReader } from '../user/account.reader.js';
-import { needsRefresh } from './dividend-history.calculator.js';
 import {
   type DividendPayment,
   forecastEnd,

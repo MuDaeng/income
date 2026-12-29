@@ -5,6 +5,7 @@ import { LessThanOrEqual } from 'typeorm';
 import {
   Currency,
   DailyExchangeRate,
+  DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
   PurchaseDateBalance,
@@ -36,7 +37,6 @@ import { BalanceService } from '../../../src/balance/restapi/balance.service.js'
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { purchaseHistorySchema } from '../../../src/balance/restapi/dto/purchase-history.schema.js';
 
 const AAPL = { id: 'US0378331005', symbol: 'AAPL', name: '애플', currency: Currency.USD };

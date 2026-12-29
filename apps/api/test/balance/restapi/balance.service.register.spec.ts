@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   Currency,
   DailyExchangeRate,
+  DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
   PurchaseDateBalance,
@@ -20,7 +21,6 @@ import { BalanceService } from '../../../src/balance/restapi/balance.service.js'
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseWriter } from '../../../src/balance/purchase.writer.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 
 // 단위 테스트에서는 트랜잭션 컨텍스트 없이 메서드만 실행
 vi.mock('typeorm-transactional', () => ({

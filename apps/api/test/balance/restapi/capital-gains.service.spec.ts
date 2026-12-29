@@ -4,6 +4,7 @@ import {
   AccountType,
   Currency,
   DailyExchangeRate,
+  DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
   PurchaseDateBalance,
@@ -13,7 +14,6 @@ import {
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
 import { CapitalGainsService } from '../../../src/balance/restapi/capital-gains.service.js';
 import { SaleReader } from '../../../src/balance/sale.reader.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { SecurityReader } from '../../../src/security/security.reader.js';
 import { stockSplitProvider } from '../../security/stock-split-providers.js';
 import { ACCOUNT, accountProviders } from '../account-providers.js';

@@ -6,7 +6,8 @@ import {
   LessThanOrEqual,
   Repository,
 } from 'typeorm';
-import { DailySecurity, dateRangeFilter } from '@app/common';
+import { dateRangeFilter } from '../base/date-range.js';
+import { DailySecurity } from './daily-security.entity.js';
 
 /** KRX 거래일 판단에 쓰는 기준 종목 (삼성전자, 거래정지 가능성이 사실상 없음) */
 export const KRW_CALENDAR_SECURITY_ID = 'KR7005930003';

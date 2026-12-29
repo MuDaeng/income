@@ -18,7 +18,6 @@ import { SecurityRefresher } from '../../src/security/security.refresher.js';
 import { splitOf, stockSplitProvider } from '../security/stock-split-providers.js';
 import {
   DividendHistoryCalculator,
-  needsRefresh,
 } from '../../src/balance/dividend-history.calculator.js';
 import { PurchaseReader } from '../../src/balance/purchase.reader.js';
 import { ACCOUNT, accountProviders } from './account-providers.js';
@@ -638,28 +637,5 @@ describe('DividendHistoryCalculator.calculate', () => {
         ['2026-07-20', '15', '15000'],
       ]);
     });
-  });
-});
-
-describe('needsRefresh', () => {
-  const TODAY = '2026-04-20';
-
-  it('미매도 매수분이 있으면 true', () => {
-    expect(needsRefresh([{ saleDate: '2020-01-02' }, { saleDate: null }], TODAY)).toBe(true);
-  });
-
-  it('전량 매도했어도 마지막 매도일이 1년 이내(경계일 포함)면 true', () => {
-    expect(needsRefresh([{ saleDate: '2025-04-20' }], TODAY)).toBe(true);
-    expect(needsRefresh([{ saleDate: '2026-04-01' }], TODAY)).toBe(true);
-  });
-
-  it('마지막 매도일이 1년보다 오래되면 false', () => {
-    expect(needsRefresh([{ saleDate: '2025-04-19' }], TODAY)).toBe(false);
-  });
-
-  it('여러 매도분 중 가장 늦은 매도일 하나만 1년 이내여도 true', () => {
-    expect(
-      needsRefresh([{ saleDate: '2020-01-02' }, { saleDate: '2026-01-02' }, { saleDate: '2024-05-01' }], TODAY),
-    ).toBe(true);
   });
 });

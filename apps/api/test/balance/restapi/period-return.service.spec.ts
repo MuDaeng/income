@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   Currency,
   DailyExchangeRate,
+  DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
   PurchaseDateBalance,
@@ -14,7 +15,6 @@ import { DividendHistoryCalculator } from '../../../src/balance/dividend-history
 import { PurchaseRateReader } from '../../../src/balance/purchase-rate.reader.js';
 import { SaleReader } from '../../../src/balance/sale.reader.js';
 import { PurchaseReader } from '../../../src/balance/purchase.reader.js';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { PeriodReturnService } from '../../../src/balance/restapi/period-return.service.js';
 import { splitOf, stockSplitProvider } from '../../security/stock-split-providers.js';
 

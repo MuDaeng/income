@@ -4,20 +4,18 @@ import {
   DailyExchangeRate,
   DailySecurity,
   Dividend,
+  DomesticDividendModule,
   ExchangeRateReader,
   KisModule,
   Security,
   SecuritySearch,
   StockSplit,
-  StockSplitWriter,
   TaxFreeDividend,
   TaxFreeDividendReader,
 } from '@app/common';
 import { DailyPriceFetcher } from './daily-price.fetcher.js';
-import { DailyPriceReader } from './daily-price.reader.js';
 import { DailySecurityController } from './restapi/daily-security.controller.js';
 import { DailySecurityService } from './restapi/daily-security.service.js';
-import { DividendFetcher } from './dividend.fetcher.js';
 import { DividendReader } from './dividend.reader.js';
 import { DividendService } from './restapi/dividend.service.js';
 import { DividendController } from './restapi/dividend.controller.js';
@@ -25,7 +23,6 @@ import { SecurityReader } from './security.reader.js';
 import { SecurityRefresher } from './security.refresher.js';
 import { SecurityController } from './restapi/security.controller.js';
 import { SecurityService } from './restapi/security.service.js';
-import { StockSplitFetcher } from './stock-split.fetcher.js';
 import { StockSplitReader } from './stock-split.reader.js';
 
 /**
@@ -46,6 +43,7 @@ import { StockSplitReader } from './stock-split.reader.js';
       StockSplit,
     ]),
     KisModule,
+    DomesticDividendModule,
   ],
   controllers: [
     SecurityController,
@@ -56,12 +54,8 @@ import { StockSplitReader } from './stock-split.reader.js';
     SecurityService,
     DailySecurityService,
     DividendService,
-    DividendFetcher,
     DailyPriceFetcher,
-    StockSplitFetcher,
-    StockSplitWriter,
     SecurityRefresher,
-    DailyPriceReader,
     DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
@@ -69,8 +63,8 @@ import { StockSplitReader } from './stock-split.reader.js';
     SecurityReader,
   ],
   exports: [
+    DomesticDividendModule,
     SecurityRefresher,
-    DailyPriceReader,
     DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,

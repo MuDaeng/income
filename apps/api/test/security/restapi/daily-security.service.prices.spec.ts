@@ -3,11 +3,11 @@ import { Between, LessThanOrEqual } from 'typeorm';
 import type { Repository } from 'typeorm';
 import {
   Currency,
+  DailyPriceReader,
   DailySecurity,
   Security,
   type SplitRatio,
 } from '@app/common';
-import { DailyPriceReader } from '../../../src/security/daily-price.reader.js';
 import { DailySecurityService } from '../../../src/security/restapi/daily-security.service.js';
 import { splitOf, stockSplitReader } from '../stock-split-providers.js';
 import type { SecurityRefresher } from '../../../src/security/security.refresher.js';
