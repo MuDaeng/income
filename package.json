@@ -44,7 +44,7 @@
     "aws-ssl-profiles": "^1.1.2",
     "cookie-parser": "^1.4.7",
     "decimal.js": "^10.6.0",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.25.0",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "passport-jwt": "^4.0.1",
