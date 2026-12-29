@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_TAX_TABLES,
   type IncomeTaxRule,
+  tableYearFor,
   type TaxTables,
   valueForYear,
 } from './tax-tables.js';
@@ -104,6 +105,10 @@ export interface TaxReservePeriod {
 
 /** 계산 결과. 금액은 원 단위 정수 문자열(버림, 구간 monthlyReserve만 올림), 비율은 소수 문자열 */
 export interface TaxReserveResult {
+  /** 계산에 쓴 세법 표의 연도. 조회 연도보다 앞이면 그 해 규칙이 아직 없어 이전 연도 규칙을 쓴 것 */
+  taxRuleYear: number;
+  /** 계산에 쓴 업종 경비율 표의 귀속연도 */
+  expenseRateYear: number;
   months: number;
   revenue: string;
   industryCode: string;
@@ -527,6 +532,8 @@ export const calculateTaxReserve = (
   });
 
   return {
+    taxRuleYear: tableYearFor(tables.incomeTaxRules, year),
+    expenseRateYear: tableYearFor(tables.industryRates, year),
     months,
     revenue: revenue.toFixed(0),
     industryCode,

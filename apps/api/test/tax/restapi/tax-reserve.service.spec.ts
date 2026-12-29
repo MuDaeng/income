@@ -198,8 +198,8 @@ describe('TaxReserveService', () => {
       revenue: '84000000',
       monthlyExpenses: '2000000',
       periods: [
-        { start: '2025-01', end: '2025-06', monthlyReserve: '858452', monthlyRemaining: '4141548' },
-        { start: '2025-07', end: '2025-12', monthlyReserve: '858452', monthlyRemaining: '4141548' },
+        { start: '2025-01', end: '2025-06', monthlyReserve: '859368', monthlyRemaining: '4140632' },
+        { start: '2025-07', end: '2025-12', monthlyReserve: '859368', monthlyRemaining: '4140632' },
       ],
     });
     expect(response.year).toBe(2025);

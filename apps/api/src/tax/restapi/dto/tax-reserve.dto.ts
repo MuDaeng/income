@@ -18,7 +18,7 @@ export class OccupationDto {
 }
 
 export class TaxReserveSettingDto {
-  @ApiProperty({ enum: BusinessType, description: 'FREELANCER = 3.3% 원천징수, VAT_INVOICE = 세금계산서 발행 일반과세자' })
+  @ApiProperty({ enum: BusinessType, description: 'FREELANCER = 원천징수 프리랜서 (3.3%, 2027년 지급분부터 2.2%), VAT_INVOICE = 세금계산서 발행 일반과세자' })
   businessType: BusinessType;
 
   @ApiProperty({ enum: OCCUPATION_CODES, description: '직종 코드 (occupations 중 하나)' })
@@ -60,7 +60,7 @@ export class TaxReserveSettingDto {
   @ApiProperty({ description: '복식부기 기장세액공제 대상 여부 (BOOK일 때만 반영)' })
   doubleEntryBookkeeping: boolean;
 
-  @ApiProperty({ description: '전자신고세액공제 (2만 원) 여부' })
+  @ApiProperty({ description: '전자신고세액공제 (1만 원, 2024년 귀속까지 2만 원) 여부' })
   electronicFiling: boolean;
 
   @ApiProperty({ description: '기타 세액공제 합계 (원)' })
@@ -115,7 +115,7 @@ export class TaxReservePeriodDto {
   @ApiProperty({ description: '월 고용·산재보험료 = 계약의 employmentInsurance + industrialAccidentInsurance (설정 laborInsurance false면 0)' })
   monthlyLaborInsurance: string;
 
-  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, VAT_INVOICE × 1.1) − monthlyLaborInsurance' })
+  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, 2027년부터 × 0.978, VAT_INVOICE × 1.1) − monthlyLaborInsurance' })
   monthlyDeposit: string;
 
   @ApiProperty({ description: '월 적립액 = ceil(monthlyAmount × reserveTotal / revenue)' })
@@ -151,6 +151,12 @@ export class ExpenseKindSumDto {
 }
 
 export class TaxReserveResultDto {
+  @ApiProperty({ description: '계산에 쓴 세법(세율·공제·원천징수) 표의 연도. 조회 연도와 다르면 그 해 규칙이 없어 가장 가까운 연도(보통 이전 연도) 규칙으로 계산한 것' })
+  taxRuleYear: number;
+
+  @ApiProperty({ description: '계산에 쓴 업종 경비율 고시의 귀속연도. 조회 연도와 다르면 그 해 고시가 없어 가장 가까운 연도(보통 이전 연도) 경비율로 계산한 것. BOOK이어도 준다' })
+  expenseRateYear: number;
+
   @ApiProperty({ description: '계약들이 조회 연도와 겹치는 개월 수 합' })
   months: number;
 
@@ -247,7 +253,7 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '표준세액공제 (7만 원)' })
   standardCredit: string;
 
-  @ApiProperty({ description: '전자신고세액공제 (2만 원, electronicFiling false면 0)' })
+  @ApiProperty({ description: '전자신고세액공제 (1만 원, 2024년 귀속까지 2만 원, electronicFiling false면 0)' })
   electronicFilingCredit: string;
 
   @ApiProperty({
@@ -274,10 +280,10 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '지방소득세 = determinedTax × 10%' })
   localTax: string;
 
-  @ApiProperty({ description: '원천징수 소득세 (FREELANCER revenue × 3%, VAT_INVOICE 0)' })
+  @ApiProperty({ description: '원천징수 소득세 (FREELANCER revenue × 3%, 2027년부터 2%, VAT_INVOICE 0)' })
   withheldTax: string;
 
-  @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, VAT_INVOICE 0)' })
+  @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, 2027년부터 0.2%, VAT_INVOICE 0)' })
   withheldLocalTax: string;
 
   @ApiProperty({ description: '11월 중간예납 = previousYearTax / 2. 없거나 50만 원 미만이면 0 (소액부징수, 5월에 합산 납부)' })

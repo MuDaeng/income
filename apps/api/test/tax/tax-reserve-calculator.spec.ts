@@ -87,20 +87,20 @@ describe('calculateTaxReserve', () => {
         progressiveDeduction: '5760000',
         calculatedTax: '7879104',
         standardCredit: '70000',
-        electronicFilingCredit: '20000',
-        totalTaxCredits: '90000',
-        appliedTaxCredits: '90000',
+        electronicFilingCredit: '10000',
+        totalTaxCredits: '80000',
+        appliedTaxCredits: '80000',
         noBookkeepingPenalty: '1575820',
-        determinedTax: '9364924',
-        localTax: '936492',
+        determinedTax: '9374924',
+        localTax: '937492',
         withheldTax: '0',
         withheldLocalTax: '0',
         interimPrepayment: '0',
-        mayPayment: '9364924',
-        mayLocalPayment: '936492',
-        reserveTotal: '10301416',
-        // 10,301,416 / 84,000,000 (소수 6자리 버림)
-        reserveRate: '0.122635',
+        mayPayment: '9374924',
+        mayLocalPayment: '937492',
+        reserveTotal: '10312416',
+        // 10,312,416 / 84,000,000 (소수 6자리 버림)
+        reserveRate: '0.122766',
         monthlyExpenses: '0',
         periods: [
           {
@@ -110,9 +110,9 @@ describe('calculateTaxReserve', () => {
             monthlyAmount: '7000000',
             monthlyLaborInsurance: '0',
             monthlyDeposit: '7700000',
-            monthlyReserve: '858452',
+            monthlyReserve: '859368',
             monthlyVat: '700000',
-            monthlyRemaining: '6141548',
+            monthlyRemaining: '6140632',
           },
         ],
       });
@@ -133,13 +133,13 @@ describe('calculateTaxReserve', () => {
         taxBase: '67884000',
         calculatedTax: '10532160',
         noBookkeepingPenalty: '2106432',
-        determinedTax: '12548592',
-        localTax: '1254859',
+        determinedTax: '12558592',
+        localTax: '1255859',
         withheldTax: '2520000',
         withheldLocalTax: '252000',
-        mayPayment: '10028592',
-        mayLocalPayment: '1002859',
-        reserveTotal: '11031451',
+        mayPayment: '10038592',
+        mayLocalPayment: '1003859',
+        reserveTotal: '11042451',
       });
       expect(result.periods).toEqual([
         {
@@ -149,9 +149,9 @@ describe('calculateTaxReserve', () => {
           monthlyAmount: '7000000',
           monthlyLaborInsurance: '0',
           monthlyDeposit: '6769000',
-          monthlyReserve: '919288',
+          monthlyReserve: '920205',
           monthlyVat: '0',
-          monthlyRemaining: '5849712',
+          monthlyRemaining: '5848795',
         },
       ]);
     });
@@ -175,15 +175,15 @@ describe('calculateTaxReserve', () => {
         taxBase: '22920000',
         calculatedTax: '2178000',
         noBookkeepingPenalty: '0',
-        determinedTax: '2088000',
-        localTax: '208800',
+        determinedTax: '2098000',
+        localTax: '209800',
         withheldTax: '1800000',
         withheldLocalTax: '180000',
-        mayPayment: '288000',
-        mayLocalPayment: '28800',
-        reserveTotal: '316800',
+        mayPayment: '298000',
+        mayLocalPayment: '29800',
+        reserveTotal: '327800',
       });
-      expect(result.periods[0].monthlyReserve).toBe('26400');
+      expect(result.periods[0].monthlyReserve).toBe('27317');
     });
 
     it('초과율이 없는 업종(722000)은 단순경비율을 전액에 적용', () => {
@@ -209,8 +209,8 @@ describe('calculateTaxReserve', () => {
     it('무기장가산세 제외 스위치를 켜면 가산세 0, 끄면 그대로', () => {
       const on = calc({ excludeNoBookkeepingPenalty: true });
       expect(on.noBookkeepingPenalty).toBe('0');
-      // 9,364,924 − 1,575,820
-      expect(on.determinedTax).toBe('7789104');
+      // 9,374,924 − 1,575,820
+      expect(on.determinedTax).toBe('7799104');
 
       expect(calc({ excludeNoBookkeepingPenalty: false }).noBookkeepingPenalty).toBe('1575820');
     });
@@ -286,6 +286,33 @@ describe('calculateTaxReserve', () => {
     });
   });
 
+  describe('연도별 표', () => {
+    it.each([
+      // [조회 연도, 세법 표 연도, 경비율 표 연도]
+      [2024, 2023, 2025],
+      [2025, 2025, 2025],
+      [2026, 2026, 2025],
+      [2027, 2027, 2025],
+      [2028, 2027, 2025],
+    ])('%i년은 세법 %i년, 경비율 %i년 표로 계산했다고 알려 준다', (year, taxRuleYear, expenseRateYear) => {
+      const contracts = [{ ...CONTRACT, start: `${year}-01` }];
+      expect(calc({ contracts }, [], year)).toMatchObject({ taxRuleYear, expenseRateYear });
+    });
+
+    it.each([
+      [2026, '2520000', '252000', '6769000'],
+      [2027, '1680000', '168000', '6846000'],
+    ])('프리랜서 원천징수: %i년 소득세 %s, 지방소득세 %s, 월 입금액 %s', (year, withheldTax, withheldLocalTax, monthlyDeposit) => {
+      const result = calc(
+        { businessType: BusinessType.FREELANCER, contracts: [{ ...CONTRACT, start: `${year}-01` }] },
+        [],
+        year,
+      );
+      expect(result).toMatchObject({ withheldTax, withheldLocalTax });
+      expect(result.periods[0].monthlyDeposit).toBe(monthlyDeposit);
+    });
+  });
+
   describe('세액감면', () => {
     it('청년창업감면 100% → 산출세액 전액 감면, 세액공제는 남은 세액(0)까지만', () => {
       const result = calc({ startupReductionRate: 100, startupReductionStartYear: 2023 });
@@ -302,7 +329,7 @@ describe('calculateTaxReserve', () => {
       const result = calc({ startupReductionRate: 50, startupReductionStartYear: 2021 });
 
       expect(result.startupReduction).toBe('3939552');
-      expect(result.determinedTax).toBe('5425372');
+      expect(result.determinedTax).toBe('5435372');
     });
 
     it('감면 기간(시작 연도부터 5년) 밖이면 감면 없음', () => {
@@ -310,7 +337,7 @@ describe('calculateTaxReserve', () => {
 
       expect(result.startupReductionApplied).toBe(false);
       expect(result.startupReduction).toBe('0');
-      expect(result.determinedTax).toBe('9364924');
+      expect(result.determinedTax).toBe('9374924');
     });
   });
 
@@ -403,7 +430,7 @@ describe('calculateTaxReserve', () => {
 
       expect(result).toMatchObject({
         calculatedTax: '630000',
-        totalTaxCredits: '990000',
+        totalTaxCredits: '980000',
         appliedTaxCredits: '630000',
         determinedTax: '0',
         localTax: '0',
@@ -417,10 +444,10 @@ describe('calculateTaxReserve', () => {
       const result = calc({ hometownDonation: '100000' });
 
       expect(result.hometownDonationCredit).toBe('90909');
-      expect(result.totalTaxCredits).toBe('180909');
-      // 9,364,924 − 90,909, 지방소득세 936,492 → 927,401
-      expect(result.determinedTax).toBe('9274015');
-      expect(result.localTax).toBe('927401');
+      expect(result.totalTaxCredits).toBe('170909');
+      // 9,374,924 − 90,909, 지방소득세 937,492 → 928,401
+      expect(result.determinedTax).toBe('9284015');
+      expect(result.localTax).toBe('928401');
     });
 
     it('고향사랑기부 15만 원 (2025): 90,909 + 5만 × 15%', () => {
@@ -459,6 +486,15 @@ describe('calculateTaxReserve', () => {
 
     it('전자신고를 끄면 전자신고세액공제 0', () => {
       expect(calc({ electronicFiling: false }).electronicFilingCredit).toBe('0');
+    });
+
+    it.each([
+      [2024, '20000'],
+      [2025, '10000'],
+      [2027, '10000'],
+    ])('전자신고세액공제 %i년 귀속 %s원 (2026-02-27 이후 신고분부터 1만 원)', (year, credit) => {
+      const contracts = [{ ...CONTRACT, start: `${year}-01` }];
+      expect(calc({ contracts }, [], year).electronicFilingCredit).toBe(credit);
     });
   });
 
@@ -511,10 +547,10 @@ describe('calculateTaxReserve', () => {
         taxBase: '32664480',
         calculatedTax: '3639672',
         noBookkeepingPenalty: '727934',
-        determinedTax: '4277606',
-        localTax: '427760',
-        reserveTotal: '4705366',
-        reserveRate: '0.095637',
+        determinedTax: '4287606',
+        localTax: '428760',
+        reserveTotal: '4716366',
+        reserveRate: '0.095861',
         monthlyExpenses: '2000000',
       });
       expect(result?.periods).toEqual([
@@ -525,10 +561,10 @@ describe('calculateTaxReserve', () => {
           monthlyAmount: '3700000',
           monthlyLaborInsurance: '0',
           monthlyDeposit: '4070000',
-          // ceil(3,700,000 × 4,705,366 / 49,200,000)
-          monthlyReserve: '353859',
+          // ceil(3,700,000 × 4,716,366 / 49,200,000)
+          monthlyReserve: '354687',
           monthlyVat: '370000',
-          monthlyRemaining: '1346141',
+          monthlyRemaining: '1345313',
         },
         {
           start: '2026-07',
@@ -537,10 +573,10 @@ describe('calculateTaxReserve', () => {
           monthlyAmount: '4500000',
           monthlyLaborInsurance: '0',
           monthlyDeposit: '4950000',
-          // ceil(4,500,000 × 4,705,366 / 49,200,000)
-          monthlyReserve: '430369',
+          // ceil(4,500,000 × 4,716,366 / 49,200,000)
+          monthlyReserve: '431375',
           monthlyVat: '450000',
-          monthlyRemaining: '2069631',
+          monthlyRemaining: '2068625',
         },
       ]);
     });
@@ -555,10 +591,10 @@ describe('calculateTaxReserve', () => {
       expect(result).toMatchObject({
         incomeAmount: '4308000',
         calculatedTax: '168480',
-        determinedTax: '78480',
-        localTax: '7848',
-        mayPayment: '-281520',
-        mayLocalPayment: '-28152',
+        determinedTax: '88480',
+        localTax: '8848',
+        mayPayment: '-271520',
+        mayLocalPayment: '-27152',
         reserveTotal: '0',
       });
       expect(result.periods[0].monthlyReserve).toBe('0');
@@ -568,15 +604,15 @@ describe('calculateTaxReserve', () => {
       const result = calc({ previousYearTax: '3000001' });
 
       expect(result.interimPrepayment).toBe('1500000');
-      expect(result.mayPayment).toBe('7864924');
-      expect(result.reserveTotal).toBe('10301416');
+      expect(result.mayPayment).toBe('7874924');
+      expect(result.reserveTotal).toBe('10312416');
     });
 
     it('중간예납이 50만 원 미만이면 걷지 않아 0, 그만큼 5월 납부액에 남는다 (50만 원이면 걷는다)', () => {
       const below = calc({ previousYearTax: '999999' });
       expect(below.interimPrepayment).toBe('0');
-      expect(below.mayPayment).toBe('9364924');
-      expect(below.reserveTotal).toBe('10301416');
+      expect(below.mayPayment).toBe('9374924');
+      expect(below.reserveTotal).toBe('10312416');
 
       expect(calc({ previousYearTax: '1000000' }).interimPrepayment).toBe('500000');
     });
@@ -614,7 +650,7 @@ describe('calculateTaxReserve', () => {
           monthlyLaborInsurance: '70000',
           // 7,000,000 × 0.967 − 70,000
           monthlyDeposit: '6699000',
-          monthlyRemaining: '5779712',
+          monthlyRemaining: '5778795',
         },
       ]);
       const { laborInsuranceYear: _on, periods: _onPeriods, ...onTax } = on;
@@ -689,17 +725,17 @@ describe('calculateTaxReserve', () => {
         totalDeductions: '3900000',
         taxBase: '68300000',
         calculatedTax: '10632000',
-        determinedTax: '10542000',
-        localTax: '1054200',
-        reserveTotal: '11596200',
+        determinedTax: '10552000',
+        localTax: '1055200',
+        reserveTotal: '11607200',
         monthlyExpenses: '2850000',
       });
       expect(result.periods).toMatchObject([
         {
-          monthlyReserve: '966350',
+          monthlyReserve: '967267',
           monthlyDeposit: '7700000',
           monthlyVat: '700000',
-          monthlyRemaining: '3183650',
+          monthlyRemaining: '3182733',
         },
       ]);
       expect(result.expensesByKind).toEqual([

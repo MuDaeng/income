@@ -62,6 +62,8 @@ JWT. The body has `year` (required integer, 1900–2999, the same range as the G
 
 ## Calculation (`calculateTaxReserve`)
 
+`taxRuleYear` and `expenseRateYear` in the result say which row of `INCOME_TAX_RULES` and `INDUSTRY_RATES` was used (see Constants below). When one is smaller than `year`, that year has no confirmed row yet and an earlier one was used. Years before the oldest row get the oldest one, so there the number is larger than `year`.
+
 Each step truncates to whole won, and later steps use the truncated values, so the figures shown on screen add up.
 
 1. **Revenue.** Each contract is clipped to `year` (`end` null = to December). Contracts that do not overlap are dropped; the rest are the `periods`, in `start` order. With no periods the result is null. `months` = Σ period months and `revenue = Σ(monthlyAmount × period months)`.
@@ -93,20 +95,20 @@ Each step truncates to whole won, and later steps use the truncated values, so t
    - 연금계좌: `min(min(pensionSavings, 6M) + irpContribution, 9M)` × 15% when incomeAmount ≤ 45M, else 12%.
    - 기장세액공제: only when BOOK and `doubleEntryBookkeeping`: `min(calculatedTax × 20%, 1M)`.
    - 표준세액공제 70,000.
-   - 전자신고 20,000 when `electronicFiling` is on.
+   - 전자신고 10,000 when `electronicFiling` is on (20,000 through income year 2024).
    - 고향사랑기부금 (`hometownDonationCredit`): `min(donation, 100,000) × 100/110`, truncated, plus each tier rate × the donated amount above 100,000 that falls in that tier, up to the yearly donation cap. For 2023–2025 that is 15% on everything above 100,000; 2026 onwards is 40% for 100,000–200,000 and 15% above. The cap is 5M through 2024 and 20M from 2025. Because local income tax is 10% of `determinedTax`, a 100,000 donation lowers the two together by about 100,000 (90,909 + 9,091).
    - General donations (기부금) are not included: a filer with only business income who files on an estimate (경비율) gets no donation credit.
    - `otherTaxCredits`.
 8. **무기장가산세** (`noBookkeepingPenalty`): RATE and not a small business gives `calculatedTax × 20%`. A small business started this year, or had `previousYearRevenue < 48M`. `excludeNoBookkeepingPenalty: true` forces it to 0. This is a switch for a user who judges that no penalty applies, for example because they are a small business in a way the estimate cannot see.
 9. **Tax.** `determinedTax = max(0, calculatedTax − reduction − credits) + penalty`, and `localTax = determinedTax × 10%`.
 10. **Already paid.**
-    - FREELANCER: `withheldTax = revenue × 3%` and `withheldLocalTax = revenue × 0.3%`. VAT_INVOICE: 0.
+    - FREELANCER: `withheldTax = revenue × withholdingRate` and `withheldLocalTax = revenue × withholdingLocalRate` of the year's rule: 3% + 0.3% through 2026, 2% + 0.2% from 2027. VAT_INVOICE: 0. The law goes by the payment date, and a contract month is taken as paid in that month, so December 2026 work paid in January 2027 is counted at 3%.
     - `interimPrepayment = previousYearTax / 2`, or 0 when not given. Only the entered `previousYearTax` is used; `previousYearEstimatedTax` is not substituted. It is also 0 when the half is under 500,000 won: 소득세법 §86 4호 does not collect a 중간예납 that small (소액부징수), so the amount is paid with the May return instead.
 11. **May payment.** `mayPayment = determinedTax − withheldTax − interimPrepayment` and `mayLocalPayment = localTax − withheldLocalTax`. A negative value is an expected refund and is returned as is.
 12. **Reserve.** `reserveTotal = max(0, mayPayment + mayLocalPayment) + interimPrepayment`, and `reserveRate = reserveTotal / revenue` (6 decimals, truncated; 0 when revenue is 0).
 13. **Monthly cash flow, per period** (`periods[]`: `start`, `end`, `months`, `monthlyAmount` and the fields below). The reserve is split by revenue share, so a month with a bigger contract sets aside more.
     - `monthlyReserve = ceil(monthlyAmount × reserveTotal / revenue)`, computed from the exact ratio rather than the truncated `reserveRate`.
-    - `monthlyDeposit` = FREELANCER `monthlyAmount × 0.967`, VAT_INVOICE `× 1.1`, minus `monthlyLaborInsurance` (what the contractor actually pays in).
+    - `monthlyDeposit` = FREELANCER `monthlyAmount × (1 − withholdingRate − withholdingLocalRate)` (0.967 through 2026, 0.978 from 2027), VAT_INVOICE `× 1.1`, minus `monthlyLaborInsurance` (what the contractor actually pays in).
     - `monthlyVat` = VAT_INVOICE `monthlyAmount × 10%`, else 0.
     - `monthlyRemaining = monthlyDeposit − monthlyReserve − monthlyVat − monthlyExpenses`. It may be negative. `monthlyExpenses` and `expensesByKind` stay at the top level of `result`.
 
@@ -200,10 +202,15 @@ Simplified:
 | 중간예납 소액부징수: not collected under 500,000 won (`interimPrepaymentMinimum`) | 소득세법 §86 4호 — confirmed in summaries of the article. The 1,000-won truncation of the 중간예납 amount is not modelled |
 | 고향사랑기부금: cap 5M → 20M from 2025; up to 100,000 credited 100/110; above it 15%; 2026~ 100,000–200,000 at 40% | 조세특례제한법 §58. The MOIS page (https://mois.go.kr/frt/sub/a06/b06/hometownLovedonation/screen.do) confirms the 20M cap from 2025-01-01, "full credit up to 100,000", 44% for 100,000–200,000 and 16.5% above 200,000. Those rates include local income tax, so national tax is 40% / 15%. That the 40% tier starts with 2026 donations comes from news on the 2025 tax reform — 확인 필요. Disaster-area local governments (33%) are not modelled |
 | 노무제공자 본인 부담 고용·산재보험료의 사업소득 필요경비 산입 (BOOK에서 `laborInsuranceYear`를 경비로) | 근거 조문 미확인 (소득세법 §27 필요경비 계산 일반 원칙으로 추정) — 확인 필요. RATE does not add it, because the expense rate already stands for all expenses |
-| Progressive rates (2023~), 연금계좌 credit (6M / 9M, 15% / 12%, 45M), 기장세액공제 20% capped at 1M, 표준세액공제 70,000, 전자신고 20,000, 청년창업 reduction 5 years | 소득세법, 조세특례제한법 — general rules, not checked against a notice |
+| 프리랜서 withholding 2% from 2027 (3% before) | 소득세법 §129①3 as amended by 법률 제22151호 (2026-12-22, in force 2027-01-01) and its 부칙 §16 (income paid from the enforcement date), read at https://www.law.go.kr/법령/소득세법/(22151,20261222) on 2026-12-29. The 3% (medical services, insurance and door-to-door sales, drink delivery) and 20% (foreign athletes) exceptions do not cover 940909 (computer programmer). 722000 issues tax invoices and has nothing withheld. Local income tax is 10% of it: 지방세법 §103의13① |
+| 전자신고 10,000 for returns filed from 2026-02-27, i.e. from income year 2025 | 조세특례제한법 §104의8①, 시행령 §104의5②1 (amended 2026-02-27), read at https://www.law.go.kr/법령/조세특례제한법시행령 |
+| 2027 brackets, basic deduction, 노란우산, 연금계좌, 표준세액공제 the same as 2026 | 소득세법 §50, §55, §59의3, §59의4⑨ and 조세특례제한법 §86의3, versions in force 2027-01-01 |
+| Progressive rates (2023~), 연금계좌 credit (6M / 9M, 15% / 12%, 45M), 기장세액공제 20% capped at 1M, 표준세액공제 70,000, 전자신고 20,000 (through income year 2024), 청년창업 reduction 5 years | 소득세법, 조세특례제한법 — general rules, not checked against a notice |
 
-- Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year. `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well.
+- Years: a year-keyed table uses the latest year ≤ `year`, falling back to the oldest year (`tableYearFor`). `INDUSTRY_RATES` only has 2025, so other years use 2025 rates as well: the 2026 rates are announced by the end of March 2027. A year whose rules were checked gets its own row even when nothing changed, because `taxRuleYear` reports the row.
 - Not modelled:
+  - 고향사랑기부금 from 2027 by region (100,000–200,000 at 50% in 3·4권역, above 200,000 at 25% in 4권역; 조세특례제한법 §58): the app does not ask which region, and the decree that defines the regions was not found. The lower general rates are used.
+  - 청년 IRP contributions at 15% from 2027 (소득세법 §59의3): the app does not know the user's age, and the decree that defines 청년 was not found.
   - 최저한세.
   - 주요경비 (STANDARD).
   - 성실신고확인 thresholds.

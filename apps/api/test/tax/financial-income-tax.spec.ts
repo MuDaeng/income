@@ -11,7 +11,7 @@ import {
 
 const REVENUE = 120_000_000;
 
-/** 수입 1억 2,000만, 장부 경비로 사업소득금액을 맞춘 2026년 설정. 소득공제 150만, 세액공제 9만(표준 7만 + 전자신고 2만) */
+/** 수입 1억 2,000만, 장부 경비로 사업소득금액을 맞춘 2026년 설정. 소득공제 150만, 세액공제 8만(표준 7만 + 전자신고 1만) */
 const taxOf = (
   incomeAmount: number,
   { domesticAmount = '0', foreignAmount = '0' }: Partial<FinancialIncomeInput>,
@@ -62,7 +62,7 @@ const taxOf = (
   );
 };
 
-/** 과세표준 6,000만 → 산출세액 6,000만 × 24% − 576만 = 864만, 결정세액 855만 */
+/** 과세표준 6,000만 → 산출세액 6,000만 × 24% − 576만 = 864만, 결정세액 856만 */
 const HIGH_INCOME = 61_500_000;
 
 describe('calculateFinancialIncomeTax', () => {
@@ -112,13 +112,13 @@ describe('calculateFinancialIncomeTax', () => {
         method: FinancialIncomeTaxMethod.COMPREHENSIVE,
         calculatedTax: '13840000',
         startupReduction: '0',
-        appliedTaxCredits: '90000',
+        appliedTaxCredits: '80000',
         foreignTaxPaid: '0',
         foreignTaxCreditLimit: '0',
         foreignTaxCredit: '0',
         noBookkeepingPenalty: '0',
-        determinedTax: '13750000',
-        baseDeterminedTax: '8550000',
+        determinedTax: '13760000',
+        baseDeterminedTax: '8560000',
         domesticWithheldTax: '4200000',
       },
     });
@@ -129,7 +129,7 @@ describe('calculateFinancialIncomeTax', () => {
 
     // (가) (6,000만 + 1억 8,000만) × 38% − 1,994만 + 280만 = 7,406만
     expect(tax.calculation?.calculatedTax).toBe('74060000');
-    // 7,406만 − 9만 − 855만 − 2억 × 14%
+    // 7,406만 − 8만 − 856만 − 2억 × 14%
     expect(tax.incomeTax).toBe('37420000');
     expect(tax.totalAmount).toBe('41162000');
   });
@@ -156,9 +156,9 @@ describe('calculateFinancialIncomeTax', () => {
 
     // (1억 8,000만 − 150만) × 38% − 1,994만 + 280만 = 5,069만
     expect(tax.calculation?.calculatedTax).toBe('50690000');
-    expect(tax.calculation?.appliedTaxCredits).toBe('90000');
-    // 5,069만 − 9만 − 0 − 2,800만
-    expect(tax.incomeTax).toBe('22600000');
+    expect(tax.calculation?.appliedTaxCredits).toBe('80000');
+    // 5,069만 − 8만 − 0 − 2,800만
+    expect(tax.incomeTax).toBe('22610000');
   });
 
   it('노란우산공제는 사업소득금액에서만 빼고 금융소득에서는 빼지 않는다', () => {
@@ -179,7 +179,7 @@ describe('calculateFinancialIncomeTax', () => {
         foreignTaxCredit: '4500000',
         domesticWithheldTax: '0',
       });
-      // 1,384만 − 9만 − 450만 − 855만
+      // 1,384만 − 8만 − 450만 − 856만
       expect(tax.incomeTax).toBe('700000');
     });
 
@@ -193,7 +193,7 @@ describe('calculateFinancialIncomeTax', () => {
         foreignTaxCredit: '1500000',
         domesticWithheldTax: '2800000',
       });
-      // 1,384만 − 9만 − 150만 − 855만 − 280만
+      // 1,384만 − 8만 − 150만 − 856만 − 280만
       expect(tax.incomeTax).toBe('900000');
     });
 
@@ -209,7 +209,7 @@ describe('calculateFinancialIncomeTax', () => {
         foreignTaxCreditLimit: '3532500',
         foreignTaxCredit: '3532500',
       });
-      // 471만 − 9만 − 353만 2,500 − (51만 − 9만)
+      // 471만 − 8만 − 353만 2,500 − (51만 − 8만)
       expect(tax.incomeTax).toBe('667500');
       expect(tax.localTax).toBe('66750');
     });
@@ -218,8 +218,8 @@ describe('calculateFinancialIncomeTax', () => {
   it('연금계좌 공제율은 금융소득을 합친 종합소득금액으로 다시 정한다 (4,000만 → 7,000만: 15% → 12%)', () => {
     const tax = taxOf(40_000_000, { domesticAmount: '30000000' }, { pensionSavings: '6000000' });
 
-    // 600만 × 12% + 9만
-    expect(tax.calculation?.appliedTaxCredits).toBe('810000');
+    // 600만 × 12% + 8만
+    expect(tax.calculation?.appliedTaxCredits).toBe('800000');
     // 초과 1,000만 × (15% − 14%) + 연금계좌 공제 감소 600만 × 3%
     expect(tax.incomeTax).toBe('280000');
   });
@@ -231,8 +231,8 @@ describe('calculateFinancialIncomeTax', () => {
       { startupReductionRate: 100, startupReductionStartYear: 2025 },
     );
 
-    // 1,384만 − 864만 − 9만 − 0 − 420만
-    expect(tax.incomeTax).toBe('910000');
+    // 1,384만 − 864만 − 8만 − 0 − 420만
+    expect(tax.incomeTax).toBe('920000');
   });
 
   it('사업소득 세금이 환급 예상이면 환급액으로 먼저 내므로 더 모을 금액이 줄어든다', () => {
@@ -242,7 +242,7 @@ describe('calculateFinancialIncomeTax', () => {
       { businessType: BusinessType.FREELANCER },
     );
 
-    // 환급 예상 = 원천징수 396만 − (42만 + 4만 2,000) = 349만 8,000 > 추가 세금
+    // 환급 예상 = 원천징수 396만 − (43만 + 4만 3,000) = 348만 7,000 > 추가 세금
     expect(tax.totalAmount).toBe('734250');
     expect(tax.reserveAmount).toBe('0');
     expect(tax.monthlyReserve).toBe('0');

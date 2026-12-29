@@ -188,7 +188,7 @@ const RULE_2023: IncomeTaxRule = {
   vatRate: '0.1',
 };
 
-/** 2025년부터: 노란우산공제 소득공제 한도 상향, 고향사랑기부 연 상한 2,000만 원 */
+/** 2025년부터: 노란우산공제 소득공제 한도 상향, 고향사랑기부 연 상한 2,000만 원, 전자신고세액공제 1만 원 (2026-02-27 이후 신고분) */
 const RULE_2025: IncomeTaxRule = {
   ...RULE_2023,
   yellowUmbrellaLimits: [
@@ -198,20 +198,25 @@ const RULE_2025: IncomeTaxRule = {
     { upTo: null, limit: '2000000' },
   ],
   hometownDonationLimit: '20000000',
+  electronicFilingCredit: '10000',
 };
 
-/** 귀속연도 → 종합소득세 규칙 */
+/** 2026년 기부분부터 고향사랑기부금 10만 원 초과 20만 원 이하 40% (지방소득세 포함 44%) */
+const RULE_2026: IncomeTaxRule = {
+  ...RULE_2025,
+  hometownDonationTiers: [
+    { upTo: '200000', rate: '0.4' },
+    { upTo: null, rate: '0.15' },
+  ],
+};
+
+/** 귀속연도 → 종합소득세 규칙. 그 해 규칙을 확인했으면 앞 연도와 같은 값이어도 행을 둔다 (응답 taxRuleYear) */
 export const INCOME_TAX_RULES: Record<number, IncomeTaxRule> = {
   2023: RULE_2023,
   2025: RULE_2025,
-  // 2026년 기부분부터 고향사랑기부금 10만 원 초과 20만 원 이하 40% (지방소득세 포함 44%)
-  2026: {
-    ...RULE_2025,
-    hometownDonationTiers: [
-      { upTo: '200000', rate: '0.4' },
-      { upTo: null, rate: '0.15' },
-    ],
-  },
+  2026: RULE_2026,
+  // 2027년 지급분부터 인적용역 사업소득 원천징수 3% → 2%
+  2027: { ...RULE_2026, withholdingRate: '0.02', withholdingLocalRate: '0.002' },
 };
 
 /** 계산기가 읽는 표 묶음 (테스트는 가짜 직종을 넣은 표를 주입한다) */
@@ -227,16 +232,17 @@ export const DEFAULT_TAX_TABLES: TaxTables = {
   incomeTaxRules: INCOME_TAX_RULES,
 };
 
-/**
- * 연도별 표에서 year 이하 중 가장 최근 연도의 값. year보다 이전 연도가 없으면 가장 오래된 연도의 값
- */
-export const valueForYear = <T>(table: Record<number, T>, year: number): T => {
+/** 연도별 표에서 year에 쓰는 행의 연도: year 이하 중 가장 최근 연도, 없으면 가장 오래된 연도 */
+export const tableYearFor = (table: Record<number, unknown>, year: number): number => {
   const years = Object.keys(table)
     .map(Number)
     .sort((a, b) => a - b);
   if (years.length === 0) {
     throw new Error('연도별 표가 비어 있습니다.');
   }
-  const found = years.filter((y) => y <= year).at(-1) ?? years[0];
-  return table[found];
+  return years.filter((y) => y <= year).at(-1) ?? years[0];
 };
+
+/** 연도별 표에서 year에 쓰는 값 (tableYearFor의 행) */
+export const valueForYear = <T>(table: Record<number, T>, year: number): T =>
+  table[tableYearFor(table, year)];
