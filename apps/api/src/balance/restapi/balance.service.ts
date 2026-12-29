@@ -30,6 +30,8 @@ import {
   sumDecimals,
   todayInSeoul,
   toKrw,
+  type TradingCalendar,
+  TradingDayReader,
   toUsd,
   truncateByCurrency,
   truncateRate,
@@ -148,6 +150,7 @@ export class BalanceService {
     private readonly securityReader: SecurityReader,
     private readonly securityRefresher: SecurityRefresher,
     private readonly dailyPriceReader: DailyPriceReader,
+    private readonly tradingDayReader: TradingDayReader,
     private readonly exchangeRateReader: ExchangeRateReader,
     private readonly purchaseRateReader: PurchaseRateReader,
     private readonly saleReader: SaleReader,
@@ -376,16 +379,16 @@ export class BalanceService {
     const securities = await this.securityMapOf(
       trades.flatMap((t) => (t.isinCode ? [t.isinCode] : [])),
     );
-    // 체결일 계산용 국내 거래일: 결제일 범위(+ 앞쪽 여유 14일)를 한 번만 읽는다
+    // 체결일 계산용 국내 거래일·휴장일: 결제일 범위(+ 앞쪽 여유 14일)를 한 번만 읽는다
     const settlementDates = trades.map((t) => t.settlementDate).sort();
-    const tradingDays =
+    const korea: TradingCalendar =
       settlementDates.length > 0
-        ? await this.dailyPriceReader.findTradingDays(
+        ? await this.tradingDayReader.findCalendar(
             HolidayMarket.KR,
             addDays(settlementDates[0], -14),
             settlementDates[settlementDates.length - 1],
           )
-        : [];
+        : { tradingDays: [], holidays: new Set() };
 
     const skipped: TossSkippedTransactionDto[] = [];
     const skip = (t: TossTransactionRequest, reason: string) =>
@@ -427,7 +430,7 @@ export class BalanceService {
         skip(transaction, '수량 또는 단가 없음');
         continue;
       }
-      const date = tossTradeDate(transaction.settlementDate, tradingDays);
+      const date = tossTradeDate(transaction.settlementDate, korea);
       const trade = { transaction, security, date, quantity };
       if (isTransfer) {
         transfers.push({

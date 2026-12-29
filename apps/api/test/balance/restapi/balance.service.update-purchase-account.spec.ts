@@ -8,6 +8,7 @@ import {
   ExchangeRateReader,
   PurchaseDateBalance,
   Security,
+  TradingDayReader,
   User,
   UserBalance,
 } from '@app/common';
@@ -69,6 +70,7 @@ describe('BalanceService.updatePurchaseAccount', () => {
         SecurityReader,
         BalanceService,
         DailyPriceReader,
+        { provide: TradingDayReader, useValue: {} },
         ExchangeRateReader,
         PurchaseRateReader,
         SaleReader,

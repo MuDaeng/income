@@ -5,8 +5,10 @@ import {
   DailyPriceReader,
   DailySecurity,
   ExchangeRateReader,
+  MarketHoliday,
   PurchaseDateBalance,
   Security,
+  TradingDayReader,
   User,
   UserBalance,
 } from '@app/common';
@@ -25,6 +27,7 @@ export const bulkRegisterMocks = () => ({
   securityRepository: { findBy: vi.fn() },
   exchangeRateRepository: { findOne: vi.fn() },
   dailySecurityRepository: { findOne: vi.fn(), find: vi.fn() },
+  marketHolidayRepository: { findBy: vi.fn() },
   purchaseWriter: {
     removeByAccount: vi.fn(),
     append: vi.fn(),
@@ -36,7 +39,7 @@ export type BulkRegisterMocks = ReturnType<typeof bulkRegisterMocks>;
 
 /**
  * 일괄 등록 테스트용 BalanceService 모듈 (진짜 Reader + mock 저장소, AccountWriter는 accountProviders).
- * vi.resetAllMocks 뒤에 부르면 기본값을 채운다: 사용자 { id: 1 }, USD 환율 없음, 저장된 국내 거래일 없음(평일 계산).
+ * vi.resetAllMocks 뒤에 부르면 기본값을 채운다: 사용자 { id: 1 }, USD 환율 없음, 저장된 국내 거래일·휴장일 없음(평일 계산).
  * 테스트별 값은 이 함수 뒤에 다시 정한다
  */
 export async function createBulkRegisterModule(
@@ -45,6 +48,7 @@ export async function createBulkRegisterModule(
   mocks.userRepository.findOne.mockResolvedValue({ id: 1 });
   mocks.exchangeRateRepository.findOne.mockResolvedValue(null);
   mocks.dailySecurityRepository.find.mockResolvedValue([]);
+  mocks.marketHolidayRepository.findBy.mockResolvedValue([]);
 
   return Test.createTestingModule({
     providers: [
@@ -52,6 +56,7 @@ export async function createBulkRegisterModule(
       BalanceService,
       SecurityReader,
       DailyPriceReader,
+      TradingDayReader,
       ExchangeRateReader,
       PurchaseRateReader,
       SaleReader,
@@ -67,6 +72,10 @@ export async function createBulkRegisterModule(
       {
         provide: getRepositoryToken(DailySecurity),
         useValue: mocks.dailySecurityRepository,
+      },
+      {
+        provide: getRepositoryToken(MarketHoliday),
+        useValue: mocks.marketHolidayRepository,
       },
       {
         provide: getRepositoryToken(DailyExchangeRate),

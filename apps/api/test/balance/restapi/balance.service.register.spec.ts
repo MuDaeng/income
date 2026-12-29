@@ -10,6 +10,7 @@ import {
   PurchaseDateBalance,
   Security,
   SecurityCompany,
+  TradingDayReader,
   User,
   UserBalance,
 } from '@app/common';
@@ -75,6 +76,7 @@ describe('BalanceService.registerBalance 배당 갱신', () => {
         SecurityReader,
         BalanceService,
         DailyPriceReader,
+        { provide: TradingDayReader, useValue: {} },
         ExchangeRateReader,
         PurchaseRateReader,
         SaleReader,

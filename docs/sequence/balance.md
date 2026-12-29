@@ -327,6 +327,7 @@ sequenceDiagram
     participant SRd as SecurityReader
     participant SR as SecurityRepository
     participant DPR as DailyPriceReader
+    participant TDR as TradingDayReader
     participant DSR as DailySecurityRepository
     participant PRR as PurchaseRateReader
     participant ERR as ExchangeRateReader
@@ -378,10 +379,13 @@ sequenceDiagram
     SR->>DB: SELECT security WHERE id IN (...)
     SRd-->>BS: Security[] → Map(id)
     opt trades 있음
-        BS->>DPR: findTradingDays(KR, 가장 이른 결제일 − 14일, 가장 늦은 결제일)
+        BS->>TDR: findCalendar(KR, 가장 이른 결제일 − 14일, 가장 늦은 결제일)
+        TDR->>DPR: findTradingDays(KR, from, to)
         DPR->>DSR: find(select date, where id = 삼성전자, date BETWEEN)
         DSR->>DB: SELECT date FROM daily_security WHERE id = KR7005930003 AND date BETWEEN ? AND ?
-        DPR-->>BS: KRX 거래일 목록
+        DPR-->>TDR: KRX 거래일 목록
+        TDR->>DB: SELECT market_holiday WHERE market = KR AND date BETWEEN ? AND ?
+        TDR-->>BS: 거래일과 저장된 휴장일
     end
     loop trades
         alt isCancellation
@@ -391,7 +395,7 @@ sequenceDiagram
         else quantity 없음 또는 BUY인데 filledPrice 없음
             BS->>BS: skipped에 수량 또는 단가 없음
         else 처리 대상
-            BS->>BS: date = tossTradeDate(settlementDate, 거래일) (결제일 − 2거래일)
+            BS->>BS: date = tossTradeDate(settlementDate, 거래일·휴장일) (결제일 − 2거래일)
             BS->>BS: 입출고는 transfers, BUY는 buys(price = filledPrice), SELL은 sells
         end
     end

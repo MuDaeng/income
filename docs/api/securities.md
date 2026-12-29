@@ -67,12 +67,12 @@ Lookup is split into two public (no JWT) routes, because a name can equal anothe
 
 ## Trading days
 
-One reader and one helper file decide which days are trading days, for the KRW ex-dividend date, the last day to buy (`notifications.md`) and the overseas settlement date (`capital-gains.md`):
+One reader and one helper file decide which days are trading days, for the KRW ex-dividend date, the last day to buy (`notifications.md`), the overseas settlement date (`capital-gains.md`), the Toss trade date (`broker-import.md`) and the US holidays the price job skips (`batch.md`):
 
 - `TradingDayReader.findCalendar(market, from, to)` (`TradingDayModule`) returns `{ tradingDays, holidays }`. `tradingDays` are the dates of the stored prices of one security that is never halted (Samsung Electronics for `KR`, Apple for `US`; read through the PK). `holidays` are the `MarketHoliday` rows, filled daily by the batch job `market-holidays` (`batch.md`).
 - `libs/common/src/security/trading-day.ts` counts with them (`tradingDayBefore`, `usdSettlementDate`). Past dates follow the prices. Dates the prices do not cover (future ones, or before price collection began) skip weekends and stored holidays; without stored holidays only weekends.
 - KR holidays are known 24 days ahead, so an ex-date further away may still ignore one until then.
-- `tossTradeDate` (Toss import) uses the prices only, not the holidays (see `broker-import.md`).
+- `usdStartLookupDate` (`apps/api/src/security/price-date.ts`, start price of `/balance/returns`) does not use it on purpose. It looks at the bars of the security itself: a weekday without a bar counts as closed only when that security has a later bar, so a halted or not yet collected security keeps its 0 change until the bar arrives. The market's calendar (Apple) would give another start price there.
 
 ## Online refresh: `SecurityRefresher`
 

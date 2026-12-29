@@ -11,6 +11,7 @@ import {
   PurchaseDateBalance,
   Security,
   SecurityCompany,
+  TradingDayReader,
   User,
   UserBalance,
 } from '@app/common';
@@ -80,6 +81,7 @@ describe('BalanceService.bulkSellBalance', () => {
         SecurityReader,
         BalanceService,
         DailyPriceReader,
+        { provide: TradingDayReader, useValue: {} },
         ExchangeRateReader,
         PurchaseRateReader,
         SaleReader,

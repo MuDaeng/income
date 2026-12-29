@@ -3,6 +3,7 @@ import { Decimal } from 'decimal.js';
 import { Between, In } from 'typeorm';
 import {
   Currency,
+  HolidayMarket,
   SaleKind,
 } from '@app/common';
 import { bulkRegisterMocks, createBulkRegisterModule } from './bulk-register-module.js';
@@ -55,7 +56,7 @@ const user = { id: 1, rules: [] };
 
 describe('BalanceService.bulkRegisterToss', () => {
   const mocks = bulkRegisterMocks();
-  const { userRepository, securityRepository, exchangeRateRepository, dailySecurityRepository, purchaseWriter } = mocks;
+  const { userRepository, securityRepository, exchangeRateRepository, dailySecurityRepository, marketHolidayRepository, purchaseWriter } = mocks;
   let service: BalanceService;
 
   beforeEach(async () => {
@@ -159,6 +160,23 @@ describe('BalanceService.bulkRegisterToss', () => {
 
     expect(purchaseWriter.append).toHaveBeenCalledWith(
       expect.objectContaining({ purchaseDate: '2026-10-15' }),
+    );
+  });
+
+  it('시세가 아직 없는 결제일은 저장된 휴장일을 건너뛴다', async () => {
+    marketHolidayRepository.findBy.mockResolvedValue([{ date: '2026-12-31' }, { date: '2027-01-01' }]);
+
+    await service.bulkRegisterToss(user, {
+      confirmedTransfersOut: [],
+      transactionList: [krBuy({ settlementDate: '2027-01-05' })],
+    });
+
+    expect(marketHolidayRepository.findBy).toHaveBeenCalledWith({
+      market: HolidayMarket.KR,
+      date: Between('2026-12-22', '2027-01-05'),
+    });
+    expect(purchaseWriter.append).toHaveBeenCalledWith(
+      expect.objectContaining({ purchaseDate: '2026-12-30' }),
     );
   });
 
