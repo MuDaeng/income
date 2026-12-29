@@ -43,6 +43,7 @@ const taxOf = (
     hometownDonation: '0',
     excludeNoBookkeepingPenalty: false,
     laborInsurance: false,
+    paidNextMonth: false,
     ...overrides,
   };
   const contract = {

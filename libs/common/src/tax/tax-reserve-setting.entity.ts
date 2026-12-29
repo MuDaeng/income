@@ -97,6 +97,10 @@ export class TaxReserveSetting extends BaseTimeEntity {
     @Column({default: false})
     laborInsurance: boolean;
 
+    /** 대금을 일한 다음 달에 받는지. true면 12월분은 다음 해 지급이라 다음 해 원천징수율로 뗀다 */
+    @Column({default: false})
+    paidNextMonth: boolean;
+
     /** 앱에 없는 이자·배당의 연 합계 (세전) */
     @Column({...decimalColumn, default: 0})
     otherFinancialIncome: string;

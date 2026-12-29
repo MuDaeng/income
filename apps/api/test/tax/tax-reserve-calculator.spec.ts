@@ -31,6 +31,7 @@ const base: TaxReserveSettingInput = {
   hometownDonation: '0',
   excludeNoBookkeepingPenalty: false,
   laborInsurance: false,
+  paidNextMonth: false,
 };
 
 /** 고용·산재보험료 없는 계약 */
@@ -310,6 +311,60 @@ describe('calculateTaxReserve', () => {
       );
       expect(result).toMatchObject({ withheldTax, withheldLocalTax });
       expect(result.periods[0].monthlyDeposit).toBe(monthlyDeposit);
+    });
+  });
+
+  describe('다음 달 지급 (paidNextMonth)', () => {
+    const freelancer = { businessType: BusinessType.FREELANCER, paidNextMonth: true };
+    const contractsOf = (year: number) => [{ ...CONTRACT, start: `${year}-01` }];
+
+    it('2026년 12월분은 2027년에 지급되어 2% + 0.2%로 떼고, 5월 납부액이 그만큼 늘어난다', () => {
+      const off = calc({ ...freelancer, paidNextMonth: false, contracts: contractsOf(2026) }, [], 2026);
+      const on = calc({ ...freelancer, contracts: contractsOf(2026) }, [], 2026);
+
+      expect(off.decemberDeposit).toBeNull();
+      // 700만 × 11 × 3% + 700만 × 2%, 700만 × (1 − 2.2%)
+      expect(on).toMatchObject({
+        withheldTax: '2450000',
+        withheldLocalTax: '245000',
+        decemberDeposit: '6846000',
+        revenue: off.revenue,
+        determinedTax: off.determinedTax,
+        mayPayment: String(Number(off.mayPayment) + 70_000),
+        mayLocalPayment: String(Number(off.mayLocalPayment) + 7_000),
+      });
+      expect(on.periods[0].monthlyDeposit).toBe(off.periods[0].monthlyDeposit);
+    });
+
+    it('12월 계약의 월 금액으로 계산하고, 입금액은 보험료를 뺀다', () => {
+      const result = calc(
+        {
+          ...freelancer,
+          laborInsurance: true,
+          contracts: [
+            { ...CONTRACT, start: '2026-01', end: '2026-06', monthlyAmount: '3000000' },
+            { start: '2026-07', end: '2026-12', monthlyAmount: '5000000', employmentInsurance: '32000', industrialAccidentInsurance: '13200' },
+          ],
+        },
+        [],
+        2026,
+      );
+
+      // (4,800만 − 500만) × 3% + 500만 × 2%, 4,890,000 − 45,200
+      expect(result).toMatchObject({ withheldTax: '1390000', withheldLocalTax: '139000', decemberDeposit: '4844800' });
+    });
+
+    it.each<[string, number, Overrides]>([
+      ['다음 해 세율이 같은 연도 (2025)', 2025, freelancer],
+      ['다음 해 세율이 같은 연도 (2027)', 2027, freelancer],
+      ['세금계산서', 2026, { paidNextMonth: true }],
+      ['12월에 계약이 없음', 2026, { ...freelancer, contracts: [{ ...CONTRACT, start: '2026-01', end: '2026-11' }] }],
+    ])('%s면 결과가 꺼졌을 때와 같다 (decemberDeposit null)', (_, year, overrides) => {
+      const input = { contracts: contractsOf(year), ...overrides };
+      const on = calc(input, [], year);
+
+      expect(on.decemberDeposit).toBeNull();
+      expect(on).toEqual(calc({ ...input, paidNextMonth: false }, [], year));
     });
   });
 

@@ -56,6 +56,7 @@ const SETTING_ROW = {
   hometownDonation: '0.000000',
   excludeNoBookkeepingPenalty: false,
   laborInsurance: false,
+  paidNextMonth: false,
   otherFinancialIncome: '0.000000',
   healthInsuranceType: null,
 };
@@ -822,6 +823,30 @@ describe('TaxReserveService', () => {
 
       expect(settingRepository.save.mock.calls[0][0]).not.toHaveProperty('healthInsuranceType');
       expect(settingRepository.save.mock.calls[1][0]).toHaveProperty('healthInsuranceType', null);
+    });
+
+    it('PUT에서 paidNextMonth를 생략하면 저장할 값에 넣지 않고, 저장된 값으로 계산한다', async () => {
+      settingRepository.findOneBy.mockResolvedValue({
+        ...YEAR_2026,
+        businessType: BusinessType.FREELANCER,
+        paidNextMonth: true,
+      });
+      contractRepository.find.mockResolvedValue([{ ...CONTRACT_ROWS[1], year: 2026, start: '2026-01' }]);
+      const service = await build();
+      const { id: _id, paidNextMonth: _paid, ...fields } = YEAR_2026;
+      const input = {
+        ...fields,
+        contracts: [{ start: '2026-01', end: null, monthlyAmount: '7000000', ...NO_INSURANCE }],
+        expenses: [],
+      };
+
+      const response = await service.updateTaxReserve(USER, input);
+      await service.updateTaxReserve(USER, { ...input, paidNextMonth: false });
+
+      expect(settingRepository.save.mock.calls[0][0]).not.toHaveProperty('paidNextMonth');
+      expect(settingRepository.save.mock.calls[1][0]).toHaveProperty('paidNextMonth', false);
+      expect(response.setting?.paidNextMonth).toBe(true);
+      expect(response.result?.decemberDeposit).toBe('6846000');
     });
 
     it('PUT에서 otherFinancialIncome을 생략하면 저장할 값에 넣지 않는다', async () => {

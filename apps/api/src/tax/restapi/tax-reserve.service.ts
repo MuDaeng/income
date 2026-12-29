@@ -86,7 +86,7 @@ export class TaxReserveService {
 
   /**
    * input.year의 설정 저장과 그 연도 계약·월 지출 목록 통째 교체 (다른 연도는 그대로, 한 트랜잭션).
-   * 생략한 otherFinancialIncome·healthInsuranceType은 저장된 값을 유지한다 (save는 undefined인 컬럼을 건드리지 않는다).
+   * 생략한 paidNextMonth·otherFinancialIncome·healthInsuranceType은 저장된 값을 유지한다 (save는 undefined인 컬럼을 건드리지 않는다).
    * 응답은 input.year 기준 GET과 같다
    */
   @Transactional()
@@ -245,6 +245,7 @@ const toSettingDto = (entity: TaxReserveSetting): TaxReserveSettingDto => ({
   hometownDonation: toKrw(entity.hometownDonation),
   excludeNoBookkeepingPenalty: entity.excludeNoBookkeepingPenalty,
   laborInsurance: entity.laborInsurance,
+  paidNextMonth: entity.paidNextMonth,
   otherFinancialIncome: toKrw(entity.otherFinancialIncome),
   healthInsuranceType: entity.healthInsuranceType,
 });

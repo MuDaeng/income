@@ -78,6 +78,9 @@ export class TaxReserveSettingDto {
   @ApiProperty({ description: 'true면 특수고용(노무제공자) 고용·산재보험 본인 부담분을 계약별로 월 입금액에서 빼고, BOOK이면 필요경비에 넣는다' })
   laborInsurance: boolean;
 
+  @ApiProperty({ description: 'true면 대금을 일한 다음 달에 받는다. 12월분은 다음 해에 지급되어 다음 해 원천징수율로 뗀다 (수입은 일한 해 그대로). 기본 false' })
+  paidNextMonth: boolean;
+
   @ApiProperty({ description: '앱에 없는 이자·배당의 연 합계 (세전, 원). 기본 0' })
   otherFinancialIncome: string;
 
@@ -118,7 +121,7 @@ export class TaxReservePeriodDto {
   @ApiProperty({ description: '월 고용·산재보험료 = 계약의 employmentInsurance + industrialAccidentInsurance (설정 laborInsurance false면 0)' })
   monthlyLaborInsurance: string;
 
-  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, 2027년부터 × 0.978, VAT_INVOICE × 1.1) − monthlyLaborInsurance' })
+  @ApiProperty({ description: '월 입금액 (FREELANCER 월 계약금 × 0.967, 2027년부터 × 0.978, VAT_INVOICE × 1.1) − monthlyLaborInsurance. paidNextMonth여도 그 해 세율로 계산한 값이며, 12월분 실제 입금액은 result.decemberDeposit' })
   monthlyDeposit: string;
 
   @ApiProperty({ description: '월 적립액 = ceil(monthlyAmount × reserveTotal / revenue)' })
@@ -289,11 +292,14 @@ export class TaxReserveResultDto {
   @ApiProperty({ description: '지방소득세 = determinedTax × 10%' })
   localTax: string;
 
-  @ApiProperty({ description: '원천징수 소득세 (FREELANCER revenue × 3%, 2027년부터 2%, VAT_INVOICE 0)' })
+  @ApiProperty({ description: '원천징수 소득세 (FREELANCER revenue × 3%, 2027년부터 2%, VAT_INVOICE 0). paidNextMonth면 12월분은 다음 해 세율' })
   withheldTax: string;
 
-  @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, 2027년부터 0.2%, VAT_INVOICE 0)' })
+  @ApiProperty({ description: '원천징수 지방소득세 (FREELANCER revenue × 0.3%, 2027년부터 0.2%, VAT_INVOICE 0). paidNextMonth면 12월분은 다음 해 세율' })
   withheldLocalTax: string;
+
+  @ApiProperty({ type: String, nullable: true, description: '12월분의 실제 입금액 (다음 해 1월에 받음) = 12월 월 계약금 × (1 − 다음 해 원천징수율) − monthlyLaborInsurance. paidNextMonth이고 FREELANCER이고 12월에 계약이 있고 다음 해 원천징수율이 올해와 다를 때만 값이 있고(현재 2026년만), 아니면 null' })
+  decemberDeposit: string | null;
 
   @ApiProperty({ description: '11월 중간예납 = previousYearTax / 2. 없거나 50만 원 미만이면 0 (소액부징수, 5월에 합산 납부)' })
   interimPrepayment: string;

@@ -66,6 +66,8 @@ export interface TaxReserveSettingInput {
   excludeNoBookkeepingPenalty: boolean;
   /** 노무제공자 고용·산재보험 본인 부담분 반영 (계약별 월 보험료) */
   laborInsurance: boolean;
+  /** 대금을 일한 다음 달에 받는지 (12월분은 다음 해 원천징수율) */
+  paidNextMonth: boolean;
 }
 
 /**
@@ -153,6 +155,7 @@ export interface TaxReserveResult {
   localTax: string;
   withheldTax: string;
   withheldLocalTax: string;
+  decemberDeposit: string | null;
   interimPrepayment: string;
   mayPayment: string;
   mayLocalPayment: string;
@@ -252,6 +255,14 @@ const hometownDonationExpenseOf = (
       max0(incomeBefore),
     ),
   );
+
+/** 프리랜서 원천징수율 = 소득세 + 지방소득세 */
+const totalWithholdingRateOf = (rule: IncomeTaxRule): Decimal =>
+  new Decimal(rule.withholdingRate).plus(rule.withholdingLocalRate);
+
+/** 원천징수하고 받는 금액 (원 단위 버림) */
+const depositAfterWithholding = (rule: IncomeTaxRule, amount: Decimal.Value): Decimal =>
+  new Decimal(toKrw(new Decimal(1).minus(totalWithholdingRateOf(rule)).times(amount)));
 
 /** 과세표준이 속한 누진세율 구간 */
 const bracketOf = (brackets: TaxBracket[], taxBase: Decimal) =>
@@ -485,10 +496,29 @@ export const calculateTaxReserve = (
 
   // 8. 기납부
   const freelancer = setting.businessType === BusinessType.FREELANCER;
-  const withheldTax = freelancer ? toKrw(revenue.times(rule.withholdingRate)) : '0';
-  const withheldLocalTax = freelancer
-    ? toKrw(revenue.times(rule.withholdingLocalRate))
-    : '0';
+  // 원천징수는 지급하는 날의 세율이라, 다음 달에 받으면 12월분만 다음 해 세율로 뗀다 (수입은 일한 해 그대로)
+  const december = setting.paidNextMonth
+    ? clipped.find((period) => period.end === `${year}-12`)
+    : undefined;
+  const decemberAmount = new Decimal(december?.monthlyAmount ?? 0);
+  const nextRule = valueForYear(tables.incomeTaxRules, year + 1);
+  const withheldOf = (rateOf: (row: IncomeTaxRule) => string): string =>
+    freelancer
+      ? toKrw(
+          revenue
+            .minus(decemberAmount)
+            .times(rateOf(rule))
+            .plus(decemberAmount.times(rateOf(nextRule))),
+        )
+      : '0';
+  const withheldTax = withheldOf((row) => row.withholdingRate);
+  const withheldLocalTax = withheldOf((row) => row.withholdingLocalRate);
+  const decemberDeposit =
+    december && freelancer && !totalWithholdingRateOf(nextRule).eq(totalWithholdingRateOf(rule))
+      ? depositAfterWithholding(nextRule, december.monthlyAmount)
+          .minus(monthlyLaborInsuranceOf(december))
+          .toFixed(0)
+      : null;
   // 중간예납 = 전년도 결정세액의 1/2. 50만 원 미만이면 걷지 않아 5월에 한꺼번에 낸다 (소액부징수)
   const halfOfPreviousTax =
     setting.previousYearTax === null ? '0' : toKrw(new Decimal(setting.previousYearTax).div(2));
@@ -510,14 +540,10 @@ export const calculateTaxReserve = (
     const monthlyReserve = revenue.isZero()
       ? new Decimal(0)
       : monthlyAmount.times(reserveTotal).div(revenue).ceil();
-    const monthlyDeposit = new Decimal(
-      toKrw(
-        freelancer
-          ? monthlyAmount.times(
-              new Decimal(1).minus(rule.withholdingRate).minus(rule.withholdingLocalRate),
-            )
-          : monthlyAmount.times(new Decimal(1).plus(rule.vatRate)),
-      ),
+    const monthlyDeposit = (
+      freelancer
+        ? depositAfterWithholding(rule, monthlyAmount)
+        : new Decimal(toKrw(monthlyAmount.times(new Decimal(1).plus(rule.vatRate))))
     )
       .minus(monthlyLaborInsurance)
       .toFixed(0);
@@ -585,6 +611,7 @@ export const calculateTaxReserve = (
     localTax,
     withheldTax,
     withheldLocalTax,
+    decemberDeposit,
     interimPrepayment,
     mayPayment: mayPayment.toFixed(0),
     mayLocalPayment: mayLocalPayment.toFixed(0),

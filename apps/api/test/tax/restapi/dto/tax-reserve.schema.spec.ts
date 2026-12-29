@@ -61,6 +61,14 @@ describe('updateTaxReserveSchema', () => {
     expect(updateTaxReserveSchema.safeParse({ ...minimal, otherFinancialIncome: '-1' }).success).toBe(false);
   });
 
+  it('paidNextMonth는 생략하면 채우지 않고(저장값 유지), 주면 그대로 받는다', () => {
+    expect(updateTaxReserveSchema.parse(minimal)).not.toHaveProperty('paidNextMonth');
+    for (const paidNextMonth of [true, false]) {
+      expect(updateTaxReserveSchema.parse({ ...minimal, paidNextMonth }).paidNextMonth).toBe(paidNextMonth);
+    }
+    expect(updateTaxReserveSchema.safeParse({ ...minimal, paidNextMonth: null }).success).toBe(false);
+  });
+
   it('healthInsuranceType은 생략하면 채우지 않고(저장값 유지), 유형이나 null을 받는다', () => {
     expect(updateTaxReserveSchema.parse(minimal)).not.toHaveProperty('healthInsuranceType');
     for (const healthInsuranceType of ['REGIONAL', 'EMPLOYEE', null]) {
