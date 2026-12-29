@@ -24,6 +24,13 @@ import {
   batchHistorySchema,
 } from './dto/batch-history.schema.js';
 import { ClientTokenItemDto } from './dto/client-token.dto.js';
+import { HighDividendCompanyItemDto } from './dto/high-dividend-company.dto.js';
+import {
+  type HighDividendCompanyKeyRequest,
+  highDividendCompanyKeySchema,
+  type RegisterHighDividendCompanyRequest,
+  registerHighDividendCompanySchema,
+} from './dto/high-dividend-company.schema.js';
 import { PriceSearchItemDto } from './dto/price-search.dto.js';
 import { RequestLogItemDto } from './dto/request-log.dto.js';
 import {
@@ -128,6 +135,41 @@ export class AdminController {
     query: TaxFreeDividendKeyRequest,
   ): Promise<void> {
     return this.adminService.deleteTaxFreeDividend(query);
+  }
+
+  @Get('high-dividend-companies')
+  @ApiOperation({
+    summary:
+      '고배당기업 지정 목록 (관리자): 종목 + 배당 지급연도, 연도 최신순·종목순',
+  })
+  @ApiOkResponse({ type: [HighDividendCompanyItemDto] })
+  getHighDividendCompanies(): Promise<HighDividendCompanyItemDto[]> {
+    return this.adminService.getHighDividendCompanies();
+  }
+
+  @Post('high-dividend-companies')
+  @ApiOperation({
+    summary:
+      '고배당기업 등록 (관리자): 그 해에 지급된 그 종목의 배당을 분리과세 신청 대상으로 본다. KRW 개별주식만(ETF·리츠 등은 400), 같은 종목·연도면 메모를 덮어씀',
+  })
+  @ApiCreatedResponse({ type: HighDividendCompanyItemDto })
+  registerHighDividendCompany(
+    @Body({ schema: registerHighDividendCompanySchema })
+    body: RegisterHighDividendCompanyRequest,
+  ): Promise<HighDividendCompanyItemDto> {
+    return this.adminService.registerHighDividendCompany(body);
+  }
+
+  @Delete('high-dividend-companies')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: '고배당기업 지정 삭제 (관리자): 종목 + 배당 지급연도',
+  })
+  deleteHighDividendCompany(
+    @Query({ schema: highDividendCompanyKeySchema })
+    query: HighDividendCompanyKeyRequest,
+  ): Promise<void> {
+    return this.adminService.deleteHighDividendCompany(query);
   }
 
   @Get('stock-splits')

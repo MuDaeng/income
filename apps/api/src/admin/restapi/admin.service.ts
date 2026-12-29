@@ -12,6 +12,7 @@ import {
   Currency,
   dateRangeFilter,
   escapeLike,
+  HighDividendCompany,
   parseKstDateTime,
   RequestLog,
   SearchType,
@@ -22,9 +23,15 @@ import {
   TaxFreeDividend,
   upsertInChunks,
 } from '@app/common';
+import { isDomesticStock } from '../../security/domestic-stock.js';
 import type { BatchHistoryItemDto } from './dto/batch-history.dto.js';
 import type { BatchHistoryRequest } from './dto/batch-history.schema.js';
 import type { ClientTokenItemDto } from './dto/client-token.dto.js';
+import type { HighDividendCompanyItemDto } from './dto/high-dividend-company.dto.js';
+import type {
+  HighDividendCompanyKeyRequest,
+  RegisterHighDividendCompanyRequest,
+} from './dto/high-dividend-company.schema.js';
 import type { PriceSearchItemDto } from './dto/price-search.dto.js';
 import type { RequestLogItemDto } from './dto/request-log.dto.js';
 import type { RequestLogRequest } from './dto/request-log.schema.js';
@@ -56,6 +63,8 @@ export class AdminService {
     private readonly requestLogRepository: Repository<RequestLog>,
     @InjectRepository(StockSplit)
     private readonly stockSplitRepository: Repository<StockSplit>,
+    @InjectRepository(HighDividendCompany)
+    private readonly highDividendCompanyRepository: Repository<HighDividendCompany>,
   ) {}
 
   /** 배치 실행 이력, 시작 시각 최신순 limit건. name·status를 주면 그 조건으로 거른다 */
@@ -193,6 +202,64 @@ export class AdminService {
     }
   }
 
+  /** 고배당기업 지정 목록: 배당 지급연도 최신순, 같으면 종목 id순 */
+  async getHighDividendCompanies(): Promise<HighDividendCompanyItemDto[]> {
+    const companies = await this.highDividendCompanyRepository.find({
+      order: { year: 'DESC', securityId: 'ASC' },
+    });
+    if (companies.length === 0) {
+      return [];
+    }
+    const securities = await this.securitiesOf(
+      companies.map(({ securityId }) => securityId),
+    );
+    return companies.map((company) =>
+      toHighDividendCompanyItem(company, securities.get(company.securityId)),
+    );
+  }
+
+  /**
+   * 고배당기업 지정 등록. KRW 개별주식만 (ETF·리츠·외국 법인은 법에서 제외, isDomesticStock).
+   * 같은 종목·연도가 있으면 메모를 덮어쓴다 (생략하면 null로)
+   */
+  async registerHighDividendCompany(
+    input: RegisterHighDividendCompanyRequest,
+  ): Promise<HighDividendCompanyItemDto> {
+    const { securityId, year, memo } = input;
+    const security = await this.securityRepository.findOne({
+      select: { id: true, name: true, symbol: true, currency: true, type: true },
+      where: { id: securityId },
+    });
+    if (!security) {
+      throw new NotFoundException(`종목을 찾을 수 없습니다: ${securityId}`);
+    }
+    if (!isDomesticStock(security)) {
+      throw new BadRequestException(
+        '고배당기업은 원화(KRW) 개별주식만 지정할 수 있습니다. (ETF·리츠 등 제외)',
+      );
+    }
+    await upsertInChunks(
+      this.highDividendCompanyRepository,
+      [{ securityId, year, memo: memo ?? null }],
+      ['securityId', 'year'],
+    );
+    const saved = await this.highDividendCompanyRepository.findOneOrFail({
+      where: { securityId, year },
+    });
+    return toHighDividendCompanyItem(saved, security);
+  }
+
+  /** 고배당기업 지정 하나 삭제. 없으면 404 */
+  async deleteHighDividendCompany(input: HighDividendCompanyKeyRequest): Promise<void> {
+    const { affected } = await this.highDividendCompanyRepository.delete({
+      securityId: input.securityId,
+      year: input.year,
+    });
+    if (!affected) {
+      throw new NotFoundException('고배당기업 지정을 찾을 수 없습니다.');
+    }
+  }
+
   /** 주식 분할·병합 목록 (자동 수집분 포함): 적용일 최신순, 같으면 종목 id순 */
   async getStockSplits(): Promise<StockSplitItemDto[]> {
     const splits = await this.stockSplitRepository.find({
@@ -257,7 +324,7 @@ export class AdminService {
     await this.stockSplitRepository.delete(key);
   }
 
-  /** 종목 id → 이름·심볼 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·StockSplit은 표시용 값만 필요해 따로 읽는다). 없는 종목은 빠진다 */
+  /** 종목 id → 이름·심볼 Map (SecuritySearch는 Security와 관계가 없고, TaxFreeDividend·HighDividendCompany·StockSplit은 표시용 값만 필요해 따로 읽는다). 없는 종목은 빠진다 */
   private async securitiesOf(
     ids: string[],
   ): Promise<Map<string, SecurityLabel>> {
@@ -285,6 +352,19 @@ const toStockSplitItem = (
   source: split.source,
   createdAt: split.createdAt,
   updatedAt: split.updatedAt,
+});
+
+const toHighDividendCompanyItem = (
+  company: HighDividendCompany,
+  security: SecurityLabel | undefined,
+): HighDividendCompanyItemDto => ({
+  securityId: company.securityId,
+  name: security?.name ?? null,
+  symbol: security?.symbol ?? null,
+  year: company.year,
+  memo: company.memo,
+  createdAt: company.createdAt,
+  updatedAt: company.updatedAt,
 });
 
 const toTaxFreeDividendItem = (

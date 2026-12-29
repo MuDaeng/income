@@ -212,6 +212,105 @@ sequenceDiagram
     AC-->>C: 204 No Content
 ```
 
+## GET /admin/high-dividend-companies
+
+관리자가 지정한 고배당기업 목록을 배당 지급연도 최신순, 종목 id 순으로 돌려준다.
+
+- 인증: JWT + 관리자
+- 입력: 없음
+- 응답: `HighDividendCompanyItemDto[]` (`securityId`, `name`, `symbol`, `year`, `memo`, `createdAt`, `updatedAt`)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant HDR as HighDividendCompanyRepository
+    participant SR as SecurityRepository
+    participant DB as MySQL
+    C->>AC: GET /admin/high-dividend-companies → getHighDividendCompanies()
+    AC->>AS: getHighDividendCompanies()
+    AS->>HDR: find(order year DESC·securityId ASC)
+    HDR->>DB: SELECT high_dividend_company
+    HDR-->>AS: HighDividendCompany[]
+    alt 지정 없음
+        AS-->>AC: []
+    else 있음
+        AS->>AS: securitiesOf(ids)
+        AS->>SR: find(select id·name·symbol, where id IN (...))
+        SR->>DB: SELECT id, name, symbol FROM security WHERE id IN (...)
+        SR-->>AS: Security[] → Map(id → 이름·심볼)
+        AS->>AS: toHighDividendCompanyItem(company, 종목 또는 undefined)
+        AS-->>AC: HighDividendCompanyItemDto[]
+    end
+    AC-->>C: 200 HighDividendCompanyItemDto[]
+```
+
+## POST /admin/high-dividend-companies
+
+KRW 개별주식을 그 배당 지급연도의 고배당기업으로 등록한다. 같은 종목·연도가 있으면 메모를 덮어쓴다(생략하면 null).
+
+- 인증: JWT + 관리자
+- 입력: body `registerHighDividendCompanySchema` (`securityId`, `year` 2026~2029, `memo?`)
+- 응답: 201 `HighDividendCompanyItemDto`
+- 예외: 종목 없음 404, KRW 개별주식이 아닌 종목(ETF·리츠 포함) 400
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant SR as SecurityRepository
+    participant HDR as HighDividendCompanyRepository
+    participant DB as MySQL
+    C->>AC: POST /admin/high-dividend-companies { securityId, year, memo? } → registerHighDividendCompany(body)
+    AC->>AS: registerHighDividendCompany(body)
+    AS->>SR: findOne(select id·name·symbol·currency·type, where id = securityId)
+    SR->>DB: SELECT id, name, symbol, currency, type FROM security WHERE id = ?
+    SR-->>AS: Security 또는 null
+    alt 종목 없음
+        AS-->>C: 404 종목을 찾을 수 없습니다
+    else KRW 개별주식 아님 (isDomesticStock)
+        AS-->>C: 400 원화(KRW) 개별주식만 지정할 수 있습니다
+    end
+    AS->>HDR: upsert({ securityId, year, memo 또는 null }, [securityId, year])
+    HDR->>DB: INSERT ... ON DUPLICATE KEY UPDATE
+    AS->>HDR: findOneOrFail(where securityId·year)
+    HDR->>DB: SELECT high_dividend_company WHERE securityId = ? AND year = ?
+    HDR-->>AS: HighDividendCompany
+    AS->>AS: toHighDividendCompanyItem(saved, security)
+    AS-->>AC: HighDividendCompanyItemDto
+    AC-->>C: 201 HighDividendCompanyItemDto
+```
+
+## DELETE /admin/high-dividend-companies
+
+종목 + 배당 지급연도로 고배당기업 지정 하나를 지운다.
+
+- 인증: JWT + 관리자
+- 입력: query `highDividendCompanyKeySchema` (`securityId`, `year`)
+- 응답: 204 No Content
+- 예외: 지정 없음 404
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AC as AdminController
+    participant AS as AdminService
+    participant HDR as HighDividendCompanyRepository
+    participant DB as MySQL
+    C->>AC: DELETE /admin/high-dividend-companies?securityId&year → deleteHighDividendCompany(query)
+    AC->>AS: deleteHighDividendCompany(query)
+    AS->>HDR: delete({ securityId, year })
+    HDR->>DB: DELETE FROM high_dividend_company WHERE securityId = ? AND year = ?
+    HDR-->>AS: { affected }
+    alt affected = 0
+        AS-->>C: 404 고배당기업 지정을 찾을 수 없습니다.
+    end
+    AS-->>AC: void
+    AC-->>C: 204 No Content
+```
+
 ## GET /admin/stock-splits
 
 주식 분할·병합 목록을 적용일 최신순으로 돌려준다. 자동 수집분(KIS·MASSIVE)도 포함한다.

@@ -7,9 +7,11 @@ import {
   ClientType,
   type RequestLog,
   Currency,
+  type HighDividendCompany,
   SearchType,
   type Security,
   type SecuritySearch,
+  SecurityType,
   type StockSplit,
   StockSplitSource,
   type TaxFreeDividend,
@@ -26,6 +28,7 @@ describe('AdminService.getBatchHistories', () => {
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
     {} as Repository<StockSplit>,
+    {} as Repository<HighDividendCompany>,
   );
 
   beforeEach(() => {
@@ -69,6 +72,7 @@ describe('AdminService.getPriceSearches', () => {
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
     {} as Repository<StockSplit>,
+    {} as Repository<HighDividendCompany>,
   );
   const createdAt = new Date('2026-11-01T00:00:00Z');
   const updatedAt = new Date('2026-11-17T07:00:00Z');
@@ -127,6 +131,7 @@ describe('AdminService.getClientTokens', () => {
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
     {} as Repository<StockSplit>,
+    {} as Repository<HighDividendCompany>,
   );
 
   beforeEach(() => {
@@ -172,6 +177,7 @@ describe('AdminService 비과세 배당 지정', () => {
     taxFreeDividendRepository as unknown as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
     {} as Repository<StockSplit>,
+    {} as Repository<HighDividendCompany>,
   );
   const createdAt = new Date('2026-11-30T10:00:00+09:00');
   const updatedAt = new Date('2026-11-30T11:00:00+09:00');
@@ -254,6 +260,96 @@ describe('AdminService 비과세 배당 지정', () => {
   });
 });
 
+describe('AdminService 고배당기업 지정', () => {
+  const highDividendCompanyRepository = {
+    find: vi.fn(),
+    upsert: vi.fn(),
+    findOneOrFail: vi.fn(),
+    delete: vi.fn(),
+  };
+  const securityRepository = { find: vi.fn(), findOne: vi.fn() };
+  const service = new AdminService(
+    {} as Repository<BatchHistory>,
+    {} as Repository<SecuritySearch>,
+    securityRepository as unknown as Repository<Security>,
+    {} as Repository<ClientToken>,
+    {} as Repository<TaxFreeDividend>,
+    {} as Repository<RequestLog>,
+    {} as Repository<StockSplit>,
+    highDividendCompanyRepository as unknown as Repository<HighDividendCompany>,
+  );
+  const createdAt = new Date('2026-12-29T10:00:00+09:00');
+  const updatedAt = createdAt;
+  const key = { securityId: 'KR7005930003', year: 2026 };
+  const samsung = {
+    id: key.securityId, name: '삼성전자', symbol: '005930', currency: Currency.KRW, type: SecurityType.STOCK,
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('목록은 연도 최신순·종목순으로 읽고 종목명·코드를 붙인다. 없으면 종목을 조회하지 않는다', async () => {
+    highDividendCompanyRepository.find.mockResolvedValueOnce([
+      { ...key, year: 2027, memo: null, createdAt, updatedAt },
+      { ...key, memo: '공시', createdAt, updatedAt },
+      { securityId: 'KR7000000009', year: 2026, memo: null, createdAt, updatedAt },
+    ]);
+    securityRepository.find.mockResolvedValue([samsung]);
+
+    expect(await service.getHighDividendCompanies()).toEqual([
+      { ...key, name: '삼성전자', symbol: '005930', year: 2027, memo: null, createdAt, updatedAt },
+      { ...key, name: '삼성전자', symbol: '005930', memo: '공시', createdAt, updatedAt },
+      { securityId: 'KR7000000009', name: null, symbol: null, year: 2026, memo: null, createdAt, updatedAt },
+    ]);
+    expect(highDividendCompanyRepository.find).toHaveBeenCalledWith({
+      order: { year: 'DESC', securityId: 'ASC' },
+    });
+
+    highDividendCompanyRepository.find.mockResolvedValueOnce([]);
+    expect(await service.getHighDividendCompanies()).toEqual([]);
+    expect(securityRepository.find).toHaveBeenCalledTimes(1);
+  });
+
+  it('등록은 (종목, 연도)로 upsert하고, 생략한 memo는 null로 덮어쓴다', async () => {
+    securityRepository.findOne.mockResolvedValue(samsung);
+    highDividendCompanyRepository.findOneOrFail.mockResolvedValue({ ...key, memo: null, createdAt, updatedAt });
+
+    expect(await service.registerHighDividendCompany(key)).toEqual({
+      ...key, name: '삼성전자', symbol: '005930', memo: null, createdAt, updatedAt,
+    });
+    expect(highDividendCompanyRepository.upsert).toHaveBeenCalledWith(
+      [{ ...key, memo: null, updatedIp: null }],
+      ['securityId', 'year'],
+    );
+  });
+
+  it('없는 종목은 404, KRW 개별주식이 아니면 400이고 저장하지 않는다', async () => {
+    securityRepository.findOne.mockResolvedValueOnce(null);
+    await expect(service.registerHighDividendCompany(key)).rejects.toBeInstanceOf(NotFoundException);
+
+    for (const security of [
+      { ...samsung, currency: Currency.USD },
+      { ...samsung, type: SecurityType.ETF },
+      { ...samsung, type: SecurityType.REIT },
+      { ...samsung, type: SecurityType.FOREIGN_STOCK },
+    ]) {
+      securityRepository.findOne.mockResolvedValueOnce(security);
+      await expect(service.registerHighDividendCompany(key)).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(highDividendCompanyRepository.upsert).not.toHaveBeenCalled();
+  });
+
+  it('삭제는 (종목, 연도)로 지우고, 없으면 404', async () => {
+    highDividendCompanyRepository.delete.mockResolvedValueOnce({ affected: 1 });
+    await service.deleteHighDividendCompany(key);
+    expect(highDividendCompanyRepository.delete).toHaveBeenCalledWith(key);
+
+    highDividendCompanyRepository.delete.mockResolvedValueOnce({ affected: 0 });
+    await expect(service.deleteHighDividendCompany(key)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
 describe('AdminService 주식 분할', () => {
   const securityRepository = { find: vi.fn(), findOne: vi.fn() };
   const stockSplitRepository = {
@@ -271,6 +367,7 @@ describe('AdminService 주식 분할', () => {
     {} as Repository<TaxFreeDividend>,
     {} as Repository<RequestLog>,
     stockSplitRepository as unknown as Repository<StockSplit>,
+    {} as Repository<HighDividendCompany>,
   );
   const createdAt = new Date('2026-12-28T10:00:00+09:00');
   const updatedAt = createdAt;

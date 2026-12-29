@@ -6,6 +6,7 @@ import {
   Dividend,
   DomesticDividendModule,
   ExchangeRateReader,
+  HighDividendCompany,
   KisModule,
   Security,
   SecuritySearch,
@@ -20,6 +21,7 @@ import { DailySecurityService } from './restapi/daily-security.service.js';
 import { DividendReader } from './dividend.reader.js';
 import { DividendService } from './restapi/dividend.service.js';
 import { DividendController } from './restapi/dividend.controller.js';
+import { HighDividendCompanyReader } from './high-dividend-company.reader.js';
 import { SecurityReader } from './security.reader.js';
 import { SecurityRefresher } from './security.refresher.js';
 import { SecurityController } from './restapi/security.controller.js';
@@ -41,6 +43,7 @@ import { StockSplitReader } from './stock-split.reader.js';
       Dividend,
       SecuritySearch,
       TaxFreeDividend,
+      HighDividendCompany,
       StockSplit,
     ]),
     KisModule,
@@ -61,6 +64,7 @@ import { StockSplitReader } from './stock-split.reader.js';
     DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
+    HighDividendCompanyReader,
     StockSplitReader,
     SecurityReader,
   ],
@@ -70,6 +74,7 @@ import { StockSplitReader } from './stock-split.reader.js';
     DividendReader,
     ExchangeRateReader,
     TaxFreeDividendReader,
+    HighDividendCompanyReader,
     StockSplitReader,
     SecurityReader,
   ],

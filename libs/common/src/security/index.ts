@@ -9,6 +9,7 @@ export * from './dividend-type.enum.js';
 export * from './dividend.entity.js';
 export * from './tax-free-dividend.entity.js';
 export * from './tax-free-dividend.reader.js';
+export * from './high-dividend-company.entity.js';
 export * from './stock-split-source.enum.js';
 export * from './stock-split.entity.js';
 export * from './stock-split.writer.js';

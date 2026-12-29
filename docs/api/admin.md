@@ -54,6 +54,26 @@ See `dividends.md` (Tax-free dividends). `from`/`to` are record dates.
 
 204. None → 404.
 
+## High-dividend companies (고배당기업)
+
+A company registered here makes its dividends of that payment year count as 고배당기업 dividends (조세특례제한법 §104의27) in the `/tax-reserve` comparison (`tax-reserve.md`). No API gives this flag, so an admin copies it from the KIND list (https://kind.krx.co.kr/valueup/dividend.do?method=valueupHighDividendMain). Entity `HighDividendCompany` (`libs/common/src/security/high-dividend-company.entity.ts`), PK `securityId` + `year`.
+
+### `GET /admin/high-dividend-companies`
+
+`AdminService.getHighDividendCompanies` → `[{ securityId, name, symbol, year, memo, createdAt, updatedAt }]`, newest `year` first, then `securityId`. `name` and `symbol` are null if the security is missing.
+
+### `POST /admin/high-dividend-companies`
+
+201, body `admin/restapi/dto/high-dividend-company.schema.ts` = `{ securityId, year, memo? }`. `year` is the payment year, 2026–2029 (400 outside).
+
+- Unknown security → 404.
+- Anything but a KRW `SecurityType.STOCK` → 400 (`isDomesticStock`): the law leaves out ETFs, REITs, investment companies and foreign corporations.
+- Upserts by (`securityId`, `year`) and overwrites `memo` (omitted = null).
+
+### `DELETE /admin/high-dividend-companies?securityId&year`
+
+204. None → 404.
+
 ## Stock splits
 
 See `stock-splits.md`. `ratioFrom` old shares become `ratioTo` new shares.

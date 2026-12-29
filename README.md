@@ -21,7 +21,7 @@
 - **월별 잔고**: 월말별 원금·평가금액·누적 배당금
 - **주식 분할·병합 반영**: 분할만으로 평가금액·원금·수익률·배당이 바뀌지 않게 수량을 시세 날짜 기준으로 환산 (미국은 Massive, 국내 액면분할은 KIS에서 자동 수집, ETF 분할·무상증자는 관리자가 등록)
 - **알림**: 배당락일 직전 거래일, 배당 지급 예정일, 배당 감소 공시를 웹 푸시로 알림 (종류별로 동의한 사용자만, 관리자는 배치 실패 알림도. `.env`에 VAPID 키가 없으면 꺼짐)
-- **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정, 주식 분할·병합 등록 (`admin` 권한 사용자만)
+- **관리자**: 배치 실행 이력, 종목별 국내 시세 조회 이력, 감액배당(비과세) 기간 지정, 고배당기업 지정, 주식 분할·병합 등록 (`admin` 권한 사용자만)
 - **데이터 자동 수집**: 매일 종목 목록·국내/미국 시세·환율·미국 배당·미국 주식 분할을 가져오는 배치, 조회 시 국내 배당·액면분할을 하루 한 번 갱신하고 국내·미국 시세 하루치를 KIS로 보충(미국은 배치 전 오전 공백을 채움)(전량 매도 후 1년이 지난 종목은 갱신하지 않음) (API에는 수집용 엔드포인트가 없음)
 - **보안**: Google 로그인 CSRF 방지(state 쿠키), IP별 요청 수 제한(기본 분당 100회, 인증·공개 조회 API는 더 낮게)
 
@@ -123,6 +123,9 @@ deploy/    Nginx 설정, GoAccess·oauth2-proxy·Logdy systemd 유닛, Logdy 열
 | GET | `/admin/tax-free-dividends` | 감액배당(비과세) 지정 목록 (관리자) |
 | POST | `/admin/tax-free-dividends` | 감액배당(비과세) 기간 등록 (관리자, `{ securityId, from, to?, memo? }`, KRW 종목만, 배당 기준일 기준) |
 | DELETE | `/admin/tax-free-dividends` | 감액배당(비과세) 기간 삭제 (관리자, `?securityId&from`) |
+| GET | `/admin/high-dividend-companies` | 고배당기업 지정 목록 (관리자) |
+| POST | `/admin/high-dividend-companies` | 고배당기업 등록 (관리자, `{ securityId, year, memo? }`, 원화 개별주식만, 배당 지급연도 2026~2029) |
+| DELETE | `/admin/high-dividend-companies` | 고배당기업 지정 삭제 (관리자, `?securityId&year`) |
 | GET | `/admin/stock-splits` | 주식 분할·병합 목록, 자동 수집분 포함 (관리자) |
 | POST | `/admin/stock-splits` | 주식 분할·병합 등록 (관리자, `{ securityId, effectiveDate, ratioFrom, ratioTo }`, 옛 `ratioFrom`주 → 새 `ratioTo`주) |
 | DELETE | `/admin/stock-splits` | 직접 등록한 분할·병합 삭제 (관리자, `?securityId&effectiveDate`, 자동 수집분은 400) |

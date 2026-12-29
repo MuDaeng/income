@@ -2,7 +2,7 @@
 
 Feature folder `apps/api/src/security/` (`SecurityModule`). `DailySecurity` and `DailyExchangeRate` live in `libs/common/src/security/`, so their controllers/services (`daily-security.*`, `exchange-rate.*`) sit flat in `security/`.
 
-`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader` and `TradingDayReader` (through `TradingDayModule`), `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order), `StockSplitReader` and `TaxFreeDividendReader`.
+`SecurityModule` exports only implementation-layer classes: `SecurityRefresher`, `DailyPriceReader` and `TradingDayReader` (through `TradingDayModule`), `ExchangeRateReader`, `SecurityReader` (`findByIds`, `findSupportedByIds` = KRW·USD only, ISIN order), `StockSplitReader`, `TaxFreeDividendReader` and `HighDividendCompanyReader` (`findSecurityIds(year)`).
 
 ## Security lookup
 
