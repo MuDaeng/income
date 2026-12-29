@@ -12,7 +12,7 @@ Run both checks once, after finishing the work and before reporting it, on the t
 Look for duplicated source: the same or nearly the same function/expression in two or more places (e.g. a private helper re-implementing one in `libs/common/src/base/`, the same inline calculation repeated). Report in two groups:
 
 - **확장 가능성 있음 (공통화 대상):** generic logic used, or likely to be used, in several places (date/money/decimal math, parsing of external API values, sorted-list lookups, chunking/retry). Name each copy (`file:line`), the shared helper it should become and where it goes (`libs/common/src/base/` or the domain folder of `libs/common`, following the Shared helpers and barrel rules in `CLAUDE.md`), and whether existing tests cover it.
-- **확장 가능성 없음 (유지):** code that only looks alike: a domain rule specific to one market/endpoint (e.g. `priceLookupDate`, `krwTradingDayBefore`, `tossTradeDate`), a one-off used in a single place, or similar shapes with different meaning. Say briefly why each stays.
+- **확장 가능성 없음 (유지):** code that only looks alike: a domain rule specific to one market/endpoint (e.g. `priceLookupDate`, `tradingDayBefore`, `tossTradeDate`), a one-off used in a single place, or similar shapes with different meaning. Say briefly why each stays.
 
 If nothing is duplicated, say so in one line.
 
