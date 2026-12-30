@@ -18,6 +18,7 @@ import {
   isEntitled,
   isTaxedAccount,
   isTaxFree,
+  mergeSamePaymentDate,
   NotificationType,
   parseKstDateTime,
   PurchaseDateBalance,
@@ -340,15 +341,13 @@ export class DividendNotificationCalculator {
         today,
       ),
     });
-    return announced.filter((dividend) =>
-      isDividendCut(
-        history
-          .get(dividend.id)!
-          .filter(({ paymentDate }) => paymentDate < dividend.paymentDate)
-          .map(toRound),
-        toRound(dividend),
-      ),
-    );
+    return announced.filter((dividend) => {
+      const rounds = mergeSamePaymentDate(history.get(dividend.id)!.map(toRound));
+      return isDividendCut(
+        rounds.filter(({ paymentDate }) => paymentDate < dividend.paymentDate),
+        rounds.find(({ paymentDate }) => paymentDate === dividend.paymentDate)!,
+      );
+    });
   }
 
   /** 국내 배당을 since 이후 처음 받은 종목 (배당 조회 기록이 그때 생김) */

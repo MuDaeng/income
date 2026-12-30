@@ -76,6 +76,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
           amount: '0.257812',
           type: DividendType.MONEY,
           special: false,
+          sequence: 1,
         },
         expect.objectContaining({ paymentDate: '2026-08-01', noticeDate: '2026-07-15', exDividendDate: '2026-07-15' }),
         expect.objectContaining({ paymentDate: '2026-05-01', noticeDate: '2026-04-15', exDividendDate: '2026-04-15' }),
@@ -99,6 +100,42 @@ describe('UsDividendFetcher.importFromMassive', () => {
     await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
 
     expect(saveCollected).toHaveBeenCalledWith([expect.objectContaining({ special })], expect.anything());
+  });
+
+  describe('한날 지급되는 배당', () => {
+    const saved = async (dividends: MassiveDividend[]) => {
+      getDividends.mockResolvedValue(dividends);
+      await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
+      return saveCollected.mock.calls[0][0].map(({ amount, special, noticeDate, sequence }) => ({ amount, special, noticeDate, sequence }));
+    };
+    const regular = dividend({ cash_amount: 0.5, distribution_type: 'recurring' });
+
+    it('기준일이 같으면 정기 배당부터 금액이 작은 순으로 번호를 붙이고, 응답 순서가 달라도 같다', async () => {
+      const extra = dividend({ id: 'E2', cash_amount: 0.1, distribution_type: 'special' });
+      const variable = dividend({ id: 'E3', cash_amount: 0.9, distribution_type: 'irregular' });
+      const expected = [
+        { amount: '0.500000', special: false, noticeDate: '2026-10-15', sequence: 1 },
+        { amount: '0.900000', special: false, noticeDate: '2026-10-15', sequence: 2 },
+        { amount: '0.100000', special: true, noticeDate: '2026-10-15', sequence: 3 },
+      ];
+
+      await expect(saved([extra, variable, regular])).resolves.toEqual(expected);
+      saveCollected.mockClear();
+      await expect(saved([regular, extra, variable])).resolves.toEqual(expected);
+    });
+
+    it('기준일이 다르면 저마다 1번이다', async () => {
+      const other = dividend({ id: 'E2', cash_amount: 0.5, record_date: '2026-09-15', ex_dividend_date: '2026-09-15', distribution_type: 'recurring' });
+
+      expect((await saved([regular, other])).map(({ sequence }) => sequence)).toEqual([1, 1]);
+    });
+
+    it('id만 다른 같은 배당은 하나만, 금액이 같아도 종류가 다르면 둘 다 저장한다', async () => {
+      const repeated = { ...regular, id: 'E2' };
+      const variable = { ...regular, id: 'E3', distribution_type: 'irregular' };
+
+      await expect(saved([regular, repeated, variable])).resolves.toHaveLength(2);
+    });
   });
 
   it('기간을 생략하면 오늘(UTC) − 2년 ~ 오늘 + 1년, 받은 게 없으면 0건', async () => {

@@ -23,7 +23,17 @@ const row = (overrides: Partial<CollectedDividend> = {}): CollectedDividend => (
   type: DividendType.MONEY,
   ...overrides,
 });
-const stored = (overrides: Partial<Dividend> = {}) => row(overrides) as Dividend;
+const stored = (overrides: Partial<Dividend> = {}) =>
+  ({ ...row(), sequence: 1, ...overrides }) as Dividend;
+/** 저장된 행의 PK */
+const key = (paymentDate: string, overrides: Partial<Dividend> = {}) => ({
+  id: 'KR1',
+  paymentDate,
+  type: DividendType.MONEY,
+  noticeDate: '2026-12-31',
+  sequence: 1,
+  ...overrides,
+});
 
 describe('DividendWriter.saveCollected', () => {
   const find = vi.fn();
@@ -54,10 +64,10 @@ describe('DividendWriter.saveCollected', () => {
     await expect(writer.saveCollected([row()], PERIOD)).resolves.toBe(1);
 
     expect(update.mock.calls).toEqual([
-      [{ id: 'KR1', paymentDate: '2027-04-16' }, { paymentDate: '2027-04-20' }],
+      [key('2027-04-16'), key('2027-04-20')],
     ]);
     expect(remove).not.toHaveBeenCalled();
-    expect(upsert).toHaveBeenCalledWith([{ ...row(), updatedIp: null }], ['id', 'paymentDate']);
+    expect(upsert).toHaveBeenCalledWith([{ ...row(), sequence: 1, updatedIp: null }], ['id', 'paymentDate', 'type', 'noticeDate', 'sequence']);
     expect(update.mock.invocationCallOrder[0]).toBeLessThan(upsert.mock.invocationCallOrder[0]);
   });
 
@@ -66,7 +76,7 @@ describe('DividendWriter.saveCollected', () => {
 
     await writer.saveCollected([row()], PERIOD);
 
-    expect(remove.mock.calls).toEqual([[{ id: 'KR1', paymentDate: '2027-04-16' }]]);
+    expect(remove.mock.calls).toEqual([[key('2027-04-16')]]);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -79,14 +89,17 @@ describe('DividendWriter.saveCollected', () => {
     await writer.saveCollected([row()], PERIOD);
 
     expect(update.mock.calls).toEqual([
-      [{ id: 'KR1', paymentDate: '2027-04-10' }, { paymentDate: '2027-04-20' }],
+      [key('2027-04-10'), key('2027-04-20')],
     ]);
-    expect(remove.mock.calls).toEqual([[{ id: 'KR1', paymentDate: '2027-04-16' }]]);
+    expect(remove.mock.calls).toEqual([[key('2027-04-16')]]);
   });
 
   it('한 기준일에 두 번 지급하는 배당은 둘 다 응답에 있으면 그대로 둔다', async () => {
     const both = [row({ paymentDate: '2027-02-20' }), row({ paymentDate: '2027-03-20', amount: '10' })];
-    find.mockResolvedValue(both);
+    find.mockResolvedValue([
+      stored({ paymentDate: '2027-02-20' }),
+      stored({ paymentDate: '2027-03-20', amount: '10' }),
+    ]);
 
     await writer.saveCollected(both, PERIOD);
 
@@ -106,7 +119,7 @@ describe('DividendWriter.saveCollected', () => {
     );
 
     expect(update.mock.calls).toEqual([
-      [{ id: 'KR1', paymentDate: '2027-03-20' }, { paymentDate: '2027-03-25' }],
+      [key('2027-03-20'), key('2027-03-25')],
     ]);
     expect(remove).not.toHaveBeenCalled();
   });
@@ -127,9 +140,72 @@ describe('DividendWriter.saveCollected', () => {
     );
 
     expect(update.mock.calls).toEqual([
-      [{ id: 'KR1', paymentDate: '2027-02-20' }, { paymentDate: '2027-02-28' }],
-      [{ id: 'KR1', paymentDate: '2027-03-20' }, { paymentDate: '2027-02-25' }],
+      [key('2027-02-20'), key('2027-02-28')],
+      [key('2027-03-20'), key('2027-02-25')],
     ]);
+  });
+
+  describe('한날 지급되는 배당', () => {
+    const upserted = () => upsert.mock.calls[0][0] as Dividend[];
+
+    it('종류·기준일·순번이 다르면 모두 따로 저장한다', async () => {
+      await writer.saveCollected(
+        [
+          row(),
+          row({ type: DividendType.STOCK, amount: '5' }),
+          row({ noticeDate: '2026-09-30' }),
+          row({ amount: '100', sequence: 2 }),
+        ],
+        PERIOD,
+      );
+
+      expect(new Set(upserted().map(({ type, noticeDate, sequence }) => [type, noticeDate, sequence].join())).size).toBe(4);
+      expectUntouched();
+    });
+
+    it('먼저 저장된 하나는 그대로 두고 빠진 것만 더한다', async () => {
+      find.mockResolvedValue([stored()]);
+
+      await writer.saveCollected([row(), row({ amount: '100', sequence: 2 })], PERIOD);
+
+      expectUntouched();
+      expect(upserted()).toHaveLength(2);
+    });
+
+    it('지급일이 함께 바뀌면 금액이 같은 것끼리 옮긴다', async () => {
+      find.mockResolvedValue([
+        stored({ paymentDate: '2027-04-16' }),
+        stored({ paymentDate: '2027-04-16', amount: '100.000000', sequence: 2 }),
+      ]);
+
+      await writer.saveCollected([row({ amount: '100' }), row({ sequence: 2 })], PERIOD);
+
+      expect(update.mock.calls).toEqual([
+        [key('2027-04-16'), key('2027-04-20', { sequence: 2 })],
+        [key('2027-04-16', { sequence: 2 }), key('2027-04-20')],
+      ]);
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('원천에서 하나가 빠지면 그 행을 지운다', async () => {
+      find.mockResolvedValue([stored(), stored({ amount: '100', sequence: 2 })]);
+
+      await writer.saveCollected([row()], PERIOD);
+
+      expect(remove.mock.calls).toEqual([[key('2027-04-20', { sequence: 2 })]]);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  it('지급일은 그대로인데 기준일만 고쳐지면 옛 행을 새 기준일로 옮긴다', async () => {
+    find.mockResolvedValue([stored({ noticeDate: '2026-12-30' })]);
+
+    await writer.saveCollected([row()], PERIOD);
+
+    expect(update.mock.calls).toEqual([
+      [key('2027-04-20', { noticeDate: '2026-12-30' }), key('2027-04-20')],
+    ]);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it.each<[string, Partial<Dividend>]>([
@@ -195,7 +271,7 @@ describe('DividendWriter.saveCollected', () => {
     await writer.saveCollected([row()], period);
 
     expect(update.mock.calls).toEqual([
-      [{ id: 'KR1', paymentDate: '2027-04-16' }, { paymentDate: '2027-04-20' }],
+      [key('2027-04-16'), key('2027-04-20')],
     ]);
     expect(remove).not.toHaveBeenCalled();
   });

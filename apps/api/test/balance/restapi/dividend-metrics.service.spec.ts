@@ -133,7 +133,7 @@ describe('DividendMetricsService.getDividendMetrics', () => {
         type: DividendType.MONEY,
         paymentDate: Between('2024-11-21', '2026-11-20'),
       },
-      order: { paymentDate: 'ASC', id: 'ASC' },
+      order: { paymentDate: 'ASC', id: 'ASC', noticeDate: 'ASC', sequence: 'ASC' },
     });
     expect(result).toEqual({
       date: '2026-11-20',
@@ -308,6 +308,20 @@ describe('DividendMetricsService.getDividendMetrics', () => {
         // 회당 평균 238/12 = 19.83 vs 130/7 = 18.57 → 6.79% (합끼리면 83.07%)
         growthRate: '6.79',
         growthBasis: 'PER_PAYMENT',
+      });
+    });
+
+    it('한날 나눠 준 배당은 합에는 모두 넣고 횟수는 한 번으로 센다', async () => {
+      dividendRepository.find.mockResolvedValue(listedDividends.flatMap((row) => [row, { ...row, sequence: 2 }]));
+      dividendRepository.existsBy.mockResolvedValue(true);
+
+      const result = await service.getDividendMetrics({ id: 1, rules: [] }, {});
+
+      expect(result.items[0]).toMatchObject({
+        trailingPerShare: '476',
+        paymentCount: 12,
+        previousPerShare: '260',
+        previousPaymentCount: 7,
       });
     });
 

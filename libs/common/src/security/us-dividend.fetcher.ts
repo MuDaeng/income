@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Decimal } from 'decimal.js';
 import { Repository } from 'typeorm';
+import { groupBy } from '../base/collection.js';
 import { addYears, normalizeIsoDate, todayUtc } from '../base/iso-date.js';
 import { MassiveClient } from '../client/massive/massive.client.js';
 import type { MassiveDividend } from '../client/massive/massive.types.js';
@@ -29,7 +30,7 @@ export interface ImportUsDividendsResult {
   fetched: number;
   /** dividend에 저장한 행 수 */
   saved: number;
-  /** security에 없는 티커이거나 지급일·금액이 없어 건너뛴 수 */
+  /** security에 없는 티커이거나, 지급일·금액이 없거나, 원천이 두 번 준 같은 배당이라 건너뛴 수 */
   skipped: number;
 }
 
@@ -61,10 +62,12 @@ export class UsDividendFetcher {
 
     const idByTicker = await usdIdByMassiveTicker(this.securityRepository);
     const dividends = await this.massiveClient.getDividends(null, from, to);
-    const collected = dividends.flatMap((dividend) => {
-      const id = idByTicker.get(dividend.ticker);
-      return id ? fromMassiveDividend(id, dividend) : [];
-    });
+    const collected = numberSameDay(
+      dropRepeated(dividends).flatMap((dividend) => {
+        const id = idByTicker.get(dividend.ticker);
+        return id ? fromMassiveDividend(id, dividend) : [];
+      }),
+    );
     const saved = await this.dividendWriter.saveCollected(collected, {
       column: 'exDividendDate',
       from,
@@ -83,6 +86,43 @@ export class UsDividendFetcher {
     };
   }
 }
+
+/**
+ * Massive가 같은 배당을 id만 달리해 두 번 주는 것을 하나로 줄인다. 날짜·금액이 같아도 distribution_type이 다르면
+ * 나눠서 지급한 별개의 배당이다 (FCX는 정기 0.075와 변동 0.075를 한날 준다)
+ */
+const dropRepeated = (dividends: MassiveDividend[]): MassiveDividend[] => [
+  ...new Map(
+    dividends.map((dividend) => [
+      [
+        dividend.ticker,
+        dividend.pay_date,
+        dividend.record_date,
+        dividend.ex_dividend_date,
+        dividend.distribution_type,
+        dividend.cash_amount,
+      ].join('|'),
+      dividend,
+    ]),
+  ).values(),
+];
+
+/** 종목·지급일·기준일이 같은 배당에 순번을 붙인다. 받을 때마다 같은 번호가 되도록 정기 배당 먼저, 금액이 작은 순 */
+const numberSameDay = (dividends: CollectedDividend[]): CollectedDividend[] =>
+  [
+    ...groupBy(
+      dividends,
+      ({ id, paymentDate, noticeDate }) => `${id}|${paymentDate}|${noticeDate}`,
+    ).values(),
+  ].flatMap((same) =>
+    same
+      .toSorted(
+        (a, b) =>
+          Number(a.special) - Number(b.special) ||
+          new Decimal(a.amount).comparedTo(b.amount),
+      )
+      .map((dividend, index) => ({ ...dividend, sequence: index + 1 })),
+  );
 
 /**
  * Massive 현금배당 한 건 → 배당. noticeDate는 KRW와 같게 기준일(record_date), 없으면 배당락일.

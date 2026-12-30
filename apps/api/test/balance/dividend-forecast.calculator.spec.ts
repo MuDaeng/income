@@ -100,7 +100,7 @@ describe('DividendForecastCalculator.calculate', () => {
         type: DividendType.MONEY,
         paymentDate: Between('2023-12-28', '2027-11-30'),
       },
-      order: { paymentDate: 'ASC', id: 'ASC' },
+      order: { paymentDate: 'ASC', id: 'ASC', noticeDate: 'ASC', sequence: 'ASC' },
     });
     expect(excluded).toEqual([]);
     expect(items.map((i) => [i.type, i.paymentDate, i.exDividendDate, i.krwAmount])).toEqual([
@@ -120,6 +120,25 @@ describe('DividendForecastCalculator.calculate', () => {
       afterTaxKrwAmount: '1016',
       accounts: [{ accountId: 1, taxed: true, quantity: '10', krwAmount: '1200' }],
     });
+  });
+
+  it('한날 나눠 주는 배당은 확정이면 저마다, 추정은 합친 한 회차로 넣는다', async () => {
+    purchaseRepository.find.mockResolvedValue([purchase(KRW.id, '10.000000')]);
+    dividendRepository.find.mockResolvedValue(
+      [
+        ...quarterly(KRW.id, '100.000000'),
+        dividend(KRW.id, '2027-03-15', '100.000000'),
+      ].flatMap((row) => [row, { ...row, amount: '20.000000', sequence: 2 }]),
+    );
+
+    const { items } = await calculator.calculate(USER, YEAR);
+
+    expect(items.map((i) => [i.type, i.paymentDate, i.krwAmount])).toEqual([
+      ['CONFIRMED', '2027-03-15', '1000'],
+      ['CONFIRMED', '2027-03-15', '200'],
+      ['ESTIMATED', '2027-06-15', '1200'],
+      ['ESTIMATED', '2027-09-15', '1200'],
+    ]);
   });
 
   it('오늘까지 지급된 배당은 넣지 않고 내일 지급분부터 확정이다', async () => {

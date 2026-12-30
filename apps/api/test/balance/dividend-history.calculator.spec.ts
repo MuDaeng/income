@@ -204,7 +204,7 @@ describe('DividendHistoryCalculator.calculate', () => {
         type: DividendType.MONEY,
         paymentDate: Between('2026-04-01', '2026-06-30'),
       },
-      order: { paymentDate: 'ASC', id: 'ASC' },
+      order: { paymentDate: 'ASC', id: 'ASC', noticeDate: 'ASC', sequence: 'ASC' },
     });
     expect(dailyExchangeRateRepository.findOne).toHaveBeenCalledWith({
       where: { currency: Currency.USD, date: LessThanOrEqual('2026-05-16') },

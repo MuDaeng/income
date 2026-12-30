@@ -136,7 +136,7 @@ export class DividendHistoryCalculator {
         type: DividendType.MONEY,
         ...(paymentDate ? { paymentDate } : {}),
       },
-      order: { paymentDate: 'ASC', id: 'ASC' },
+      order: { paymentDate: 'ASC', id: 'ASC', noticeDate: 'ASC', sequence: 'ASC' },
     });
 
     // 비과세 지정을 종목별로 묶는다

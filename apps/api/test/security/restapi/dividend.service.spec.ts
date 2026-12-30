@@ -53,6 +53,18 @@ describe('DividendService', () => {
     });
   });
 
+  it('한날 나눠 준 배당은 금액을 모두 더하고 횟수는 한 번으로 센다', async () => {
+    findOneBy.mockResolvedValue({ id: 'US1', symbol: 'FCX', name: 'n', currency: Currency.USD });
+    dividendFind.mockResolvedValue([
+      { id: 'US1', paymentDate: '2026-05-01', amount: '0.075000', sequence: 1 },
+      { id: 'US1', paymentDate: '2026-05-01', amount: '0.075000', sequence: 2 },
+    ]);
+
+    const result = await service.getMonthlyDividends({ securityId: 'US1' });
+
+    expect(result.months).toEqual([{ month: '2026-05', amount: '0.150000', adjustedAmount: '0.150000', count: 1 }]);
+  });
+
   it('KRW 종목은 정수로 버린다', async () => {
     findOneBy.mockResolvedValue({
       id: 'KR1',

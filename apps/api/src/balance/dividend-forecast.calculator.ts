@@ -12,6 +12,7 @@ import {
   ExchangeRateReader,
   groupBy,
   isTaxedAccount,
+  mergeSamePaymentDate,
   isTaxFree,
   multiplyShares,
   needsRefresh,
@@ -186,19 +187,21 @@ export class DividendForecastCalculator {
         continue;
       }
       const { payments, excludedReason } = projectDividends(
-        securityDividends
-          .filter(({ special }) => !special)
-          .map((dividend) =>
-            toPayment(
-              dividend,
-              convertPerShare(
-                dividend.amount,
-                securitySplits,
-                dividendBasisDate(dividend),
-                today,
+        mergeSamePaymentDate(
+          securityDividends
+            .filter(({ special }) => !special)
+            .map((dividend) =>
+              toPayment(
+                dividend,
+                convertPerShare(
+                  dividend.amount,
+                  securitySplits,
+                  dividendBasisDate(dividend),
+                  today,
+                ),
               ),
             ),
-          ),
+        ),
         today,
       );
       if (excludedReason) {

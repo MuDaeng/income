@@ -64,7 +64,7 @@ It refreshes each held security first (`SecurityRefresher`, sequential) and read
 
 Quantity and past per-share dividends are converted to shares as of the close's date (today without a price), so a split changes neither the growth rate nor the yields (see `stock-splits.md`).
 
-- `trailingPerShare`/`paymentCount` = cash dividends per share paid in (today − 1 year, today].
+- `trailingPerShare`/`paymentCount` = cash dividends per share paid in (today − 1 year, today]. Counts are payment dates: dividends split over one day count once.
 - `previousPerShare` = the 12 months before that, with `previousPaymentCount`.
 - `growthRate` = trailing / previous − 1 (null when previous is 0), with `growthBasis`:
   - `TOTAL` normally.

@@ -220,8 +220,9 @@ export class DividendMetricsService {
 
     let trailing = new Decimal(0);
     let previous = new Decimal(0);
-    let paymentCount = 0;
-    let previousPaymentCount = 0;
+    // 한날 나눠 준 배당은 한 번으로 센다
+    const trailingDates = new Set<string>();
+    const previousDates = new Set<string>();
     for (const dividend of dividends) {
       const amount = convertPerShare(
         dividend.amount,
@@ -231,12 +232,14 @@ export class DividendMetricsService {
       );
       if (dividend.paymentDate > context.trailingFrom) {
         trailing = trailing.plus(amount);
-        paymentCount += 1;
+        trailingDates.add(dividend.paymentDate);
       } else {
         previous = previous.plus(amount);
-        previousPaymentCount += 1;
+        previousDates.add(dividend.paymentDate);
       }
     }
+    const paymentCount = trailingDates.size;
+    const previousPaymentCount = previousDates.size;
     // 분할 환산이 나누어떨어지지 않은 합의 오차(0.0999…)로 성장률이 -0.00이 되지 않게 정리한다 (분할이 없으면 6자리 이하라 그대로)
     trailing = trailing.toDecimalPlaces(12);
     previous = previous.toDecimalPlaces(12);

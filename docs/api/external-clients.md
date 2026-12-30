@@ -49,7 +49,8 @@ Each provider has one folder and module in `libs/common/src/client/<name>/` (sha
 
 - Cash dividends, filtered by ex-dividend date, `limit=5000`, follows `next_url`; at most 10 pages per ticker, 200 when `ticker` is null (more → 502, because missing dividends could be taken for moved payment dates).
 - `UsDividendFetcher` (batch) calls it with `ticker = null` (one paginated call returns every US ticker's dividends) and keeps only `USD` securities matched by `toMassiveTicker(symbol)` (`usdIdByMassiveTicker`, `security/usd-ticker-map.ts`, shared with `UsDailyPriceFetcher`; unknown tickers are skipped).
-- Stored through `DividendWriter` (see `securities.md`), which also moves rows whose payment date changed.
+- Stored through `DividendWriter` (see `securities.md`), which also moves rows whose payment or record date changed. Several dividends on one payment date are numbered and repeated ones dropped first (same file).
+- Known gap: `cash_amount` is in `currency`, which the fetcher ignores. About 45 `USD` securities (Canadian banks, TTE, …) announce in CAD, EUR or CHF, and that number is stored as dollars.
 - `fromMassiveDividend`: amount `truncateByCurrency(USD)`; `noticeDate` = record date, or the ex-dividend date if missing; `exDividendDate` = Massive's ex-dividend date, or the record date if missing (the US settles T+1, so they are the same day).
 
 ### US stock splits

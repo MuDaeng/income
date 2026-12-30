@@ -298,6 +298,13 @@ describe('DividendNotificationCalculator', () => {
       await expect(cuts()).resolves.toEqual([]);
     });
 
+    it('한날 나눠 주는 배당은 합쳐서 비교한다', async () => {
+      // 나눠서 공시했을 뿐 합은 그대로
+      pay({ paymentDate: '2027-01-15', amount: '40.000000', createdAt: NEW });
+      pay({ paymentDate: '2027-01-15', amount: '60.000000', sequence: 2, createdAt: NEW });
+      await expect(cuts()).resolves.toEqual([]);
+    });
+
     it('국내 종목을 처음 받아 과거 배당이 한꺼번에 저장됐으면 알리지 않고, 다음 공시부터 알린다', async () => {
       for (const dividend of dividends) {
         dividend.createdAt = NEW;

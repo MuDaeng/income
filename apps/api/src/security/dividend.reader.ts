@@ -11,7 +11,7 @@ export class DividendReader {
     private readonly dividendRepository: Repository<Dividend>,
   ) {}
 
-  /** 종목들의 현금배당 중 지급일이 [from, to]인 것, 지급일순. 종목이 없으면 조회하지 않는다 */
+  /** 종목들의 현금배당 중 지급일이 [from, to]인 것, 지급일·기준일순. 종목이 없으면 조회하지 않는다 */
   findCashPaidBetween(
     securityIds: string[],
     from: string,
@@ -26,7 +26,7 @@ export class DividendReader {
         type: DividendType.MONEY,
         paymentDate: Between(from, to),
       },
-      order: { paymentDate: 'ASC', id: 'ASC' },
+      order: { paymentDate: 'ASC', id: 'ASC', noticeDate: 'ASC', sequence: 'ASC' },
     });
   }
 }

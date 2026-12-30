@@ -55,14 +55,14 @@ export class DividendService {
     const today = todayInSeoul();
     const byMonth = new Map<
       string,
-      { sum: Decimal; adjustedSum: Decimal; count: number }
+      { sum: Decimal; adjustedSum: Decimal; dates: Set<string> }
     >();
     for (const row of rows) {
       const month = row.paymentDate.slice(0, 7);
       const entry = byMonth.get(month) ?? {
         sum: new Decimal(0),
         adjustedSum: new Decimal(0),
-        count: 0,
+        dates: new Set<string>(),
       };
       // 행마다 통화별로 버린 뒤 더한다(다른 배당 합계와 같은 규칙)
       const amount = truncateByCurrency(row.amount, currency);
@@ -70,17 +70,18 @@ export class DividendService {
       entry.adjustedSum = entry.adjustedSum.plus(
         convertPerShare(amount, splits, dividendBasisDate(row), today),
       );
-      entry.count += 1;
+      entry.dates.add(row.paymentDate);
       byMonth.set(month, entry);
     }
 
     return {
       security: { id, symbol, name, currency },
-      months: [...byMonth.entries()].map(([month, { sum, adjustedSum, count }]) => ({
+      months: [...byMonth.entries()].map(([month, { sum, adjustedSum, dates }]) => ({
         month,
         amount: truncateByCurrency(sum, currency),
         adjustedAmount: formatShares(adjustedSum, currency),
-        count,
+        // 한날 나눠 준 배당은 한 번으로 센다
+        count: dates.size,
       })),
     };
   }

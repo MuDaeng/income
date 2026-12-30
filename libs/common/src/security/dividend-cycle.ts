@@ -1,5 +1,7 @@
 import type { Decimal } from 'decimal.js';
+import { groupBy } from '../base/collection.js';
 import { addMonths, daysBetween } from '../base/iso-date.js';
+import { sumDecimals } from '../base/sum-decimals.js';
 
 /** 지급 주기로 인정하는 연간 횟수 (연·반기·4개월·분기·격월·월·주) */
 export const REGULAR_COUNTS = [1, 2, 3, 4, 6, 12, 52];
@@ -49,6 +51,22 @@ export const countPerYear = (dates: string[]): number | null => {
     ? 1
     : nearestCount(daysBetween(withinYear[0], last) / (withinYear.length - 1));
 };
+
+/**
+ * 지급일이 같은 배당을 주당 금액을 더해 한 회차로 합친다 (날짜들은 마지막 것). 한날 나눠 준 배당을 따로 세면 횟수와 주기가
+ * 틀어지므로, 회차를 세거나 회차끼리 비교하기 전에 쓴다
+ */
+export const mergeSamePaymentDate = <
+  T extends { paymentDate: string; perShare: Decimal },
+>(
+  payments: T[],
+): T[] =>
+  [...groupBy(payments, ({ paymentDate }) => paymentDate).values()].map(
+    (same) => ({
+      ...same.at(-1)!,
+      perShare: sumDecimals(same.map(({ perShare }) => perShare)),
+    }),
+  );
 
 /** 줄곧 같거나 한 방향으로만 바뀌었는지 */
 export const isMonotonic = (values: Decimal[]): boolean =>
