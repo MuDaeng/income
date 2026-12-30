@@ -31,10 +31,10 @@ async function bootstrap() {
   if (process.env.NODE_ENV !== 'production') {
     const options = new DocumentBuilder()
       .setTitle('Income API')
-      .setDescription('배당인컴')
+      .setDescription('배당노트')
       .setVersion('1.0')
       .addServer(`http://localhost:${process.env.PORT ?? 8080}/`, '스웨거 테스트')
-      .addTag('배당 인컴')
+      .addTag('배당노트')
       .addBearerAuth()
       .addCookieAuth('refreshToken')
       .build();
