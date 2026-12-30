@@ -1,7 +1,8 @@
 import { Currency, DividendType, Security } from '@app/common';
+import { Logger } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import type { MassiveClient } from '../../src/client/massive/massive.client.js';
-import type { MassiveDividend } from '../../src/client/massive/massive.types.js';
+import type { MassiveAggregateBar, MassiveDividend } from '../../src/client/massive/massive.types.js';
 import type { DividendWriter } from '../../src/security/dividend.writer.js';
 import { UsDividendFetcher } from '../../src/security/us-dividend.fetcher.js';
 
@@ -20,6 +21,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
   const saveCollected = vi.fn<DividendWriter['saveCollected']>();
   const find = vi.fn();
   const getDividends = vi.fn<MassiveClient['getDividends']>();
+  const getDailyForexBars = vi.fn<MassiveClient['getDailyForexBars']>();
   let service: UsDividendFetcher;
 
   beforeEach(() => {
@@ -32,7 +34,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
     saveCollected.mockResolvedValue(0);
     service = new UsDividendFetcher(
       { find } as unknown as Repository<Security>,
-      { getDividends } as unknown as MassiveClient,
+      { getDividends, getDailyForexBars } as unknown as MassiveClient,
       { saveCollected } as unknown as DividendWriter,
     );
   });
@@ -85,7 +87,7 @@ describe('UsDividendFetcher.importFromMassive', () => {
       ],
       { column: 'exDividendDate', from: '2026-11-05', to: '2027-11-12' },
     );
-    expect(result).toEqual({ from: '2026-11-05', to: '2027-11-12', fetched: 7, saved: 4, skipped: 3 });
+    expect(result).toEqual({ from: '2026-11-05', to: '2027-11-12', fetched: 7, saved: 4, skipped: 3, unconverted: 0 });
   });
 
   it.each([
@@ -100,6 +102,56 @@ describe('UsDividendFetcher.importFromMassive', () => {
     await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
 
     expect(saveCollected).toHaveBeenCalledWith([expect.objectContaining({ special })], expect.anything());
+  });
+
+  describe('다른 통화로 발표한 배당', () => {
+    const bar = (date: string, c: number) => ({ t: Date.parse(`${date}T00:00:00Z`), c }) as MassiveAggregateBar;
+    const cad = (pay_date: string | undefined, cash_amount = 1) =>
+      dividend({ ticker: 'AAPL', currency: 'CAD', cash_amount, pay_date });
+    const run = async () => {
+      const result = await service.importFromMassive({ from: '2026-11-05', to: '2027-11-12' });
+      return { result, amounts: saveCollected.mock.calls[0][0].map(({ amount }) => amount) };
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-29T03:00:00Z'));
+    });
+
+    it('지급일(휴장이면 그 전) 환율로 환산하고, 지급 전이면 최근 환율, 첫 환율보다 앞이면 첫 환율을 쓴다', async () => {
+      getDailyForexBars.mockResolvedValue([bar('2026-11-06', 0.7), bar('2026-11-13', 0.71), bar('2026-11-27', 0.72)]);
+      getDividends.mockResolvedValue([
+        cad('2026-11-13'),
+        cad('2026-11-15'),
+        cad('2027-01-29', 1.16),
+        cad('2026-11-05'),
+        dividend({ cash_amount: 0.5 }),
+      ]);
+
+      const { result, amounts } = await run();
+
+      expect(getDailyForexBars.mock.calls).toEqual([['C:CADUSD', '2026-11-05', '2026-11-29']]);
+      expect(amounts).toEqual(['0.710000', '0.710000', '0.835200', '0.700000', '0.500000']);
+      expect(result.unconverted).toBe(0);
+    });
+
+    it('환율을 받지 못한 통화의 배당만 건너뛰고 나머지는 저장한다', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      getDailyForexBars.mockImplementation((ticker) =>
+        ticker === 'C:CADUSD' ? Promise.reject(new Error('502')) : Promise.resolve(ticker === 'C:EURUSD' ? [bar('2026-11-06', 1.1)] : []),
+      );
+      getDividends.mockResolvedValue([
+        cad('2026-11-13'),
+        dividend({ currency: 'EUR', cash_amount: 0.9 }),
+        dividend({ currency: 'CHF', cash_amount: 0.28 }),
+        dividend({ cash_amount: 0.5, pay_date: '2026-12-01' }),
+      ]);
+
+      const { result, amounts } = await run();
+
+      expect(amounts).toEqual(['0.990000', '0.500000']);
+      expect(result.unconverted).toBe(2);
+    });
   });
 
   describe('한날 지급되는 배당', () => {
@@ -148,7 +200,9 @@ describe('UsDividendFetcher.importFromMassive', () => {
       fetched: 0,
       saved: 0,
       skipped: 0,
+      unconverted: 0,
     });
+    expect(getDailyForexBars).not.toHaveBeenCalled();
     expect(getDividends).toHaveBeenCalledWith(null, '2024-11-29', '2027-11-29');
   });
 });

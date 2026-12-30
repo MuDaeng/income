@@ -74,7 +74,7 @@ The `Dividend` PK is `(id, paymentDate, type, noticeDate, sequence)`, because on
 - When the record date itself is not in the response but a new dividend with the same payment date is, the record date was corrected: the row is moved to it.
 - Several payments for one record date (Petrobras, Vale) stay, as they are all in the response.
 - Nothing is removed when the response is empty or failed, for rows outside the asked period (KIS: record date, Massive: ex-date), or when the response has the same dividend without a payment date. Both clients answer 502 instead of a partial list when their page limit is passed.
-- Limits: KIS is asked for the last year of record dates, Massive for ex-dates from 8 days ago, so a duplicate older than that stays. `--run=us-dividends-backfill` covers 2 years for the US; for `KRW` clear `SecuritySearch.fromDate` of the security (type `income`) so everything from 2000 is fetched again. A record date that changes together with the payment date is a different dividend here.
+- Limits: KIS is asked for the last year of record dates, Massive for ex-dates from 60 days ago, so a duplicate older than that stays. `--run=us-dividends-backfill` covers 2 years for the US; for `KRW` clear `SecuritySearch.fromDate` of the security (type `income`) so everything from 2000 is fetched again. A record date that changes together with the payment date is a different dividend here.
 
 ## Trading days
 

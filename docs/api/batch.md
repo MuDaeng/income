@@ -30,7 +30,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 ### `us-daily-prices` (14:30 KST)
 
 - `UsDailyPriceFetcher.importFromMassive` for the 7 days up to yesterday in America/New_York, i.e. the trading day that just closed.
-- Then `UsDividendFetcher.importFromMassive` (`libs/common/src/security/us-dividend.fetcher.ts`) for ex-dividend dates from the same `from` to `to` + 1 year (`US_DIVIDEND_FUTURE_YEARS`), so announced future dividends show up as `scheduled`.
+- Then `UsDividendFetcher.importFromMassive` (`libs/common/src/security/us-dividend.fetcher.ts`) for ex-dividend dates from 60 days before `to` (`US_DIVIDEND_LOOKBACK_DAYS`) to `to` + 1 year (`US_DIVIDEND_FUTURE_YEARS`), so announced future dividends show up as `scheduled`, moved payment dates are followed, and dividends announced in another currency get the rate of their payment date (`external-clients.md`).
 - Then `UsStockSplitFetcher.importFromMassive` for every US split from today − 2 years on, announced ones included (one or two Massive calls), so missed days self-heal. When only this step fails, prices and dividends stay saved and the job is `FAILED` with their results in the message.
 - The job result is `{ prices, dividends, splits }`.
 - 14:30 KST is 00:30 ET (01:30 in US summer time). One Massive call per weekday, about 30 s. A stored US holiday is left out (`skipHolidays`) once a later trading day has prices and the holiday has none, so each one is asked at least once while the job runs daily and a wrong holiday does not lose a day's prices.
@@ -77,7 +77,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 ### `us-dividends-backfill` (no schedule)
 
-`--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing. It also fills `Dividend.special` for rows stored before that column (see `dividends.md`), and the same-day dividends that overwrote each other before the PK was widened (`securities.md`).
+`--run=us-dividends-backfill` loads US dividends with the fetcher's default range (today − 2 years → today + 1 year, the Massive Basic limit). Run it once after deploying the batch move, and again if USD dividends ever go missing. It also fills `Dividend.special` for rows stored before that column (see `dividends.md`), and the same-day dividends that overwrote each other before the PK was widened (`securities.md`) and dividends in another currency once stored as dollars (`external-clients.md`).
 
 ### `us-daily-prices-backfill` (no schedule)
 

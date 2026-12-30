@@ -14,6 +14,7 @@ import {
   type UsDailyPriceFetcher,
   type UsDividendFetcher,
   type UsStockSplitFetcher,
+  addDays,
 } from '@app/common';
 import type { BatchFailureNotifier } from '../../src/notification/batch-failure.notifier.js';
 import type { DividendNotifier } from '../../src/notification/dividend.notifier.js';
@@ -233,7 +234,7 @@ describe('BatchJobs', () => {
     await expect(jobs.importUsDailyPrices()).resolves.toBe(true);
     expect(importUsFromMassive).toHaveBeenCalledWith({ from, to, skipHolidays: true });
     expect(importUsDividends).toHaveBeenCalledWith({
-      from,
+      from: addDays(to, -60),
       to: `${Number(to.slice(0, 4)) + 1}${to.slice(4)}`,
     });
     expect(importUsFromMassive.mock.invocationCallOrder[0]).toBeLessThan(
