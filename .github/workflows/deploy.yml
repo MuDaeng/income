@@ -91,7 +91,17 @@ jobs:
           npm run build:migration
           # 앱을 다시 띄우기 전에 DB를 먼저 바꾼다. 실패하거나 스키마가 엔티티와 다르면 여기서 멈추고 기존 앱이 계속 돈다
           node dist/apps/migration/main
-          pm2 reload nest-api --update-env || pm2 start dist/apps/api/main.js --name nest-api
+          # cluster 모드의 reload는 새 프로세스가 listen한 뒤 기존 프로세스를 끈다(무중단). fork 모드에서는 그냥 재시작이라 한 번 지우고 다시 띄운다
+          # listen-timeout: 이 시간까지 listen하지 않으면 기존 프로세스를 끈다(기본 3초는 기동보다 짧을 수 있음)
+          # kill-timeout: 처리 중인 요청을 마칠 시간. 지나면 강제 종료
+          # 두 값을 바꾸면 reload로는 반영되지 않으니 서버에서 pm2 delete nest-api 후 배포한다
+          api=$(pm2 describe nest-api 2>/dev/null || true)
+          if [[ "$api" == *cluster_mode* ]]; then
+            pm2 reload nest-api --update-env
+          else
+            if [[ "$api" == *fork_mode* ]]; then pm2 delete nest-api; fi
+            pm2 start dist/apps/api/main.js --name nest-api -i 1 --listen-timeout 60000 --kill-timeout 30000
+          fi
           # 일배치(@Cron, KST 기준). HTTP가 없어 Nginx와 무관
           # 이전 실행의 "다음 실행" 로그로 Batch check가 통과하지 않게 로그를 비운다(처음 배포 때는 프로세스가 없어 건너뜀)
           if pm2 describe nest-batch >/dev/null 2>&1; then pm2 flush nest-batch; fi

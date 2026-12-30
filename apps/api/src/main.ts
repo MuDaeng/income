@@ -11,6 +11,8 @@ async function bootstrap() {
   initializeTransactionalContext();
   // app.set(...) 등 Express 전용 API를 쓰기 위해 NestExpressApplication으로 생성
   const app = await NestFactory.create<NestExpressApplication>(ApiModule);
+  // 배포로 종료 신호를 받으면 처리 중인 요청을 마치고 DB 연결을 닫은 뒤 끝낸다
+  app.enableShutdownHooks();
   // Nginx 뒤에서 실제 클라이언트 IP 인식
   app.set('trust proxy', 1);
   // 기본 JSON body 한도(100kb)로는 토스 전체 거래내역 등록(/balance/toss) 요청이 413으로 거절됨
