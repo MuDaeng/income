@@ -83,7 +83,7 @@ All jobs use `timeZone: 'Asia/Seoul'` (`SEOUL_TIME_ZONE`) and `waitForCompletion
 
 `--run=us-daily-prices-backfill` reloads US daily prices from 2 years ago (US Eastern today − 2 years + 1 day) to yesterday, about 520 Massive calls (one per weekday, stored holidays included, so it also fills a day that was wrongly stored as a holiday; longer when 429 retries kick in).
 
-Run it once after deploying stock splits. Before that change Massive bars were stored split-adjusted (`adjusted=true`), so for securities that split in the last 2 years the stored closes **before** the split date are on the wrong basis and past valuations (`/balance/returns` start value, `/balance/monthly`) are off until the reload. Other securities are the same either way.
+Run it once after deploying stock splits. Before that change Massive bars were stored split-adjusted (`adjusted=true`), so for securities that split in the last 2 years the stored closes **before** the split date are on the wrong basis and past valuations (`/balance/returns` start value, `/balance/monthly`) are off until the reload. Other securities are the same either way. The reload starts at 2024-12-30, so the closes before that were converted back to traded prices from the stored splits, once, by the migration `RestoreOldUsPrices`.
 
 ## Failures
 

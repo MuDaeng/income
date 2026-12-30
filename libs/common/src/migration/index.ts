@@ -11,6 +11,7 @@ import { AddHighDividendCompany1798552287780 } from './1798552287780-add-high-di
 import { AddHealthInsuranceType1798552690283 } from './1798552690283-add-health-insurance-type.js';
 import { AddPaidNextMonth1798556045010 } from './1798556045010-add-paid-next-month.js';
 import { DividendSameDayKey1798590056154 } from './1798590056154-dividend-same-day-key.js';
+import { RestoreOldUsPrices1798592400000 } from './1798592400000-restore-old-us-prices.js';
 
 /** 실행 순서대로 적은 migration 목록. 번들로 배포하므로 파일 glob 대신 클래스를 직접 넣는다 */
 export const MIGRATIONS: (new () => MigrationInterface)[] = [
@@ -26,4 +27,5 @@ export const MIGRATIONS: (new () => MigrationInterface)[] = [
   AddHealthInsuranceType1798552690283,
   AddPaidNextMonth1798556045010,
   DividendSameDayKey1798590056154,
+  RestoreOldUsPrices1798592400000,
 ];
